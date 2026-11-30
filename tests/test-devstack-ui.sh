@@ -385,11 +385,11 @@ H="$T/verify-harness.sh"
   echo 'trap '"'"'echo caller-exit >> "$CALLER_LOG"'"'"' EXIT'
   echo 'verify_devstack "$1"; echo "rc=$?"; trap -p EXIT TERM INT > "$CALLER_LOG.after"; write_report'; } > "$H"
 grep -q '^verify_devstack() {' "$H" && grep -q '^write_report() {' "$H" && pass || fail "harness must hold the real verify_devstack + write_report"
-# vrun TREE PLATFORM [VAR=value ...]: one verify_devstack run + report, short timeout
+# vrun TREE PLATFORM [VAR=value ...]: one verify_devstack run + report; stub time limit VT seconds (default 2)
 vrun() { local tree="$1" plat="$2"; shift 2
          ( cd "$T" && env HOME="$T/vhome" PATH="$(dirname "$NODE"):$PATH" TMPDIR="$T/vtmp" VAL_ARK_DATA="$T/vdata" VALARK_STATE_DIR="$T/vstate" \
              CALLER_LOG="$T/caller.log" VALARK_DEVSTACK_CHECK_TIMEOUT="${VT:-2}" VALARK_DEVSTACK_DIR="$tree" "$@" bash "$H" "$plat" ) > "$T/v.out" 2>&1; }
-VT=10 vrun "$V" linux-x86_64     # long enough that a healthy stub never times out on a busy runner; the TERM-ignoring one costs 15 s, once
+VT=10 vrun "$V" linux-x86_64     # a precaution for a slow runner; the TERM-ignoring stub then costs 15 s (10 + 5 to the KILL), once
 J="$T/vstate/verify.json"
 has() { grep -F -- "$1" "$J" | grep -qF -- "$2"; }
 check "verify_devstack returns 0 with failures present (it never stops the loop)" 'grep -qx "rc=0" "$T/v.out"' || cat "$T/v.out" >&2
@@ -425,8 +425,9 @@ d = json.load(open(sys.argv[1])); c = [x[\"status\"] for x in d[\"checks\"]]
 sys.exit(0 if (d[\"pass\"], d[\"fail\"], d[\"skip\"]) == (c.count(\"PASS\"), c.count(\"FAIL\"), c.count(\"SKIP\")) and d[\"fail\"] >= 1 and d[\"skip\"] >= 2 else 1)" "$J"'
 check "programs ran with HOME in the temp dir; nothing left in TMPDIR or the real HOME dir" '[ ! -e "$T/vhome/ran-here" ] && [ -z "$(ls -A "$T/vtmp")" ]'
 check "nothing was installed: the tree is untouched" '[ ! -x "$V/cloud/juanfont/headscale/v0.29.8/headscale_0.29.8_linux_amd64" ] && [ -z "$(find "$V" -newer "$H" -type f)" ]'
-rm -rf "$V/storage/schollz"     # the TERM-ignoring stub costs 7 s a run: once is enough
-# From here the runs count how often a stub ran; a generous limit keeps a slow runner out of it.
+rm -rf "$V/storage/schollz"     # the TERM-ignoring stub costs its whole time limit every run: once is enough
+# From here the runs count how often a stub ran. A generous limit is a precaution, not a fix:
+# with no hanging stub left it costs nothing.
 VT=60
 # the PASS cache: a pass is kept per file; a FAIL is tried again; a changed file or an old entry re-runs
 CACHE="$T/vstate/devstack-checks.tsv"
@@ -439,17 +440,20 @@ check "a changed file (mtime) is run again" '[ "$(wc -l < "$T/runs-caddy")" -eq 
 awk -F'\t' -v OFS='\t' '{ $5 = $5 - 8 * 86400; print }' "$CACHE" > "$CACHE.old" && mv "$CACHE.old" "$CACHE"; vrun "$V" linux-x86_64
 check "an entry older than 7 days is run again" '[ "$(wc -l < "$T/runs-caddy")" -eq 3 ]'
 # ctime has one-second steps and the touch above set it: two runs take under a second on a fast
-# runner, so wait for the clock to pass that second or the chmod leaves the cache key unchanged
-while [ "$(date +%s)" -le "$(stat -c %Z "$V/cloud/caddyserver/caddy/v2.0.0/caddy_2.0.0_linux_amd64.tar.gz")" ]; do sleep 0.2; done
-chmod 600 "$V/cloud/caddyserver/caddy/v2.0.0/caddy_2.0.0_linux_amd64.tar.gz"; vrun "$V" linux-x86_64      # ctime moves, size and mtime do not
-check "a file whose ctime changed (same size and mtime) is run again" '[ "$(wc -l < "$T/runs-caddy")" -eq 4 ]'
-vrun "$V" linux-x86_64
-check "(and is cached again afterwards)" '[ "$(wc -l < "$T/runs-caddy")" -eq 4 ]' || {
-    # what the cache and the report held when the count was wrong
-    echo "FAIL: diag runs=$(wc -l < "$T/runs-caddy") now=$(date +%s) stat=$(stat -c '%s %Y %Z %a' "$V/cloud/caddyserver/caddy/v2.0.0/caddy_2.0.0_linux_amd64.tar.gz" | tr '\t' ' ')"
+# runner, so the chmod is repeated until the file's ctime second has really moved (the kernel
+# stamps ctime from a coarser clock than date reads, so waiting on date alone is not enough)
+C0=$(stat -c %Z "$V/cloud/caddyserver/caddy/v2.0.0/caddy_2.0.0_linux_amd64.tar.gz")
+until chmod 600 "$V/cloud/caddyserver/caddy/v2.0.0/caddy_2.0.0_linux_amd64.tar.gz" && [ "$(stat -c %Z "$V/cloud/caddyserver/caddy/v2.0.0/caddy_2.0.0_linux_amd64.tar.gz")" -gt "$C0" ]; do sleep 0.2; done
+vrun "$V" linux-x86_64      # ctime moved, size and mtime did not
+# what the file, the cache and the report held when a count was wrong
+cache_diag() {
+    echo "FAIL: diag runs=$(wc -l < "$T/runs-caddy") now=$(date +%s) stat=$(stat -c '%s %Y %Z %a' "$V/cloud/caddyserver/caddy/v2.0.0/caddy_2.0.0_linux_amd64.tar.gz")"
     sed "s|$T|T|g" "$CACHE" | tr '\t' ' ' | sed 's/^/FAIL: diag cache: /'
     grep -F "dev-stack caddy" "$J" | sed "s|$T|T|g; s/^/FAIL: diag report: /"
 }
+check "a file whose ctime changed (same size and mtime) is run again" '[ "$(wc -l < "$T/runs-caddy")" -eq 4 ]' || cache_diag
+vrun "$V" linux-x86_64
+check "(and is cached again afterwards)" '[ "$(wc -l < "$T/runs-caddy")" -eq 4 ]' || cache_diag
 awk -F'\t' -v OFS='\t' '{ $5 = $5 + 86400; print }' "$CACHE" > "$CACHE.old" && mv "$CACHE.old" "$CACHE"; vrun "$V" linux-x86_64
 check "an entry stamped in the future is not trusted: run again" '[ "$(wc -l < "$T/runs-caddy")" -eq 5 ]'
 VT=2

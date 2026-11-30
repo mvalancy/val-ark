@@ -61,6 +61,12 @@ const want = {
   'OpenJDK21U-jdk_aarch64_mac_hotspot_21.pkg': 'macos-arm64', 'OpenJDK21U-jdk_x64_windows_hotspot_21.msi': 'windows-x64',
   'PortableGit-2.56.1-64-bit.7z.exe': 'windows-x64', 'rclone-v1.76.0-osx-arm64.zip': 'macos-arm64',
   'restic_0.20.0_darwin_arm64.bz2': 'macos-arm64', 'headscale_0.29.8_linux_amd64': 'linux-x86_64',
+  'pandoc-3.14-linux-amd64.tar.gz': 'linux-x86_64', 'pandoc-3.14-linux-arm64.tar.gz': 'linux-arm64',
+  'pandoc-3.14-arm64-macOS.zip': 'macos-arm64', 'pandoc-3.14-arm64-macOS.pkg': 'macos-arm64', 'pandoc-3.14-x86_64-macOS.zip': '',
+  'pandoc-3.14-windows-x86_64.msi': 'windows-x64', 'pandoc-3.14-windows-x86_64.zip': 'windows-x64',
+  'typst-x86_64-unknown-linux-musl.tar.xz': 'linux-x86_64', 'typst-aarch64-unknown-linux-musl.tar.xz': 'linux-arm64',
+  'typst-aarch64-apple-darwin.tar.xz': 'macos-arm64', 'typst-x86_64-pc-windows-msvc.zip': 'windows-x64',
+  'typst-armv7-unknown-linux-musleabi.tar.xz': '', 'typst-documentation.pdf': '',
 };
 for (const [n, p] of Object.entries(want)) if (d.inferPlatform(n) !== p) bad.push(`platform ${n}: ${d.inferPlatform(n)}`);
 // a name that says nothing is read with its folders (index / template dirs, the project)
@@ -78,6 +84,24 @@ if (rows.some((r) => !d.projectPath(r))) bad.push('a row has no on-disk layout')
 const k = (ref) => (rows.find((r) => r.ref === ref) || {}).key;
 if (k('caddyserver/caddy') !== 'caddyserver__caddy' || k('-') !== 'go') bad.push('key rule');
 if (!rows.some((r) => r.ref === 'schollz/croc' && r.group === 'storage')) bad.push('croc is not in the catalog (#360)');
+// the document toolchain (#361): each row keeps its four platforms' files and drops the rest
+const docs = {
+  'jgm/pandoc': [['pandoc-3.14-linux-amd64.tar.gz', 'pandoc-3.14-linux-arm64.tar.gz', 'pandoc-3.14-arm64-macOS.zip', 'pandoc-3.14-arm64-macOS.pkg',
+    'pandoc-3.14-windows-x86_64.zip', 'pandoc-3.14-windows-x86_64.msi'],
+    ['pandoc-3.14-1-amd64.deb', 'pandoc-3.14-x86_64-macOS.zip', 'pandoc-3.14-x86_64-macOS.pkg', 'pandoc-3.14-wasm.zip']],
+  'typst/typst': [['typst-x86_64-unknown-linux-musl.tar.xz', 'typst-aarch64-unknown-linux-musl.tar.xz', 'typst-aarch64-apple-darwin.tar.xz',
+    'typst-x86_64-pc-windows-msvc.zip', 'typst-documentation.pdf'],
+    ['typst-x86_64-apple-darwin.tar.xz', 'typst-aarch64-pc-windows-msvc.zip', 'typst-armv7-unknown-linux-musleabi.tar.xz', 'typst-riscv64gc-unknown-linux-gnu.tar.xz']],
+};
+for (const [ref, [keep, drop]] of Object.entries(docs)) {
+  const r = rows.find((x) => x.ref === ref && x.kind === 'gh' && x.group === 'dev-tools');
+  if (!r) { bad.push(`${ref} is not in the catalog (#361)`); continue; }
+  const rx = new RegExp(r.match);
+  for (const n of keep) if (!rx.test(n)) bad.push(`${ref}: match drops ${n}`);
+  for (const n of drop) if (rx.test(n)) bad.push(`${ref}: match keeps ${n}`);
+  for (const p of ['linux-x86_64', 'linux-arm64', 'macos-arm64', 'windows-x64'])
+    if (!keep.some((n) => d.inferPlatform(n) === p)) bad.push(`${ref}: nothing kept for ${p}`);
+}
 
 // the shipped guides: named by catalog keys, short, and present for the projects of #397
 const gdir = path.join(data, 'dev-stack-guides');
@@ -92,10 +116,13 @@ const need = ['go-gitea/gitea', 'https://download.docker.com/linux/static/stable
   'docker/compose', 'docker/buildx', 'distribution/distribution', 'caddyserver/caddy', 'juanfont/headscale', 'git-for-windows/git',
   'Kitware/CMake', 'ninja-build/ninja', 'keepassxreboot/keepassxc', 'rclone/rclone', 'restic/restic', 'FiloSottile/age', 'schollz/croc',
   'prometheus/prometheus', 'prometheus/node_exporter', 'prometheus/alertmanager', 'duckdb/duckdb', '-',
-  'adoptium/temurin21-binaries', 'adoptium/temurin25-binaries', 'ventoy/Ventoy'];
+  'adoptium/temurin21-binaries', 'adoptium/temurin25-binaries', 'ventoy/Ventoy', 'jgm/pandoc', 'typst/typst'];
 for (const ref of need) if (!guides.includes(k(ref) + '.md')) bad.push(`no guide for ${ref}`);
 const caddy = fs.readFileSync(path.join(gdir, 'caddyserver__caddy.md'), 'utf8');
 if (!/tls internal/.test(caddy) || !/root\.crt/.test(caddy)) bad.push('caddy guide: tls internal + trusting the root (#349)');
+const typ = fs.readFileSync(path.join(gdir, 'typst__typst.md'), 'utf8');
+if (!/@preview/.test(typ) || !/does not mirror/.test(typ) || !/--package-cache-path/.test(typ)) bad.push('typst guide: says @preview packages are not mirrored, and how to carry them (#361)');
+if (!/--pdf-engine=typst/.test(fs.readFileSync(path.join(gdir, 'jgm__pandoc.md'), 'utf8'))) bad.push('pandoc guide: PDF through typst (#361)');
 const hs = fs.readFileSync(path.join(gdir, 'juanfont__headscale.md'), 'utf8');
 if (!/--login-server/.test(hs) || !/urls: \[\]/.test(hs)) bad.push('headscale guide: login-server + no public DERP map (#350)');
 
@@ -354,6 +381,15 @@ stub "$W/ninja/ninja" 'echo 1.13.2'
 python3 -I -c 'import sys, zipfile
 z = zipfile.ZipFile(sys.argv[1], "w"); i = zipfile.ZipInfo("ninja"); i.external_attr = 0o755 << 16; z.writestr(i, open(sys.argv[2]).read()); z.close()' \
     "$V/toolchains/ninja-build/ninja/v1.13.2/ninja-linux.zip" "$W/ninja/ninja"
+# PASS from a wildcard member two folders down (pandoc-*/bin/pandoc) and from a .tar.xz (typst)
+mkdir -p "$V/dev-tools/jgm/pandoc/3.14" "$W/pd/pandoc-3.14/bin" "$V/dev-tools/typst/typst/v0.15.1" "$W/ty/typst-x86_64-unknown-linux-musl"
+stub "$W/pd/pandoc-3.14/bin/pandoc" 'echo "pandoc 3.14"; echo "Features: stub"'
+stub "$W/pd/pandoc-3.14/bin/pandoc-lua" 'echo "not this one"; exit 1'
+tar -czf "$V/dev-tools/jgm/pandoc/3.14/pandoc-3.14-linux-amd64.tar.gz" -C "$W/pd" pandoc-3.14
+echo installer > "$V/dev-tools/jgm/pandoc/3.14/pandoc-3.14-arm64-macOS.pkg"
+stub "$W/ty/typst-x86_64-unknown-linux-musl/typst" 'echo "typst 0.15.1 (stub)"'
+echo manual > "$V/dev-tools/typst/typst/v0.15.1/typst-documentation.pdf"
+command -v xz >/dev/null 2>&1 && tar -cJf "$V/dev-tools/typst/typst/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz" -C "$W/ty" typst-x86_64-unknown-linux-musl
 # FAIL: wrong output (rclone), a non-zero exit with control characters in the output (age),
 # a program that ignores TERM (croc), the NEWEST docker in an index folder that holds two
 mkdir -p "$V/storage/rclone/rclone/v1.76.0" "$W/rc/rclone-v1.76.0-linux-amd64" "$V/cloud/FiloSottile/age/v1.3.2" "$W/age/age"
@@ -399,6 +435,10 @@ check "PASS: tar.gz member (newest version)" 'has "\"status\": \"PASS\", \"comp\
 check "PASS: wildcard member, output on stderr" 'has "\"status\": \"PASS\"" "tool runs: dev-stack prometheus ("'
 check "PASS: bare program without its exec bit" 'has "\"status\": \"PASS\"" "tool runs: dev-stack headscale ("'
 check "PASS: .bz2 program" 'has "\"status\": \"PASS\"" "tool runs: dev-stack restic ("'
+check "PASS: a member two folders down (pandoc-*/bin/pandoc)" 'has "\"status\": \"PASS\"" "tool runs: dev-stack pandoc (pandoc-3.14-linux-amd64.tar.gz)"'
+if command -v xz >/dev/null 2>&1; then
+    check "PASS: .tar.xz member (typst)" 'has "\"status\": \"PASS\"" "tool runs: dev-stack typst (typst-x86_64-unknown-linux-musl.tar.xz)"'
+fi
 if command -v unzip >/dev/null 2>&1; then
     check "PASS: zip member" 'has "\"status\": \"PASS\"" "tool runs: dev-stack ninja ("'
     check "FAIL: output does not match" 'has "\"status\": \"FAIL\", \"comp\": \"apps\"" "dev-stack rclone (rclone-v1.76.0-linux-amd64.zip: Segmentation fault)"'

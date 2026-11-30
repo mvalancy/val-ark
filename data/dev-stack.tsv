@@ -244,6 +244,8 @@
 910|gh|alacritty/alacritty||dev-tools|Alacritty
 910|gh|casey/just||dev-tools|just
 910|gh|gohugoio/hugo||dev-tools|Hugo
+910|gh|jgm/pandoc|^pandoc-[\d.]+-(linux-(amd64|arm64)\.tar\.gz|arm64-macOS\.(zip|pkg)|windows-x86_64\.(zip|msi))$|dev-tools|pandoc (turns Markdown, HTML, Word and dozens of other formats into each other; makes PDFs through typst)
+910|gh|typst/typst|^typst-((x86_64|aarch64)-unknown-linux-musl\.tar\.xz|aarch64-apple-darwin\.tar\.xz|x86_64-pc-windows-msvc\.zip|documentation\.pdf)$|dev-tools|typst (typesets documents and writes PDFs: a small, fast stand-in for LaTeX; its manual comes along as a PDF)
 910|gh|PowerShell/PowerShell||dev-tools|PowerShell (every OS)
 910|gh|microsoft/terminal||dev-tools|Windows Terminal
 910|gh|ip7z/7zip||dev-tools|7-Zip

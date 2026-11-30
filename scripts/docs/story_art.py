@@ -651,8 +651,9 @@ SHEET = (
                     ('flask', 'Temurin JDK', False))),
     ('storage', (('disk', 'rclone', True), ('shield', 'restic', True), ('paste', 'croc', True))),
     ('databases', (('magnifier', 'DuckDB', True),)),
-    ('dev-tools', (('book', 'KeePassXC', False), ('board', 'Ventoy', False))),
+    ('dev-tools', (('book', 'KeePassXC', False), ('board', 'Ventoy', False), ('chat', 'pandoc', True), ('leaf', 'typst', True))),
 )
+BAY = 91   # the width of one part's bay on the sheet
 BLUE = {   # the sheet's own palette: a blueprint by night, a pale cyanotype by day
     'dark': dict(paper='#123a6b', paper2='#0e2f58', grid='#2a5590', grid2='#3a6aa8', ink='#eef5ff', soft='#b9d2f2',
                  note='#fde68a', lamp='#4ade80', lampink='#052e14'),
@@ -690,16 +691,16 @@ def blueprint(t, theme, h):
         return (f'<path d="M{cx - 34} {y}H{cx + 34}M{cx} {y - 34}V{y + 34}" stroke="{soft}" stroke-width=".8" stroke-dasharray="7 3 1 3" fill="none"/>'
                 f'<circle cx="{cx}" cy="{y}" r="28" class="bl dr" pathLength="1" style="animation-delay:{k * .06:.2f}s"/>'
                 + icon(ic, cx, y, .8, ink) + lamp +
-                f'<text x="{cx}" y="{y + 50}" class="bt m" style="font-size:11px">{esc(name)}</text>')
+                f'<text x="{cx}" y="{y + 50}" class="bt m" style="font-size:10.5px">{esc(name)}</text>')
 
     def group(x0, x1, y0, name, tools, k0):
         """A group's frame, its name as the page's filter shows it, its parts and a dimension line."""
         n, y1 = len(tools), y0 + 176
-        out = [f'<path d="M{x0 + 8} {y0 + 12}V{y1}H{x1 - 8}V{y0 + 12}" class="bl dr" pathLength="1" style="stroke-dasharray:1;opacity:.75"/>'
-               f'<rect x="{x0 + 8}" y="{y0}" width="{len(name) * 8.4 + 14:.0f}" height="24" fill="{c["paper2"]}" stroke="{ink}" stroke-width="1.4"/>'
-               f'<text x="{x0 + 15}" y="{y0 + 17}" class="bg" style="letter-spacing:0">{esc(name)}</text>']
+        out = [f'<path d="M{x0 + 4} {y0 + 12}V{y1}H{x1 - 4}V{y0 + 12}" class="bl dr" pathLength="1" style="stroke-dasharray:1;opacity:.75"/>'
+               f'<rect x="{x0 + 4}" y="{y0}" width="{len(name) * 8.4 + 14:.0f}" height="24" fill="{c["paper2"]}" stroke="{ink}" stroke-width="1.4"/>'
+               f'<text x="{x0 + 11}" y="{y0 + 17}" class="bg" style="letter-spacing:0">{esc(name)}</text>']
         for i, (ic, nm, runs) in enumerate(tools):
-            out.append(part(x0 + 50 + i * 100, y0 + 76, ic, nm, runs, k0 + i))
+            out.append(part(x0 + BAY / 2 + i * BAY, y0 + 76, ic, nm, runs, k0 + i))
         dy, a, b2 = y0 + 152, x0 + 22, x1 - 22
         label = f'{n} guide' + ('' if n == 1 else 's')
         half = len(label) * 3.4 + 8
@@ -709,16 +710,20 @@ def blueprint(t, theme, h):
                    f'<text x="{mid:.0f}" y="{dy + 4}" class="bs m" style="fill:{ink}">{label}</text>')
         return ''.join(out)
 
-    # two rows of eleven 100 px bays: 4 + 7, then 5 + 3 + 1 + 2
-    rows, k = ((126, SHEET[:2]), (322, SHEET[2:])), 0
-    for y0, groups in rows:
+    # two rows of twelve bays: 4 + 7 + 1 (databases, whose name tab is wider than its bay, ends
+    # the row), then 5 + 3 + 4
+    by_name = dict(SHEET)
+    rows, k = ((126, ('containers', 'cloud', 'databases')), (322, ('toolchains', 'storage', 'dev-tools'))), 0
+    assert sorted(n for _, names in rows for n in names) == sorted(by_name)
+    for y0, names in rows:
         x = 50
-        for name, tools in groups:
-            p.append(group(x, x + len(tools) * 100, y0, name, tools, k))
-            x += len(tools) * 100
+        for name in names:
+            tools = by_name[name]
+            p.append(group(x, x + len(tools) * BAY, y0, name, tools, k))
+            x += len(tools) * BAY
             k += len(tools)
     # callouts on the first part: what the lamp and the dimension line stand for
-    p.append(f'<path d="M133 175l45 -33h150" class="bl dr" pathLength="1" style="stroke:{c["note"]};stroke-width:1.2"/>'
+    p.append(f'<path d="M129 175l49 -33h150" class="bl dr" pathLength="1" style="stroke:{c["note"]};stroke-width:1.2"/>'
              f'<text x="184" y="137" class="bn">run check: the lamp is lit</text>'
              f'<path d="M1012 480l20 38h112" class="bl dr" pathLength="1" style="stroke:{c["note"]};stroke-width:1.2"/>'
              f'<text x="1040" y="513" class="bn">one guide per part</text>')
@@ -749,6 +754,106 @@ def blueprint(t, theme, h):
              f'<text x="{tx + 10}" y="{ty + 47}" class="bs">SHEET</text><text x="{tx + 106}" y="{ty + 47}" class="bt" style="{mono}">data/dev-stack.tsv</text>'
              f'<text x="{tx + 10}" y="{ty + 72}" class="bs">SCALE</text><text x="{tx + 106}" y="{ty + 72}" class="bt">one line per project</text>'
              f'<text x="{tx + 10}" y="{ty + 96}" class="bs">NOTE</text><text x="{tx + 106}" y="{ty + 96}" class="bt">add a line: its card appears. None is hand-made.</text>')
+    p.append('</g>')
+    return ''.join(p)
+
+
+PRESS_OUT = (  # (x, format, accent index): the pages on the drying line
+    (650, 'DOCX', 2), (790, 'HTML', 0), (930, 'EPUB', 5), (1070, 'PDF', 4))
+PRESS_SIGN = (  # (heading?, good?, line): the sign in the print shop
+    (True, True, 'Works with no internet'), (False, True, 'Each is a single program.'),
+    (False, True, 'typst carries its own fonts.'),
+    (True, False, 'Not mirrored yet'), (False, False, 'typst @preview packages.'),
+    (False, False, 'Bring them over by hand, or'), (False, False, 'use templates without them.'))
+
+
+def press(t, theme, h):
+    """The document toolchain as a print shop: notes, pandoc, the typst press, a drying line."""
+    rnd = random.Random(361)
+    ink, line, cream, paper = t['ink'], t['line'], t['cream'], '#1f2328'
+    mono = "font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace"
+    sheet = (f'<path d="M-13-18h18l8 8v28h-26Z" fill="{cream}" stroke="{line}" stroke-width="2"/>'
+             f'<path d="M-7-4h14M-7 3h14M-7 10h8" stroke="{line}" stroke-width="2"/>')
+    p = [sky(t, h, rnd, theme, None, stars=0), '<g clip-path="url(#page)">',
+         '<style>.pr{animation:pr 3.2s ease-in-out infinite}@keyframes pr{45%,55%{transform:translateY(24px)}}</style>',
+         f'<rect y="470" width="{W}" height="{h - 470}" fill="{t["ground"]}"/>'
+         f'<path d="M0 470H{W}" stroke="{line}" stroke-width="2"/>']
+    # the drying line and the finished pages pegged to it
+    p.append(f'<path d="M520 112Q840 156 1160 112" fill="none" stroke="{line}" stroke-width="2.5"/>'
+             f'<circle cx="520" cy="112" r="5" fill="{t["wood2"]}"/><circle cx="1160" cy="112" r="5" fill="{t["wood2"]}"/>')
+    for i, (x, fmt, a) in enumerate(PRESS_OUT):
+        u = (x - 520) / 640
+        y = 112 + 88 * u * (1 - u)
+        p.append(f'<g class="sway" style="animation-delay:-{i * 1.3:.1f}s;animation-duration:{4 + i * .6:.1f}s">'
+                 f'<rect x="{x - 4}" y="{y - 7:.0f}" width="8" height="16" rx="2" fill="{t["wood"]}" stroke="{t["wood2"]}"/>'
+                 f'<rect x="{x - 32}" y="{y + 5:.0f}" width="64" height="84" rx="3" fill="{cream}" stroke="{line}" stroke-width="2"/>'
+                 f'<rect x="{x - 32}" y="{y + 5:.0f}" width="64" height="22" rx="3" fill="{ACCENTS[a]}"/>'
+                 f'<text x="{x}" y="{y + 21:.0f}" class="sm m" style="fill:#0b1220">{fmt}</text>'
+                 f'<path d="M{x - 22} {y + 41:.0f}h44M{x - 22} {y + 52:.0f}h44M{x - 22} {y + 63:.0f}h44M{x - 22} {y + 74:.0f}h26" '
+                 f'stroke="{line}" stroke-width="2" stroke-linecap="round"/></g>')
+    p.append(text(790, 96, 'cp h m', 'DOCX, HTML, EPUB: straight from pandoc') + text(1070, 96, 'cp h m', 'PDF: through typst'))
+    # the writing desk and the notes on it
+    p.append(f'<path d="M66 404V470M214 404V470" stroke="{t["wood2"]}" stroke-width="8"/>'
+             f'<rect x="46" y="392" width="188" height="13" rx="3" fill="{t["wood"]}" stroke="{t["wood2"]}" stroke-width="2"/>')
+    for dx, rot in ((-10, -5), (9, 4), (0, 0)):
+        p.append(f'<g transform="translate({140 + dx} 349) rotate({rot})"><rect x="-36" y="-43" width="72" height="86" rx="3" '
+                 f'fill="{cream}" stroke="{line}" stroke-width="2"/></g>')
+    p.append(f'<text x="112" y="328" style="font:700 12px ui-monospace,Menlo,Consolas,monospace;fill:{paper}"># notes</text>'
+             f'<path d="M112 340h56M112 351h56M112 362h40M112 373h50" stroke="{line}" stroke-width="2" stroke-linecap="round"/>'
+             f'<path d="M196 392l14 -46l8 2l-14 46l-9 6z" fill="{ACCENTS[6]}" stroke="{t["wood2"]}" stroke-width="1.5"/>')
+    p.append(text(140, 498, 'lb h m', 'Your notes') + text(140, 516, 'cp h m', 'plain text, written')
+             + text(140, 532, 'cp h m', 'in any editor'))
+    # pandoc: a cabinet with a hopper, two turning gears and an out chute
+    p.append(f'<path d="M352 332L332 288H478L458 332Z" fill="{t["wall2"]}" stroke="{ink}" stroke-width="3" stroke-linejoin="round"/>'
+             f'<rect x="320" y="330" width="170" height="140" rx="8" fill="{t["wall"]}" stroke="{ink}" stroke-width="3"/>'
+             f'<rect x="350" y="344" width="110" height="26" rx="4" fill="{t["halo"]}" stroke="{line}" stroke-width="1.5"/>'
+             f'<text x="405" y="362" class="sm m" style="{mono};font-size:13px">pandoc</text>'
+             f'<rect x="488" y="388" width="22" height="16" fill="{t["wall2"]}" stroke="{ink}" stroke-width="2"/>')
+    for gx, rev in ((376, ''), (434, ';animation-direction:reverse')):
+        p.append(f'<g transform="translate({gx} 420)"><g class="spin" style="animation-duration:9s{rev}" >'
+                 + icon('gear', 0, 0, 1.25, t['tab']) + '</g></g>')
+    p.append(text(405, 498, 'lb h m', 'pandoc converts') + text(405, 516, 'cp h m', 'Markdown, HTML, Word and')
+             + text(405, 532, 'cp h m', 'dozens more, in or out'))
+    # the rail from pandoc to the press
+    p.append(f'<path d="M510 404H672" stroke="{line}" stroke-width="4" stroke-linecap="round"/>'
+             + text(590, 426, 'xs h m', 'as typst markup'))
+    # typst: a screw press with a flywheel; the platen comes down on the sheet
+    p.append(f'<path d="M836 398H898" stroke="{line}" stroke-width="5"/>'
+             f'<g transform="translate(898 398)"><g class="spin" style="animation-duration:6s"><circle r="38" fill="none" stroke="{ink}" stroke-width="5"/>'
+             f'<path d="M-38 0H38M0-38V38M-27-27L27 27M-27 27L27-27" stroke="{ink}" stroke-width="2.5"/><circle r="7" fill="{t["tab"]}"/></g></g>'
+             f'<rect x="646" y="440" width="208" height="30" rx="4" fill="{t["wood"]}" stroke="{t["wood2"]}" stroke-width="2"/>'
+             f'<rect x="664" y="304" width="16" height="136" fill="{t["wall"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="820" y="304" width="16" height="136" fill="{t["wall"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="646" y="284" width="208" height="24" rx="4" fill="{t["wall2"]}" stroke="{ink}" stroke-width="3"/>'
+             f'<text x="750" y="301" class="sm m" style="{mono};font-size:13px">typst</text>'
+             f'<rect x="680" y="412" width="140" height="28" fill="{t["wall2"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="696" y="405" width="108" height="7" fill="{cream}" stroke="{line}" stroke-width="1.5"/>'
+             f'<g class="pr"><rect x="744" y="308" width="12" height="52" fill="{line}"/>'
+             f'<rect x="690" y="358" width="120" height="16" rx="3" fill="{ink}"/></g>')
+    p.append(text(760, 498, 'lb h m', 'typst typesets') + text(760, 516, 'cp h m', 'lays out the pages')
+             + text(760, 532, 'cp h m', 'and writes the PDF'))
+    # the ways through the shop, with a sheet travelling each
+    ways = (('M178 300C220 236 340 232 400 284', 0, 1), ('M512 384H690', 2.2, .7),
+            ('M444 280C474 232 590 262 642 226', 4.4, .8), ('M800 278C840 236 1040 268 1066 226', 4.4, .8))
+    for d, delay, k in ways:
+        if 'H' not in d:
+            p.append(f'<path d="{d}" class="ld"/>')
+        p.append(f'<g class="go" style="offset-path:path(\'{d}\');animation-duration:6.6s;animation-delay:{delay}s">'
+                 f'<g transform="scale({k})">{sheet}</g></g>')
+    # the sign: what works with no internet today, and what does not yet
+    good, bad = ('#166534', '#9a3412')
+    p.append(f'<path d="M986 436L972 470M1134 436L1148 470M1060 436V470" stroke="{t["wood2"]}" stroke-width="6" stroke-linecap="round"/>'
+             f'<rect x="954" y="292" width="212" height="146" rx="6" fill="{cream}" stroke="{t["wood2"]}" stroke-width="4"/>'
+             f'<path d="M968 355H1152" stroke="{t["wood2"]}" stroke-width="1" stroke-dasharray="3 3"/>')
+    y = 300
+    for head, ok, s in PRESS_SIGN:
+        y += 26 if head and y > 300 else 16 if not head else 14
+        if head:
+            mark = 'm-9 -5l3 4l6 -8' if ok else 'm-8 -9l7 8m0 -8l-7 8'
+            p.append(f'<path d="M980 {y}{mark}" fill="none" stroke="{good if ok else bad}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
+                     f'<text x="986" y="{y}" class="sm" style="fill:{good if ok else bad}">{esc(s)}</text>')
+        else:
+            p.append(f'<text x="970" y="{y}" class="xs" style="fill:{paper}">{esc(s)}</text>')
     p.append('</g>')
     return ''.join(p)
 
@@ -840,6 +945,16 @@ SCENES = {
                'is remembered for a week and a failure shows on the Health page. The title block in the corner names the '
                'sheet, data/dev-stack.tsv, one line per project: add a line and its card appears; none is hand-made.',
         used=['docs/LIBRARIAN.md']),
+    'press': dict(
+        chapter='The document toolchain', title='The print shop', h=560, draw=press,
+        desc='A print shop. On a desk at the left lie your notes: plain text, written in any editor. A sheet goes into '
+             'pandoc, a cabinet with turning gears, which converts Markdown, HTML, Word and dozens more formats, in or out. '
+             'Finished pages hang on a drying line: DOCX, HTML and EPUB come straight from pandoc. For a PDF, pandoc passes '
+             'the sheet along a rail as typst markup to typst, a screw press, which lays out the pages and writes the PDF. '
+             'A sign in the shop says what works with no internet (each is a single program, and typst carries its own '
+             'fonts) and what is not mirrored yet: typst @preview packages, which you bring over by hand, or use templates '
+             'without them.',
+        used=['docs/TOOLS.md']),
 }
 
 

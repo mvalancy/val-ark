@@ -16,6 +16,7 @@ later). See [README](README.md).
 
 | Date | Decision | Issue / Phase |
 |------|----------|---------------|
+| 2026‑11 | [The rescue-boot pack: Rufus as a dev-stack row, the rescue ISOs as pinned `installers.tsv` rows](#202611--the-rescue-boot-pack-rufus-as-a-dev-stack-row-the-rescue-isos-as-pinned-installerstsv-rows-356) | #356 |
 | 2026‑11 | [arduino-cli + esptool as dev-stack rows; Arduino cores are not mirrored here](#202611--arduino-cli--esptool-as-dev-stack-rows-arduino-cores-are-not-mirrored-here-364) | #364 |
 | 2026‑11 | [pandoc + typst as dev-stack rows; typst @preview packages are not mirrored](#202611--pandoc--typst-as-dev-stack-rows-typst-preview-packages-are-not-mirrored-361) | #361 |
 | 2026‑11 | [Dev-stack apps get generated cards + guides + checks, not hand-written TOOLS entries](#202611--dev-stack-apps-get-generated-cards--guides--checks-not-hand-written-tools-entries-397) | #397 |
@@ -53,6 +54,37 @@ later). See [README](README.md).
 | — | [Earlier project facts (fleet, curation)](#earlier-project-facts-fleet-curation) | — |
 
 ---
+
+## 2026‑11 — The rescue-boot pack: Rufus as a dev-stack row, the rescue ISOs as pinned `installers.tsv` rows (#356)
+**Context:** the gap asked for USB writers on every platform plus SystemRescue, Clonezilla and
+Memtest86+, with Software cards, install hints and a run check. Ventoy, Raspberry Pi Imager and
+balenaEtcher were already dev-stack rows; nothing said how to use them on the Ark's ISOs.
+- **Rufus is a `gh` dev-stack row** (group `dev-tools`). Its `match` keeps `rufus-<v>.exe`, the
+  same program under its portable name (`rufus-<v>p.exe`) and the Windows-on-ARM build, and drops
+  the 32-bit build and the signatures. As #397 set out it gets a generated card and a guide, no
+  `TOOLS` entry. balenaEtcher gets a guide too; Raspberry Pi Imager does not yet.
+- **No run check for any writer.** They are window apps and Rufus is Windows only; they are named
+  in the "Not checked, on purpose" list of `data/dev-stack-checks.tsv`.
+- **The rescue images are `data/installers.tsv` rows in a new category, `rescue`**, so the planner
+  treats them as one more kind of installer (one of each kind first). They are pinned releases:
+  each `sha_url` is upstream's own checksum file, and a bump changes `url` and `bytes` together.
+  Memtest86+ publishes its ISO only inside a zip; the row mirrors the zip as published (the x86_64
+  ISO zip, and the small zip of bare boot programs) rather than repacking upstream's file.
+- **Verification is what installers already get: size.** The librarian does not check sha256 for
+  any `installers.tsv` row. Adding that is a separate change for every row, not for these four.
+- **Installers have no web-UI card.** They are served from `installers/` (`/api/archive/installers/…`)
+  and listed on the static **OS installers** page with their catalog name and note. The rescue
+  rows do the same; a Library page for installers would be its own issue.
+- **Durable URLs only.** SystemRescue's own CDN prunes old releases (11.00 is already gone), so its
+  row uses the versioned SourceForge path; the catalog test rejects that CDN and any `latest` /
+  `current` path in a `rescue` URL. Clonezilla's checksum page cannot be pinned (see `data/AGENTS.md`).
+- **Only Memtest86+ joins the essentials** (`data/essentials.tsv`, rank 69, "keep the computers
+  running"): 0.3 MB at a versioned URL. SystemRescue and Clonezilla do not, in this change: the
+  loop holds the app mirrors back until every essential that fits is held, so a pinned 1.4 GB
+  essential whose URL dies would block them. That needs its own answer first (tracked separately).
+- **The how-to lives in [TOOLS.md](../TOOLS.md#make-a-rescue-usb-stick)**: which writer on which
+  system, `dd` with `lsblk` / `diskutil list` first, and what each image is for. It says plainly
+  that macOS has no Ventoy installer and no Rufus, and that the images boot x86_64 PCs only.
 
 ## 2026‑11 — arduino-cli + esptool as dev-stack rows; Arduino cores are not mirrored here (#364)
 **Context:** the microcontroller gap asked for arduino-cli and esptool on all four platforms, a

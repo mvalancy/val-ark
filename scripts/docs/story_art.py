@@ -648,7 +648,7 @@ SHEET = (
     ('cloud', (('globe', 'Caddy', True), ('wifi', 'Headscale', True), ('terminal', 'Gitea', True), ('lock', 'age', True),
                ('eye', 'Prometheus', True), ('spark', 'node_exporter', True), ('mail', 'Alertmanager', True))),
     ('toolchains', (('map', 'CMake', True), ('play', 'Ninja', True), ('key', 'Git for Windows', False), ('chip', 'Go', True),
-                    ('flask', 'Temurin JDK', False))),
+                    ('flask', 'Temurin JDK', False), ('board', 'arduino-cli', True), ('spark', 'esptool', True))),
     ('storage', (('disk', 'rclone', True), ('shield', 'restic', True), ('paste', 'croc', True))),
     ('databases', (('magnifier', 'DuckDB', True),)),
     ('dev-tools', (('book', 'KeePassXC', False), ('board', 'Ventoy', False), ('chat', 'pandoc', True), ('leaf', 'typst', True))),
@@ -710,10 +710,11 @@ def blueprint(t, theme, h):
                    f'<text x="{mid:.0f}" y="{dy + 4}" class="bs m" style="fill:{ink}">{label}</text>')
         return ''.join(out)
 
-    # two rows of twelve bays: 4 + 7 + 1 (databases, whose name tab is wider than its bay, ends
-    # the row), then 5 + 3 + 4
+    # three rows, at most twelve bays each: 4 + 7 + 1 (databases, whose name tab is wider than
+    # its bay, ends the row), then 7 + 3, then 4 with detail A beside them
     by_name = dict(SHEET)
-    rows, k = ((126, ('containers', 'cloud', 'databases')), (322, ('toolchains', 'storage', 'dev-tools'))), 0
+    rows, k = ((126, ('containers', 'cloud', 'databases')), (322, ('toolchains', 'storage')), (518, ('dev-tools',))), 0
+    assert all(sum(len(by_name[n]) for n in names) <= 12 for _, names in rows)
     assert sorted(n for _, names in rows for n in names) == sorted(by_name)
     for y0, names in rows:
         x = 50
@@ -725,11 +726,11 @@ def blueprint(t, theme, h):
     # callouts on the first part: what the lamp and the dimension line stand for
     p.append(f'<path d="M129 175l49 -33h150" class="bl dr" pathLength="1" style="stroke:{c["note"]};stroke-width:1.2"/>'
              f'<text x="184" y="137" class="bn">run check: the lamp is lit</text>'
-             f'<path d="M1012 480l20 38h112" class="bl dr" pathLength="1" style="stroke:{c["note"]};stroke-width:1.2"/>'
-             f'<text x="1040" y="513" class="bn">one guide per part</text>')
-    # detail A: the test bench
+             f'<path d="M934 468l32 -54h124" class="bl dr" pathLength="1" style="stroke:{c["note"]};stroke-width:1.2"/>'
+             f'<text x="972" y="409" class="bn">one guide per part</text>')
+    # detail A: the test bench, drawn beside the last row
     by = 520
-    p.append(f'<text x="50" y="{by + 14}" class="bg">DETAIL A: the test bench, "does it run?"</text>'
+    p.append(f'<g transform="translate(404 34)"><text x="50" y="{by + 14}" class="bg">DETAIL A: the test bench, "does it run?"</text>'
              f'<rect x="50" y="{by + 26}" width="120" height="56" class="bl dr" pathLength="1"/>'
              f'<text x="110" y="{by + 50}" class="bt m">newest copy</text><text x="110" y="{by + 66}" class="bs m">for this box</text>'
              f'<path d="M170 {by + 54}H214M206 {by + 49}l8 5l-8 5" class="bl"/>'
@@ -741,8 +742,9 @@ def blueprint(t, theme, h):
              f'<path d="M431 {by + 54}l5 5l9 -10" fill="none" stroke="{c["lampink"]}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>'
              f'<text x="476" y="{by + 44}" class="bt">then thrown away.</text>'
              f'<text x="476" y="{by + 61}" class="bs">Nothing is installed. A pass is kept</text>'
-             f'<text x="476" y="{by + 76}" class="bs">a week; a failure shows on Health.</text>')
+             f'<text x="476" y="{by + 76}" class="bs">a week; a failure shows on Health.</text></g>')
     # the key, and the title block in the corner
+    by = h - 160
     p.append(f'<circle cx="60" cy="{by + 104}" r="5" fill="{c["lamp"]}" stroke="{ink}" stroke-width="1.2"/>'
              f'<text x="72" y="{by + 108}" class="bs" style="fill:{ink}">has a run check</text>'
              f'<circle cx="190" cy="{by + 104}" r="5" fill="none" stroke="{ink}" stroke-width="1.2" stroke-dasharray="2 2"/>'
@@ -889,6 +891,122 @@ def press(t, theme, h):
     p.append('</g>')
     return ''.join(p)
 
+BENCH = {   # the bench top, the mat and the circuit board: seen from straight above
+    'dark': dict(desk='#1b222c', plank='#252e3a', mat='#101821', matline='#3b4c61', pcb='#14532d', pcbline='#4ade80',
+                 metal='#aab4c0', tray='#222c38', lamp='#4ade80', warn='#fdba74'),
+    'light': dict(desk='#ecdcc1', plank='#dcc8a4', mat='#cfdccd', matline='#93ab90', pcb='#1f7a44', pcbline='#bbf7d0',
+                  metal='#c9d1da', tray='#fbf3e2', lamp='#15803d', warn='#9a3412'),
+}
+BENCH_TRAY = (  # (icon, held?, name, lines): the parts tray, what the Ark holds for this job
+    ('spark', True, 'esptool', ('mirrored for all four platforms', 'writes a ready .bin to the chip')),
+    ('board', True, 'arduino-cli', ('mirrored for all four platforms', 'compiles a sketch, uploads it')),
+    (None, False, 'board cores', ('not mirrored yet: arduino-cli', 'needs one to compile. Copy the', 'Arduino15 folder from a machine', 'that has them.')),
+)
+
+
+def bench(t, theme, h):
+    """Flashing a board with no internet: a workbench seen from straight above. A laptop, a
+    USB cable and one development board drawn large, with the Ark's parts tray beside it."""
+    c = BENCH[theme]
+    ink, line, gold, screen = t['ink'], t['line'], '#fbbf24', '#0b1220'
+    mono = "font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace"
+    cable = 'M332 330C420 330 404 420 478 398S512 275 570 275'
+    p = [f'<defs><clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<style>.pin{animation:pin 3.2s linear infinite both}@keyframes pin{0%,40%,100%{opacity:.3}8%,22%{opacity:1}}'
+         '.blink{animation:blink 1.4s steps(1) infinite}@keyframes blink{50%{opacity:.12}}'
+         f'.sk{{font:700 9px ui-monospace,Menlo,Consolas,monospace;fill:#f0fdf4}}</style>',
+         '<g clip-path="url(#page)">',
+         # the bench top: planks running across, seen from above
+         f'<rect width="{W}" height="{h}" fill="{c["desk"]}"/>'
+         + ''.join(f'<path d="M0 {y}H{W}" stroke="{c["plank"]}" stroke-width="2"/>' for y in range(104, h, 76))
+         + ''.join(f'<path d="M{x} {y}v76" stroke="{c["plank"]}" stroke-width="2"/>'
+                   for x, y in ((210, 28), (760, 28), (460, 104), (1010, 104), (130, 180), (700, 180), (420, 256), (980, 256),
+                                (250, 332), (800, 332), (520, 408), (1080, 408), (160, 484), (690, 484))),
+         # loose screws left on the bench
+         ''.join(f'<g transform="translate({x} {y}) rotate({r})"><circle r="6" fill="{c["metal"]}" stroke="{line}" stroke-width="1.5"/>'
+                 f'<path d="M-4 0H4M0-4V4" stroke="{line}" stroke-width="1.5"/></g>' for x, y, r in ((428, 168, 20), (452, 190, 65), (512, 470, 40)))]
+    # the laptop: lid laid flat at the top, keyboard below, a USB socket on its right edge
+    keys = ''.join(f'<rect x="{72 + i * 20}" y="{298 + j * 17}" width="16" height="12" rx="2"/>' for j in range(4) for i in range(12))
+    p.append(f'<rect x="56" y="124" width="270" height="156" rx="10" fill="{t["wall"]}" stroke="{ink}" stroke-width="3"/>'
+             f'<rect x="68" y="136" width="246" height="132" rx="4" fill="{screen}"/>'
+             f'<text x="78" y="160" style="{mono};font-size:10px;fill:#e6edf3">$ esptool write-flash 0x0 firmware.bin</text>'
+             f'<text x="78" y="182" style="{mono};font-size:10px;fill:#93a4b8">Connecting...</text>'
+             f'<rect x="78" y="196" width="226" height="12" rx="3" fill="none" stroke="#93a4b8"/>'
+             f'<rect x="80" y="198" width="222" height="8" rx="2" fill="{gold}" class="bar"/>'
+             f'<text x="78" y="232" style="{mono};font-size:10px;fill:#4ade80">Hash of data verified.</text>'
+             f'<text x="78" y="252" style="{mono};font-size:10px;fill:#93a4b8">Hard resetting via RTS pin...</text>'
+             f'<rect x="56" y="284" width="270" height="162" rx="10" fill="{t["wall2"]}" stroke="{ink}" stroke-width="3"/>'
+             f'<g fill="{t["wall"]}" stroke="{line}">{keys}<rect x="132" y="366" width="116" height="12" rx="2"/>'
+             f'<rect x="146" y="388" width="88" height="48" rx="5"/></g>'
+             f'<rect x="322" y="320" width="10" height="20" fill="{c["metal"]}" stroke="{ink}" stroke-width="1.5"/>')
+    p.append(text(191, 478, 'lb h m', 'Your laptop') + text(191, 496, 'cp h m', 'esptool and a firmware .bin file:')
+             + text(191, 512, 'cp h m', 'no compiler, no core, no internet'))
+    # the mat and the board on it, drawn large
+    p.append(f'<rect x="552" y="134" width="396" height="282" rx="12" fill="{c["mat"]}" stroke="{c["matline"]}" stroke-width="2"/>'
+             f'<rect x="590" y="150" width="340" height="250" rx="14" fill="{c["pcb"]}" stroke="{ink}" stroke-width="3"/>'
+             + ''.join(f'<circle cx="{x}" cy="{y}" r="6" fill="{c["mat"]}" stroke="{ink}" stroke-width="1.5"/>'
+                       for x in (604, 916) for y in (164, 386)))
+    pins = [630 + i * 18.6 for i in range(15)]
+    # copper traces: socket to bridge chip to module, and the module out to its pins
+    p.append(f'<path d="M612 275H650M684 275H716'
+             + ''.join(f'M{x:.1f} 171V190M{x:.1f} 360V379' for x in pins[5:13])
+             + f'M872 275H890" fill="none" stroke="{c["pcbline"]}" stroke-width="2" opacity=".7"/>')
+    for row, y in enumerate((166, 384)):
+        p.append(''.join(f'<circle cx="{x:.1f}" cy="{y}" r="5.5" fill="{gold}" stroke="#78350f" class="pin" '
+                         f'style="animation-delay:{(i if row == 0 else 14 - i) * .1 + row * 1.6:.1f}s"/>' for i, x in enumerate(pins)))
+    p.append(  # the USB socket, the USB-to-serial chip, the two buttons
+             f'<rect x="570" y="255" width="44" height="40" rx="3" fill="{c["metal"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<path d="M650 264h-6M650 275h-6M650 286h-6M684 264h6M684 275h6M684 286h6" stroke="{c["metal"]}" stroke-width="2.5"/>'
+             f'<rect x="650" y="258" width="34" height="34" rx="2" fill="#111827" stroke="{c["metal"]}"/>'
+             + ''.join(f'<rect x="604" y="{y}" width="28" height="20" rx="3" fill="{c["metal"]}" stroke="{ink}" stroke-width="1.5"/>'
+                       f'<circle cx="618" cy="{y + 10}" r="6" fill="#111827"/><text x="638" y="{y + 14}" class="sk">{nm}</text>'
+                       for y, nm in ((200, 'EN'), (330, 'BOOT')))
+             # the module: antenna at the top, the chip under its metal can
+             + f'<rect x="716" y="190" width="156" height="170" rx="4" fill="#0b1220" stroke="{ink}" stroke-width="2"/>'
+             f'<path d="M730 216V200H750V216H770V200H790V216H810V200H830V216H858" fill="none" stroke="{gold}" stroke-width="3"/>'
+             f'<rect x="726" y="228" width="136" height="122" rx="5" fill="{c["metal"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<text x="794" y="286" class="m" style="font:700 17px ui-monospace,Menlo,Consolas,monospace;fill:#111827">ESP32</text>'
+             f'<text x="794" y="306" class="m" style="font:11px system-ui,sans-serif;fill:#111827">or ESP8266</text>'
+             # the LED: lit and blinking once the new firmware runs
+             f'<circle cx="902" cy="275" r="17" fill="{gold}" opacity=".3" class="pulse"/>'
+             f'<circle cx="902" cy="275" r="8" fill="{gold}" stroke="#78350f" stroke-width="1.5" class="blink"/>'
+             f'<text x="902" y="304" class="sk m">LED</text>')
+    p.append(f'<path d="M798 130V186" class="ld"/>' + text(798, 122, 'it h m', 'the chip esptool writes to')
+             + f'<path d="M618 352V432" class="ld"/>'
+             + text(600, 446, 'it h', 'Will not connect? Hold BOOT, tap EN, let go.')
+             + text(760, 478, 'lb h m', 'The board') + text(760, 496, 'cp h m', 'esptool writes the firmware to the chip,')
+             + text(760, 512, 'cp h m', 'restarts the board, and the firmware runs'))
+    # the USB cable, a plug at each end, and the firmware travelling down it
+    p.append(f'<path d="{cable}" fill="none" stroke="{ink}" stroke-width="9" stroke-linecap="round"/>'
+             f'<path d="{cable}" fill="none" stroke="{c["desk"]}" stroke-width="2" stroke-dasharray="1 9" stroke-linecap="round" opacity=".6"/>'
+             f'<rect x="330" y="319" width="24" height="22" rx="3" fill="{ink}"/><rect x="548" y="264" width="24" height="22" rx="3" fill="{ink}"/>'
+             + text(446, 262, 'cp h m', 'the firmware goes') + text(446, 278, 'cp h m', 'down the USB cable'))
+    for i in range(4):
+        p.append(f'<g class="go" style="offset-path:path(\'{cable}\');animation-duration:3.2s;animation-delay:{i * .8:.1f}s">'
+                 f'<rect x="-6" y="-6" width="12" height="12" rx="3" fill="{gold}" stroke="#78350f" stroke-width="1.5"/></g>')
+    # the parts tray: what the Ark holds for this job, and the one compartment still empty
+    tx, ty, tw = 966, 128, 208
+    p.append(text(tx + tw / 2, ty - 12, 'lb h m', 'What the Ark holds')
+             + f'<rect x="{tx}" y="{ty}" width="{tw}" height="334" rx="10" fill="{c["tray"]}" stroke="{ink}" stroke-width="3"/>')
+    y = ty + 8
+    for ic, held, name, lines in BENCH_TRAY:
+        hgt = 92 if held else 118
+        p.append(f'<rect x="{tx + 8}" y="{y}" width="{tw - 16}" height="{hgt}" rx="6" fill="none" stroke="{line}" stroke-width="1.5"'
+                 + ('' if held else ' stroke-dasharray="5 4"') + '/>')
+        if held:
+            p.append(icon(ic, tx + 34, y + 30, .7, t['tab'])
+                     + f'<circle cx="{tx + tw - 26}" cy="{y + 22}" r="9" fill="{c["lamp"]}"/>'
+                     f'<path d="M{tx + tw - 31} {y + 22}l4 4l6 -8" fill="none" stroke="{c["tray"]}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
+                     f'<text x="{tx + 58}" y="{y + 35}" class="sm" style="{mono};font-size:13px">{esc(name)}</text>')
+        else:
+            p.append(f'<path d="M{tx + tw - 32} {y + 15}l12 12m0 -12l-12 12" fill="none" stroke="{c["warn"]}" stroke-width="2.6" stroke-linecap="round"/>'
+                     f'<text x="{tx + 20}" y="{y + 27}" class="sm" style="fill:{c["warn"]};font-size:13px">{esc(name)}</text>')
+        for j, s in enumerate(lines):
+            p.append(f'<text x="{tx + 20}" y="{y + (58 if held else 48) + j * 16}" class="xs" style="fill:{ink}">{esc(s)}</text>')
+        y += hgt + 8
+    p.append('</g>')
+    return ''.join(p)
+
 
 SCENES = {
     'voyage': dict(
@@ -965,7 +1083,7 @@ SCENES = {
              'Ark, which fills up when it is online. No internet between them.',
         used=['docs/HOW-IT-WORKS.md']),
     'blueprint': dict(
-        chapter='The developer stack', title='The parts sheet', h=680, draw=blueprint,
+        chapter='The developer stack', title='The parts sheet', h=866, draw=blueprint,
         desc='A blueprint: a blue drafting sheet with a fine grid. Every developer-stack project that has an offline '
              'guide is drawn as a part in outline (white on blue in the dark theme, blue on a pale cyanotype in the light one), '
              'under the group name the page filters by: '
@@ -987,6 +1105,17 @@ SCENES = {
              'A sign in the shop says what works with no internet (each is a single program, and typst carries its own '
              'fonts) and what is not mirrored yet: typst @preview packages and templates, which you carry over by hand, or do '
              'without.',
+        used=['docs/TOOLS.md']),
+    'bench': dict(
+        chapter='Flashing a board', title='The bench, from above', h=560, draw=bench,
+        desc='A workbench seen from straight above. On the left lies a laptop; its screen shows the command '
+             'esptool write-flash 0x0 firmware.bin, a progress bar and "Hash of data verified". A USB cable crosses the '
+             'bench to a development board drawn large on a mat, and small squares, the firmware, travel down the cable. '
+             'On the board: the USB socket, the chip esptool writes to (an ESP32 or ESP8266), two rows of pins that light in '
+             'turn, the EN and BOOT buttons (if it will not connect: hold BOOT, tap EN, let go) and an LED that blinks: '
+             'esptool restarts the board and the firmware runs. With a ready firmware .bin file this needs no compiler, '
+             'no board core and no internet. A parts tray on the right is what the Ark holds: '
+             + '; '.join(f'{name} ({"; ".join(lines) if held else " ".join(lines).rstrip(".")})' for _, held, name, lines in BENCH_TRAY) + '.',
         used=['docs/TOOLS.md']),
 }
 

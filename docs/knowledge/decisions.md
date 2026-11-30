@@ -63,9 +63,9 @@ plus core archives so `arduino-cli core install esp32:esp32` works offline.
   `TOOLS` entries. Each `match` keeps the Linux x86_64 / arm64, macOS arm64 and Windows x64
   archives and drops the rest (32-bit, ARMv6/v7, Intel macOS, Windows on ARM, arduino-cli's
   `.deb`s, which hold the same program). arduino-cli's Windows `.msi` is kept beside the `.zip`.
-- **esptool from PyPI is a third row** (`pypi`, the source package: upstream publishes no wheel).
-  Its card shares the esptool guide (`see:`). It is for a machine that already has Python and
-  esptool's dependencies; the guide points everyone else at the ready-to-run build.
+- **esptool's PyPI package is not mirrored.** Upstream publishes a source package only, and
+  several of its dependencies (reedsolo, intelhex, rich-click, esp-pylib) are not in the
+  wheelhouse, so it could not be installed offline; a second card named "esptool" would only confuse.
 - **The cold start is not done here.** A board-manager index names each core and compiler archive
   by its full upstream URL, per host platform: an ESP32, AVR and RP2040 set is gigabytes, needs
   the index rewritten (or the `staging` folder filled) to be usable, and no existing mirror kind

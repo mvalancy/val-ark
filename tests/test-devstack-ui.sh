@@ -122,7 +122,7 @@ for (const [ref, [keep, drop], group, issue] of kept) {
   for (const p of ['linux-x86_64', 'linux-arm64', 'macos-arm64', 'windows-x64'])
     if (!keep.some((n) => d.inferPlatform(n) === p)) bad.push(`${ref}: nothing kept for ${p}`);
 }
-if (!rows.some((r) => r.kind === 'pypi' && r.ref === 'esptool')) bad.push('the esptool source package (pypi) is not in the catalog (#364)');
+if (rows.filter((r) => r.name === 'esptool').length !== 1) bad.push('exactly one esptool card: its PyPI source package cannot be installed offline, so it is not a row (#364)');
 
 // the shipped guides: named by catalog keys, short, and present for the projects of #397
 const gdir = path.join(data, 'dev-stack-guides');
@@ -146,13 +146,14 @@ const typ = fs.readFileSync(path.join(gdir, 'typst__typst.md'), 'utf8');
 if (!/@preview/.test(typ) || !/does not mirror/.test(typ) || !/--package-cache-path/.test(typ)) bad.push('typst guide: says @preview packages are not mirrored, and how to carry them (#361)');
 if (!/--pdf-engine=typst/.test(fs.readFileSync(path.join(gdir, 'jgm__pandoc.md'), 'utf8'))) bad.push('pandoc guide: PDF through typst (#361)');
 // flashing a board (#364): the arduino-cli guide is plain that cores are not mirrored and says how to
-// carry them; the esptool guide gives the command that needs no core; the pypi card shares that guide
+// carry them; the esptool guide gives the command that needs no core and never calls 0x0 the address for any one file
 const ard = fs.readFileSync(path.join(gdir, 'arduino__arduino-cli.md'), 'utf8');
 if (!/does not mirror/.test(ard) || !/#382/.test(ard) || !/~\/\.arduino15/.test(ard) || !/file:\/\/\//.test(ard) || !/directories\.downloads/.test(ard))
   bad.push('arduino-cli guide: says cores are not mirrored (#382), how to carry the data folder, and how a mirror would plug in (#364)');
 const esp = fs.readFileSync(path.join(gdir, 'espressif__esptool.md'), 'utf8');
-if (!/write-flash 0x0 firmware\.bin/.test(esp) || !/no board core/.test(esp) || /write_flash 0x/.test(esp)) bad.push('esptool guide: the write-flash command, which needs no core (#364)');
-if (!/^see:\s*espressif__esptool\s*$/.test(fs.readFileSync(path.join(gdir, 'pypi__esptool.md'), 'utf8'))) bad.push('the pypi esptool card shares the esptool guide (#364)');
+if (!/write-flash <address> firmware\.bin/.test(esp) || !/no board core/.test(esp) || /write_flash 0x/.test(esp)) bad.push('esptool guide: the write-flash command, which needs no core (#364)');
+if (/write-flash 0x0 /.test(esp) || !/`0x0` is right only for a\s+merged image/.test(esp) || !/0x1000/.test(esp)) bad.push('esptool guide: the address comes with the firmware; 0x0 only for a merged image (#364)');
+for (const [n, g] of [['arduino-cli', ard], ['esptool', esp]]) if (!/dialout/.test(g) || !/uucp/.test(g)) bad.push(`${n} guide: the serial group, dialout or uucp (#364)`);
 const hs = fs.readFileSync(path.join(gdir, 'juanfont__headscale.md'), 'utf8');
 if (!/--login-server/.test(hs) || !/urls: \[\]/.test(hs)) bad.push('headscale guide: login-server + no public DERP map (#350)');
 
@@ -427,18 +428,27 @@ command -v xz >/dev/null 2>&1 && tar -cJf "$V/dev-tools/typst/typst/v0.15.1/typs
 # PASS from a member at the archive's top beside a licence file (arduino-cli) and from one of four
 # programs in a folder named for the platform (esptool: */esptool, never espsecure); #364
 AC="$V/toolchains/arduino/arduino-cli/v1.6.0"; ES="$V/toolchains/espressif/esptool/v5.7.0"
-mkdir -p "$AC" "$ES" "$W/ac" "$W/es/esptool-linux-amd64" "$W/esm/esptool-macos-arm64" "$V/toolchains/pypi/esptool/5.7.0"
+mkdir -p "$AC" "$ES" "$W/ac" "$W/aca" "$W/es/esptool-linux-amd64" "$W/esa/esptool-linux-aarch64" "$W/esm/esptool-macos-arm64"
 stub "$W/ac/arduino-cli" '[ "$#" = 1 ] && [ "$1" = version ] || exit 9; echo "arduino-cli  Version: 1.6.0 Commit: 0000000 Date: 2026-01-01T00:00:00Z"'
 echo licence > "$W/ac/LICENSE.txt"
 tar -czf "$AC/arduino-cli_1.6.0_Linux_64bit.tar.gz" -C "$W/ac" arduino-cli LICENSE.txt
 echo source > "$AC/arduino-cli-v1.6.0-source.tar.gz"; echo installer > "$AC/arduino-cli_1.6.0_Windows_64bit.msi"    # never the file tried
-stub "$W/es/esptool-linux-amd64/esptool" '[ "$#" = 1 ] && [ "$1" = version ] || exit 9; echo "esptool v5.7.0"; echo "5.7.0"'
+# esptool's ready-to-run build unpacks itself into TMPDIR before it starts: the stub does the same
+# (30 MB into the check's temp dir, HOME and TMPDIR writable), so the jail is known to allow it
+stub "$W/es/esptool-linux-amd64/esptool" '[ "$#" = 1 ] && [ "$1" = version ] || exit 9
+[ -w "$HOME" ] && [ -w "$TMPDIR" ] || { echo "HOME or TMPDIR is not writable"; exit 7; }
+mkdir "$TMPDIR/_MEI364" && head -c 31457280 /dev/zero > "$TMPDIR/_MEI364/unpacked" || { echo "could not unpack into TMPDIR"; exit 6; }
+[ "$(wc -c < "$TMPDIR/_MEI364/unpacked")" -eq 31457280 ] || { echo "unpacked file cut short"; exit 5; }
+echo "unpacked 30 MB" >> "'"$T"'/runs-esptool"; echo "esptool v5.7.0"; echo "5.7.0"'
+stub "$W/aca/arduino-cli" 'echo "arduino-cli  Version: 1.6.0 Commit: 0000000 Date: 2026-01-01T00:00:00Z (arm64 stub)"'
+tar -czf "$AC/arduino-cli_1.6.0_Linux_ARM64.tar.gz" -C "$W/aca" arduino-cli
+stub "$W/esa/esptool-linux-aarch64/esptool" 'echo "esptool v5.7.0"; echo "5.7.0 (arm64 stub)"'
+tar -czf "$ES/esptool-v5.7.0-linux-aarch64.tar.gz" -C "$W/esa" esptool-linux-aarch64
 for n in espsecure espefuse esp_rfc2217_server; do stub "$W/es/esptool-linux-amd64/$n" 'echo "not this one"; exit 1'; done
 tar -czf "$ES/esptool-v5.7.0-linux-amd64.tar.gz" -C "$W/es" esptool-linux-amd64
 stub "$W/esm/esptool-macos-arm64/esptool" 'echo "esptool v5.7.0"; echo "5.7.0 (mac stub)"'
 stub "$W/esm/esptool-macos-arm64/espsecure" 'echo "not this one"; exit 1'
 tar -czf "$ES/esptool-v5.7.0-macos-arm64.tar.gz" -C "$W/esm" esptool-macos-arm64
-echo sdist > "$V/toolchains/pypi/esptool/5.7.0/esptool-5.7.0.tar.gz"    # the pypi card: mirrored, no check row, never run
 # FAIL: wrong output (rclone), a non-zero exit with control characters in the output (age),
 # a program that ignores TERM (croc), the NEWEST docker in an index folder that holds two
 mkdir -p "$V/storage/rclone/rclone/v1.76.0" "$W/rc/rclone-v1.76.0-linux-amd64" "$V/cloud/FiloSottile/age/v1.3.2" "$W/age/age"
@@ -487,7 +497,8 @@ check "PASS: .bz2 program" 'has "\"status\": \"PASS\"" "tool runs: dev-stack res
 check "PASS: a member two folders down (pandoc-*/bin/pandoc)" 'has "\"status\": \"PASS\"" "tool runs: dev-stack pandoc (pandoc-3.14-linux-amd64.tar.gz)"'
 check "PASS: a top-level member beside other files (arduino-cli version)" 'has "\"status\": \"PASS\"" "tool runs: dev-stack arduino-cli (arduino-cli_1.6.0_Linux_64bit.tar.gz)"'
 check "PASS: one program of several in a platform folder (esptool version)" 'has "\"status\": \"PASS\"" "tool runs: dev-stack esptool (esptool-v5.7.0-linux-amd64.tar.gz)"'
-check "the esptool source package (pypi) and the source tarballs are never run" '! grep -q "esptool-5.7.0.tar.gz\|source.tar.gz\|Windows_64bit.msi" "$J"'
+check "a self-unpacking program (30 MB into TMPDIR) passes inside the check's jail" 'grep -qx "unpacked 30 MB" "$T/runs-esptool"' || grep -F "dev-stack esptool" "$J" >&2
+check "the source tarballs and the .msi are never run" '! grep -q "source.tar.gz\|Windows_64bit.msi" "$J"'
 if command -v xz >/dev/null 2>&1; then
     check "PASS: .tar.xz member (typst)" 'has "\"status\": \"PASS\"" "tool runs: dev-stack typst (typst-x86_64-unknown-linux-musl.tar.xz)"'
 elif ci_is_set; then fail "xz not found under CI: the .tar.xz run check (typst) cannot be tried"
@@ -602,6 +613,7 @@ check "no timeout(1): SKIP with that reason, nothing run" 'has "\"status\": \"SK
 # the other platform: duckdb's arm64 file is now the one tried (junk -> could not be unpacked), caddy has no arm64 build
 vrun "$V" linux-arm64
 check "platform choice follows the argument" 'has "\"status\": \"SKIP\"" "dev-stack caddy has no linux-arm64 build to run" && has "\"status\": \"SKIP\"" "dev-stack duckdb: could not be unpacked"'
+check "linux-arm64: arduino-cli and esptool run from their ARM64 / aarch64 archives" 'has "\"status\": \"PASS\"" "tool runs: dev-stack arduino-cli (arduino-cli_1.6.0_Linux_ARM64.tar.gz)" && has "\"status\": \"PASS\"" "tool runs: dev-stack esptool (esptool-v5.7.0-linux-aarch64.tar.gz)"' || cat "$J" >&2
 # macOS: pandoc's check takes the .zip (pandoc-*-arm64/bin/pandoc), not the .pkg beside it
 vrun "$V" macos-arm64
 if command -v unzip >/dev/null 2>&1; then

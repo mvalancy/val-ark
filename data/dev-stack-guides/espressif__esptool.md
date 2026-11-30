@@ -27,12 +27,15 @@ Plug the board in, then:
 ```
 esptool flash-id                                   # finds the board, names the chip
 esptool read-flash 0 ALL backup.bin                # optional: keep what is on it now
-esptool --port /dev/ttyUSB0 write-flash 0x0 firmware.bin
+esptool --port /dev/ttyUSB0 write-flash <address> firmware.bin
 ```
 
-- `0x0` is the address for firmware that comes as **one** merged file (often called a
-  "factory" image). Firmware in several files has an address for each, given by the
-  project that built it: `esptool write-flash <address> <file> <address> <file> ...`
+- Use the address the firmware's own instructions give. `0x0` is right only for a
+  merged image (often called "factory"); some single files start elsewhere
+  (MicroPython on the original ESP32: `0x1000`). A wrong address does not harm the
+  chip: flash again with the right one.
+- Firmware in several files has an address for each:
+  `esptool write-flash <address> <file> <address> <file> ...`
 - Without `--port`, esptool tries every serial port until it finds an Espressif chip.
   Ports look like `/dev/ttyUSB0` or `/dev/ttyACM0` on Linux, `/dev/cu.usbserial-...` on
   macOS, `COM3` on Windows.
@@ -44,17 +47,11 @@ esptool --port /dev/ttyUSB0 write-flash 0x0 firmware.bin
 ## If it does not connect
 
 - Linux, "permission denied" on the port: `sudo usermod -a -G dialout $USER`, then log
-  out and in.
+  out and in. On Arch-family systems the group is `uucp`.
 - Stuck at "Connecting...": hold the board's BOOT button, press and let go of EN
   (reset), then let go of BOOT, and try again.
 - Windows and macOS may need a driver for the board's USB-serial chip before a port
   shows up. That driver is not in this folder.
-
-## From Python
-
-`esptool-<version>.tar.gz`, on the second esptool card, is the source package for
-`pip`. pip must also find esptool's other packages (pyserial, cryptography and more),
-so on a machine with nothing installed, use the ready-to-run build above.
 
 ## Other boards
 

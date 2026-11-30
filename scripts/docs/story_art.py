@@ -726,8 +726,8 @@ def blueprint(t, theme, h):
     # callouts on the first part: what the lamp and the dimension line stand for
     p.append(f'<path d="M129 175l49 -33h150" class="bl dr" pathLength="1" style="stroke:{c["note"]};stroke-width:1.2"/>'
              f'<text x="184" y="137" class="bn">run check: the lamp is lit</text>'
-             f'<path d="M934 468l32 -54h124" class="bl dr" pathLength="1" style="stroke:{c["note"]};stroke-width:1.2"/>'
-             f'<text x="972" y="409" class="bn">one guide per part</text>')
+             f'<path d="M963 474l22 -60h105" class="bl dr" pathLength="1" style="stroke:{c["note"]};stroke-width:1.2"/>'
+             f'<text x="990" y="409" class="bn">one guide per part</text>')
     # detail A: the test bench, drawn beside the last row
     by = 520
     p.append(f'<g transform="translate(404 34)"><text x="50" y="{by + 14}" class="bg">DETAIL A: the test bench, "does it run?"</text>'
@@ -929,10 +929,11 @@ def bench(t, theme, h):
     keys = ''.join(f'<rect x="{72 + i * 20}" y="{298 + j * 17}" width="16" height="12" rx="2"/>' for j in range(4) for i in range(12))
     p.append(f'<rect x="56" y="124" width="270" height="156" rx="10" fill="{t["wall"]}" stroke="{ink}" stroke-width="3"/>'
              f'<rect x="68" y="136" width="246" height="132" rx="4" fill="{screen}"/>'
-             f'<text x="78" y="160" style="{mono};font-size:10px;fill:#e6edf3">$ esptool write-flash 0x0 firmware.bin</text>'
-             f'<text x="78" y="182" style="{mono};font-size:10px;fill:#93a4b8">Connecting...</text>'
-             f'<rect x="78" y="196" width="226" height="12" rx="3" fill="none" stroke="#93a4b8"/>'
-             f'<rect x="80" y="198" width="222" height="8" rx="2" fill="{gold}" class="bar"/>'
+             f'<text x="78" y="156" style="{mono};font-size:10px;fill:#e6edf3">$ esptool write-flash \\</text>'
+             f'<text x="102" y="170" style="{mono};font-size:10px;fill:#e6edf3">&lt;address&gt; firmware.bin</text>'
+             f'<text x="78" y="190" style="{mono};font-size:10px;fill:#93a4b8">Connecting...</text>'
+             f'<rect x="78" y="200" width="226" height="12" rx="3" fill="none" stroke="#93a4b8"/>'
+             f'<rect x="80" y="202" width="222" height="8" rx="2" fill="{gold}" class="bar"/>'
              f'<text x="78" y="232" style="{mono};font-size:10px;fill:#4ade80">Hash of data verified.</text>'
              f'<text x="78" y="252" style="{mono};font-size:10px;fill:#93a4b8">Hard resetting via RTS pin...</text>'
              f'<rect x="56" y="284" width="270" height="162" rx="10" fill="{t["wall2"]}" stroke="{ink}" stroke-width="3"/>'
@@ -940,7 +941,8 @@ def bench(t, theme, h):
              f'<rect x="146" y="388" width="88" height="48" rx="5"/></g>'
              f'<rect x="322" y="320" width="10" height="20" fill="{c["metal"]}" stroke="{ink}" stroke-width="1.5"/>')
     p.append(text(191, 478, 'lb h m', 'Your laptop') + text(191, 496, 'cp h m', 'esptool and a firmware .bin file:')
-             + text(191, 512, 'cp h m', 'no compiler, no core, no internet'))
+             + text(191, 512, 'cp h m', 'no compiler, no core, no internet.')
+             + text(191, 528, 'cp h m', 'The address comes with the firmware.'))
     # the mat and the board on it, drawn large
     p.append(f'<rect x="552" y="134" width="396" height="282" rx="12" fill="{c["mat"]}" stroke="{c["matline"]}" stroke-width="2"/>'
              f'<rect x="590" y="150" width="340" height="250" rx="14" fill="{c["pcb"]}" stroke="{ink}" stroke-width="3"/>'
@@ -1109,7 +1111,8 @@ SCENES = {
     'bench': dict(
         chapter='Flashing a board', title='The bench, from above', h=560, draw=bench,
         desc='A workbench seen from straight above. On the left lies a laptop; its screen shows the command '
-             'esptool write-flash 0x0 firmware.bin, a progress bar and "Hash of data verified". A USB cable crosses the '
+             'esptool write-flash <address> firmware.bin (the address comes with the firmware; it is not always 0x0), '
+             'a progress bar and "Hash of data verified". A USB cable crosses the '
              'bench to a development board drawn large on a mat, and small squares, the firmware, travel down the cable. '
              'On the board: the USB socket, the chip esptool writes to (an ESP32 or ESP8266), two rows of pins that light in '
              'turn, the EN and BOOT buttons (if it will not connect: hold BOOT, tap EN, let go) and an LED that blinks: '

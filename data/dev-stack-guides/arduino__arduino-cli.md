@@ -34,7 +34,8 @@ arduino-cli upload -p /dev/ttyACM0 --fqbn arduino:avr:uno Blink
 `--fqbn` names the board (here an Arduino Uno); `arduino-cli board listall` shows the
 names your cores know. `-p` is the port from `board list` (`COM3` on Windows). On Linux,
 "permission denied" on the port means your user is not in the `dialout` group:
-`sudo usermod -a -G dialout $USER`, then log out and in.
+`sudo usermod -a -G dialout $USER`, then log out and in (on Arch-family systems the
+group is `uucp`).
 
 ## Cores: not mirrored yet
 

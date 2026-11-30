@@ -1,1 +1,0 @@
-see: espressif__esptool

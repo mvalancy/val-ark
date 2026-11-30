@@ -232,7 +232,7 @@ the other run checks.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/story/bench-dark.svg">
-  <img src="img/story/bench-light.svg" width="100%" alt="Storybook scene: The bench, from above. A workbench seen from straight above. On the left lies a laptop; its screen shows the command esptool write-flash 0x0 firmware.bin, a progress bar and &quot;Hash of data verified&quot;. A USB cable crosses the bench to a development board drawn large on a mat, and small squares, the firmware, travel down the cable. On the board: the USB socket, the chip esptool writes to (an ESP32 or ESP8266), two rows of pins that light in turn, the EN and BOOT buttons (if it will not connect: hold BOOT, tap EN, let go) and an LED that blinks: esptool restarts the board and the firmware runs. With a ready firmware .bin file this needs no compiler, no board core and no internet. A parts tray on the right is what the Ark holds: esptool (mirrored for all four platforms; writes a ready .bin to the chip); arduino-cli (mirrored for all four platforms; compiles a sketch, uploads it); board cores (not mirrored yet: arduino-cli needs one to compile. Copy the Arduino15 folder from a machine that has them).">
+  <img src="img/story/bench-light.svg" width="100%" alt="Storybook scene: The bench, from above. A workbench seen from straight above. On the left lies a laptop; its screen shows the command esptool write-flash &lt;address&gt; firmware.bin (the address comes with the firmware; it is not always 0x0), a progress bar and &quot;Hash of data verified&quot;. A USB cable crosses the bench to a development board drawn large on a mat, and small squares, the firmware, travel down the cable. On the board: the USB socket, the chip esptool writes to (an ESP32 or ESP8266), two rows of pins that light in turn, the EN and BOOT buttons (if it will not connect: hold BOOT, tap EN, let go) and an LED that blinks: esptool restarts the board and the firmware runs. With a ready firmware .bin file this needs no compiler, no board core and no internet. A parts tray on the right is what the Ark holds: esptool (mirrored for all four platforms; writes a ready .bin to the chip); arduino-cli (mirrored for all four platforms; compiles a sketch, uploads it); board cores (not mirrored yet: arduino-cli needs one to compile. Copy the Arduino15 folder from a machine that has them).">
 </picture>
 
 Two developer-stack projects put firmware on a microcontroller with no internet (#364).
@@ -248,11 +248,13 @@ files). With the firmware as a ready `.bin` file, plug the board in, then:
 
 ```
 esptool flash-id                                   # finds the board, names the chip
-esptool --port /dev/ttyUSB0 write-flash 0x0 firmware.bin
+esptool --port /dev/ttyUSB0 write-flash <address> firmware.bin
 ```
 
-`0x0` is the address for firmware that comes as one merged file. Firmware in several
-files has an address for each; the project that built it gives them.
+Use the address the firmware's own instructions give. `0x0` is right only for a merged
+image; some single files start elsewhere (MicroPython on the original ESP32: `0x1000`).
+A wrong address does not harm the chip: flash again with the right one. Firmware in
+several files has an address for each.
 
 What works offline today, and what does not:
 
@@ -266,9 +268,6 @@ What works offline today, and what does not:
   two settings a mirror would use later.
 - **Not included.** USB-serial drivers for Windows and macOS, and firmware files
   themselves.
-- **For Python users.** The esptool source package from PyPI is mirrored on a second
-  card. pip must also find esptool's other packages, so the ready-to-run build is the
-  one to use on a bare machine.
 
 `verify.sh` runs `arduino-cli version` and `esptool version` from the mirrored files,
 like the other run checks.

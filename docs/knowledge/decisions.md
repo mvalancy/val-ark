@@ -16,6 +16,7 @@ later). See [README](README.md).
 
 | Date | Decision | Issue / Phase |
 |------|----------|---------------|
+| 2026‑11 | [arduino-cli + esptool as dev-stack rows; Arduino cores are not mirrored here](#202611--arduino-cli--esptool-as-dev-stack-rows-arduino-cores-are-not-mirrored-here-364) | #364 |
 | 2026‑11 | [pandoc + typst as dev-stack rows; typst @preview packages are not mirrored](#202611--pandoc--typst-as-dev-stack-rows-typst-preview-packages-are-not-mirrored-361) | #361 |
 | 2026‑11 | [Dev-stack apps get generated cards + guides + checks, not hand-written TOOLS entries](#202611--dev-stack-apps-get-generated-cards--guides--checks-not-hand-written-tools-entries-397) | #397 |
 | 2026‑11 | [Apps and the library before AI models: class order, app mirrors before the fill](#202611--apps-and-the-library-before-ai-models-class-order-app-mirrors-before-the-fill-347) | #347 |
@@ -52,6 +53,31 @@ later). See [README](README.md).
 | — | [Earlier project facts (fleet, curation)](#earlier-project-facts-fleet-curation) | — |
 
 ---
+
+## 2026‑11 — arduino-cli + esptool as dev-stack rows; Arduino cores are not mirrored here (#364)
+**Context:** the microcontroller gap asked for arduino-cli and esptool on all four platforms, a
+Software card, an install hint, a run check, and a "cold start": a mirrored `package_index.json`
+plus core archives so `arduino-cli core install esp32:esp32` works offline.
+- **Decision.** Two `gh` rows in `data/dev-stack.tsv` (group `toolchains`, beside PlatformIO), a
+  guide and a run check each (`arduino-cli version`, `esptool version`), as #397 set out: no
+  `TOOLS` entries. Each `match` keeps the Linux x86_64 / arm64, macOS arm64 and Windows x64
+  archives and drops the rest (32-bit, ARMv6/v7, Intel macOS, Windows on ARM, arduino-cli's
+  `.deb`s, which hold the same program). arduino-cli's Windows `.msi` is kept beside the `.zip`.
+- **esptool's PyPI package is not mirrored.** Upstream publishes a source package only, and
+  several of its dependencies (reedsolo, intelhex, rich-click, esp-pylib) are not in the
+  wheelhouse, so it could not be installed offline; a second card named "esptool" would only confuse.
+- **The cold start is not done here.** A board-manager index names each core and compiler archive
+  by its full upstream URL, per host platform: an ESP32, AVR and RP2040 set is gigabytes, needs
+  the index rewritten (or the `staging` folder filled) to be usable, and no existing mirror kind
+  selects "the archives this index names". That is #382's job (firmware and toolchain data),
+  planned through the content manifest. Mirroring `package_index.json` alone would enable nothing.
+- **So the docs say what works.** Flashing a ready `.bin` with esptool needs no core; compiling
+  with arduino-cli needs cores carried over by hand (the `Arduino15` data folder, same OS and
+  CPU). The guide also names the two settings a mirror will use (`board_manager.additional_urls`
+  with a `file://` or LAN URL, `directories.downloads`). #364 stays open for the cold start.
+- **No run-check surprise.** `arduino-cli version` asks upstream for a newer release only on an
+  interactive console; the check runs with stdin closed and output to a file, in an empty
+  network namespace where `unshare` allows it.
 
 ## 2026‑11 — pandoc + typst as dev-stack rows; typst @preview packages are not mirrored (#361)
 **Context:** the document toolchain gap asked for pandoc and typst on all four platforms, a

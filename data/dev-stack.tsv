@@ -40,6 +40,10 @@
 978|pypi|python-openstackclient||cloud|OpenStack CLI
 978|pypi|azure-cli||cloud|Azure CLI
 978|pypi|platformio||toolchains|PlatformIO embedded build system
+# --- Microcontrollers: write firmware to a board with no internet (#364). Board cores and
+#     their compilers are NOT here (arduino-cli downloads them on first use): see #382.
+978|gh|arduino/arduino-cli|^arduino-cli_[\d.]+_(Linux_(64bit|ARM64)\.tar\.gz|macOS_ARM64\.tar\.gz|Windows_64bit\.(zip|msi))$|toolchains|arduino-cli (compiles Arduino sketches and uploads them to a board, from the command line; the board cores it needs are not mirrored yet)
+978|gh|espressif/esptool|^esptool-v[\d.]+-(linux-(amd64|aarch64)\.tar\.gz|macos-arm64\.tar\.gz|windows-amd64\.zip)$|toolchains|esptool (writes firmware to ESP32 and ESP8266 boards over USB; flashing a ready .bin file needs nothing else)
 # --- Compilers / build systems / runtimes ------------------------------------------------
 970|gh|llvm/llvm-project|^(LLVM|clang\+llvm)-.*\.(tar\.xz|exe)$|toolchains|LLVM/Clang/LLD/LLDB prebuilt for Linux x64/arm64, macOS, Windows
 969|gnu|gcc||toolchains|GCC source (bootstrap a compiler anywhere)

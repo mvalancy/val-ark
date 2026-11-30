@@ -38,4 +38,6 @@ prometheus/prometheus|^prometheus-[\d.]+\.[a-z]+-[a-z0-9]+\.tar\.gz$|*/prometheu
 prometheus/node_exporter|^node_exporter-[\d.]+\.[a-z]+-[a-z0-9]+\.tar\.gz$|*/node_exporter|--version|node_exporter, version [0-9]
 prometheus/alertmanager|^alertmanager-[\d.]+\.[a-z]+-[a-z0-9]+\.tar\.gz$|*/alertmanager|--version|alertmanager, version [0-9]
 duckdb/duckdb|^duckdb[-_]cli-(linux-(amd64|arm64)|osx-universal)\.(tar\.gz|zip)$|duckdb|--version|^v[0-9]+\.[0-9]+
+jgm/pandoc|^pandoc-[\d.]+-(linux-(amd64|arm64)\.tar\.gz|arm64-macOS\.zip)$|*/bin/pandoc|--version|^pandoc [0-9]
+typst/typst|^typst-((x86_64|aarch64)-unknown-linux-musl|aarch64-apple-darwin)\.tar\.xz$|*/typst|--version|^typst [0-9]
 -|^go[\d.]+\.[a-z]+-[a-z0-9]+\.tar\.gz$|go/bin/go go/pkg/tool/*/asm|version|go version go[0-9]

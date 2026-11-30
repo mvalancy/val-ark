@@ -488,6 +488,14 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   fallback after a definitive HEAD 429/403 — the second request only amplifies the throttle.
   The logic is unit-tested offline by `test-urls-logic.sh` (sources the guarded functions,
   stubs `curl`/`sleep` as shell functions — zero network).
+- **File times have one-second steps: a test that changes a file twice must cross a second.**
+  The dev-stack PASS cache keys on size, mtime and ctime in whole seconds. `test-devstack-ui.sh`
+  moved a file's ctime with `touch`, ran verify twice (about half a second each), then moved it
+  again with `chmod`. On a fast runner both changes landed in the same second, the key did not
+  change, and three counting checks failed, on CI only and not every time. The test now repeats
+  the `chmod` until the file's ctime second has moved. Waiting on `date` alone is not enough:
+  the kernel stamps ctime from a coarser clock than `date` reads. The first guess, a short time
+  limit on the stub, was wrong: raising it changed nothing. Read the counts before picking a cause.
 
 ## Community services / accounts
 

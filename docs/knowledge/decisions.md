@@ -60,10 +60,12 @@ Software card, an install hint, a run check, and a "cold start" mirror of typst'
 - **Decision.** Two `gh` rows in `data/dev-stack.tsv` (group `dev-tools`), a guide and a run
   check each, as #397 set out: no `TOOLS` entries. Each `match` keeps the Linux x86_64 / arm64,
   macOS arm64 and Windows x64 files and drops the rest (Intel macOS, 32-bit ARM, RISC-V, wasm,
-  and pandoc's `.deb`s, which hold the same program as the tarballs).
+  and pandoc's `.deb`s, which hold the same program as the tarballs). pandoc's macOS `.pkg`
+  and Windows `.msi` are kept beside the archives: an installer is the route a non-technical
+  user takes, and the guide names them.
 - **Fonts need no mirror.** The typst program has the fonts for a plain document built in.
-- **`@preview` packages are not mirrored.** Typst Universe is one large repository with every
-  version of every package, and no existing mirror kind can take "the packages this template
+- **`@preview` packages are not mirrored.** Typst Universe (its packages and templates) is one
+  large repository with every version of every one, and no existing mirror kind can take "the packages this template
   needs". Mirroring the whole of it for a few templates is the wrong trade. The guide says so
   plainly and shows how to carry typst's package folder over by hand. That item stays open on
   #361 until there is a small, chosen set to mirror.

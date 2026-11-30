@@ -196,7 +196,7 @@ pandoc and typst.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/story/press-dark.svg">
-  <img src="img/story/press-light.svg" width="100%" alt="Storybook scene: The print shop. A print shop. On a desk at the left lie your notes: plain text, written in any editor. A sheet goes into pandoc, a cabinet with turning gears, which converts Markdown, HTML, Word and dozens more formats, in or out. Finished pages hang on a drying line: DOCX, HTML and EPUB come straight from pandoc. For a PDF, pandoc passes the sheet along a rail as typst markup to typst, a screw press, which lays out the pages and writes the PDF. A sign in the shop says what works with no internet (each is a single program, and typst carries its own fonts) and what is not mirrored yet: typst @preview packages, which you bring over by hand, or use templates without them.">
+  <img src="img/story/press-light.svg" width="100%" alt="Storybook scene: The print shop. The inside of a print shop, cut open like a doll&#x27;s house: one room with a panelled back wall, a window, a hanging lamp and a board floor. On a desk at the left lie your notes: plain text, written in any editor. A sheet goes into pandoc, a cabinet with turning gears, which converts Markdown, HTML, Word and dozens more formats, in or out. Finished pages hang on a drying line: DOCX, HTML and EPUB come straight from pandoc. For a PDF, pandoc passes the sheet along a rail as typst markup to typst, a screw press, which lays out the pages and writes the PDF. A sign in the shop says what works with no internet (each is a single program, and typst carries its own fonts) and what is not mirrored yet: typst @preview packages and templates, which you carry over by hand, or do without.">
 </picture>
 
 Two developer-stack projects turn plain notes into a finished document with no internet
@@ -219,7 +219,7 @@ What works offline today, and what does not:
 
 - **Works.** Both are single programs with nothing else to install. typst has the fonts
   for a plain document built in, and also uses the fonts on the computer.
-- **Not mirrored yet.** typst `@preview` packages (the templates on Typst Universe) are
+- **Not mirrored yet.** typst `@preview` packages (the packages and templates on Typst Universe) are
   downloaded on first use, and the Ark does not hold them. A document with no `@preview`
   import always works. The typst guide says how to carry a package folder over by hand.
 - **Not included.** LaTeX. pandoc's default PDF route (`pdflatex`) is not in this folder:

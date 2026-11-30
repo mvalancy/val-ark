@@ -386,7 +386,11 @@ mkdir -p "$V/dev-tools/jgm/pandoc/3.14" "$W/pd/pandoc-3.14/bin" "$V/dev-tools/ty
 stub "$W/pd/pandoc-3.14/bin/pandoc" 'echo "pandoc 3.14"; echo "Features: stub"'
 stub "$W/pd/pandoc-3.14/bin/pandoc-lua" 'echo "not this one"; exit 1'
 tar -czf "$V/dev-tools/jgm/pandoc/3.14/pandoc-3.14-linux-amd64.tar.gz" -C "$W/pd" pandoc-3.14
-echo installer > "$V/dev-tools/jgm/pandoc/3.14/pandoc-3.14-arm64-macOS.pkg"
+echo installer > "$V/dev-tools/jgm/pandoc/3.14/pandoc-3.14-arm64-macOS.pkg"      # beside the zip: never the file tried
+stub "$W/pd/pandoc-3.14/bin/pandoc-mac" 'echo "pandoc 3.14"; echo "Features: mac stub"'
+python3 -I -c 'import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1], "w"); i = zipfile.ZipInfo("pandoc-3.14-arm64/bin/pandoc"); i.external_attr = 0o755 << 16; z.writestr(i, open(sys.argv[2]).read()); z.close()' \
+    "$V/dev-tools/jgm/pandoc/3.14/pandoc-3.14-arm64-macOS.zip" "$W/pd/pandoc-3.14/bin/pandoc-mac"
 stub "$W/ty/typst-x86_64-unknown-linux-musl/typst" 'echo "typst 0.15.1 (stub)"'
 echo manual > "$V/dev-tools/typst/typst/v0.15.1/typst-documentation.pdf"
 command -v xz >/dev/null 2>&1 && tar -cJf "$V/dev-tools/typst/typst/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz" -C "$W/ty" typst-x86_64-unknown-linux-musl
@@ -438,6 +442,8 @@ check "PASS: .bz2 program" 'has "\"status\": \"PASS\"" "tool runs: dev-stack res
 check "PASS: a member two folders down (pandoc-*/bin/pandoc)" 'has "\"status\": \"PASS\"" "tool runs: dev-stack pandoc (pandoc-3.14-linux-amd64.tar.gz)"'
 if command -v xz >/dev/null 2>&1; then
     check "PASS: .tar.xz member (typst)" 'has "\"status\": \"PASS\"" "tool runs: dev-stack typst (typst-x86_64-unknown-linux-musl.tar.xz)"'
+elif ci_is_set; then fail "xz not found under CI: the .tar.xz run check (typst) cannot be tried"
+else echo "SKIP: xz not found — the .tar.xz run check (typst) needs it (CI has xz)" >&2
 fi
 if command -v unzip >/dev/null 2>&1; then
     check "PASS: zip member" 'has "\"status\": \"PASS\"" "tool runs: dev-stack ninja ("'
@@ -548,6 +554,24 @@ check "no timeout(1): SKIP with that reason, nothing run" 'has "\"status\": \"SK
 # the other platform: duckdb's arm64 file is now the one tried (junk -> could not be unpacked), caddy has no arm64 build
 vrun "$V" linux-arm64
 check "platform choice follows the argument" 'has "\"status\": \"SKIP\"" "dev-stack caddy has no linux-arm64 build to run" && has "\"status\": \"SKIP\"" "dev-stack duckdb: could not be unpacked"'
+# macOS: pandoc's check takes the .zip (pandoc-*-arm64/bin/pandoc), not the .pkg beside it
+vrun "$V" macos-arm64
+if command -v unzip >/dev/null 2>&1; then
+    check "macos-arm64: pandoc runs from the .zip; the .pkg is never tried" 'has "\"status\": \"PASS\"" "tool runs: dev-stack pandoc (pandoc-3.14-arm64-macOS.zip)" && ! grep -q "macOS.pkg" "$J"' || cat "$J" >&2
+else
+    check "macos-arm64, no unzip: pandoc is SKIPped with that reason" 'has "\"status\": \"SKIP\"" "dev-stack pandoc: unzip not found"'
+fi
+# a host without xz: a .tar.xz project is a SKIP that names the tool (GNU tar runs xz itself)
+if command -v xz >/dev/null 2>&1 && tar --version 2>/dev/null | grep -q 'GNU tar'; then
+    NX="$T/no-xz-bin"; mkdir -p "$NX" "$T/vds5/dev-tools/typst/typst/v0.15.1"
+    for d in "${_dirs[@]}"; do for f in "$d"/*; do n="${f##*/}"; case "$n" in xz|unxz|xzcat|lzma) continue ;; esac
+        [ -x "$f" ] && [ ! -d "$f" ] && [ ! -e "$NX/$n" ] && ln -s "$f" "$NX/$n" 2>/dev/null; done; done
+    cp "$V/dev-tools/typst/typst/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz" "$T/vds5/dev-tools/typst/typst/v0.15.1/"
+    ( cd "$T" && env -i HOME="$T/vhome" PATH="$NX" TMPDIR="$T/vtmp" VAL_ARK_DATA="$T/vdata" VALARK_STATE_DIR="$T/vstate" CALLER_LOG="$T/caller.log" VALARK_DEVSTACK_DIR="$T/vds5" bash "$H" linux-x86_64 ) > "$T/v.out" 2>&1
+    check "no xz: a .tar.xz project is SKIPped with that reason" 'has "\"status\": \"SKIP\"" "dev-stack typst: xz not found (typst-x86_64-unknown-linux-musl.tar.xz)"' || cat "$T/v.out" "$J" >&2
+else
+    echo "SKIP: no xz or no GNU tar — the 'xz not found' case needs both" >&2
+fi
 # no tree at all: silent, no node needed
 rm -f "$J"; vrun "$T/nowhere" linux-x86_64
 check "no dev-stack tree: nothing to check, nothing reported" 'grep -qx "rc=0" "$T/v.out" && grep -q "\"pass\": 0, \"fail\": 0, \"skip\": 0" "$J"'

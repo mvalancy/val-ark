@@ -53,7 +53,6 @@ in this folder.
   pictures as files next to the notes.
 - `--mathjax` and `--katex` make web pages that load their maths script from the
   internet. Use `--mathml`: the browser draws the maths itself.
-- `--embed-resources -s` packs your pictures and styles into the one HTML file, so it
-  can be copied anywhere.
 
-Everything else here runs on the machine alone.
+Everything else here runs on the machine alone. To make one HTML file you can copy
+anywhere, add `--embed-resources -s` (pictures must already be local files).

@@ -49,13 +49,13 @@ uses the fonts installed on the computer. For any other font, put its `.ttf` or
 
 ## Not offline yet: @preview packages
 
-A template from Typst Universe starts with a line like `#import "@preview/name:1.0.0"`.
+A package or template from Typst Universe is used with a line like `#import "@preview/name:1.0.0"`.
 typst downloads that package the first time, and so does `typst init @preview/...`.
 The Ark does not mirror these packages yet, so with no internet that step fails.
 
 - A document with no `@preview` line always works.
 - To bring a package over: compile the document once on a machine with internet, then
-  copy typst's package folder to the same place on the offline machine. It is
-  `~/.cache/typst/packages` on Linux, `~/Library/Caches/typst/packages` on macOS and
-  `%LOCALAPPDATA%\typst\packages` on Windows. Or copy it anywhere and add
-  `--package-cache-path <folder>`.
+  copy typst's package folder to the same place on the offline machine. On Linux it is
+  `~/.cache/typst/packages` (under `$XDG_CACHE_HOME` instead, when that is set), on
+  macOS `~/Library/Caches/typst/packages`, on Windows `%LOCALAPPDATA%\typst\packages`.
+  Or copy it anywhere and add `--package-cache-path <folder>`.

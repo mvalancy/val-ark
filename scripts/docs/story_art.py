@@ -763,24 +763,56 @@ PRESS_OUT = (  # (x, format, accent index): the pages on the drying line
 PRESS_SIGN = (  # (heading?, good?, line): the sign in the print shop
     (True, True, 'Works with no internet'), (False, True, 'Each is a single program.'),
     (False, True, 'typst carries its own fonts.'),
-    (True, False, 'Not mirrored yet'), (False, False, 'typst @preview packages.'),
-    (False, False, 'Bring them over by hand, or'), (False, False, 'use templates without them.'))
+    (True, False, 'Not mirrored yet'), (False, False, 'typst @preview packages and'),
+    (False, False, 'templates. Carry them over'), (False, False, 'by hand, or do without them.'))
+ROOM = {   # the shop's own walls and floor: lamplight by night, plaster by day
+    'dark': dict(wall='#1a2434', panel='#151e2c', rail='#31425a', floor='#3b2a1c', board='#291c12', cut='#0b111a',
+                 pane='#0a1322', glow='#fde68a'),
+    'light': dict(wall='#f4ead4', panel='#eadcc0', rail='#cdb991', floor='#c99f6b', board='#a67c4c', cut='#7a6a55',
+                  pane='#cfe6f5', glow='#f59e0b'),
+}
 
 
 def press(t, theme, h):
-    """The document toolchain as a print shop: notes, pandoc, the typst press, a drying line."""
-    rnd = random.Random(361)
+    """The document toolchain as a print shop, seen in cutaway: one room, indoors, with its
+    walls cut through at the sides and the floor slab below the boards."""
+    c = ROOM[theme]
     ink, line, cream, paper = t['ink'], t['line'], t['cream'], '#1f2328'
     mono = "font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace"
     sheet = (f'<path d="M-13-18h18l8 8v28h-26Z" fill="{cream}" stroke="{line}" stroke-width="2"/>'
              f'<path d="M-7-4h14M-7 3h14M-7 10h8" stroke="{line}" stroke-width="2"/>')
-    p = [sky(t, h, rnd, theme, None, stars=0), '<g clip-path="url(#page)">',
+    p = [f'<defs><clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath>'
+         f'<pattern id="cut" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
+         f'<rect width="10" height="10" fill="{c["cut"]}"/><path d="M0 0V10" stroke="{c["rail"]}" stroke-width="2"/></pattern></defs>',
+         '<g clip-path="url(#page)">',
          '<style>.pr{animation:pr 3.2s ease-in-out infinite}@keyframes pr{45%,55%{transform:translateY(24px)}}</style>',
-         f'<rect y="470" width="{W}" height="{h - 470}" fill="{t["ground"]}"/>'
-         f'<path d="M0 470H{W}" stroke="{line}" stroke-width="2"/>']
+         # the back wall, its lower panelling and rail, the skirting, the floorboards
+         f'<rect width="{W}" height="{h}" fill="{c["wall"]}"/><rect y="322" width="{W}" height="142" fill="{c["panel"]}"/>'
+         f'<path d="M0 322H{W}" stroke="{c["rail"]}" stroke-width="4"/>'
+         + ''.join(f'<path d="M{x} 330V458" stroke="{c["rail"]}" stroke-width="1.5" opacity=".6"/>' for x in range(60, W, 96))
+         + f'<rect y="460" width="{W}" height="10" fill="{c["rail"]}"/>'
+         f'<rect y="470" width="{W}" height="{h - 470}" fill="{c["floor"]}"/>'
+         f'<path d="M0 470H{W}" stroke="{c["board"]}" stroke-width="2"/>'
+         + ''.join(f'<path d="M{600 + (x - 600) * .82:.0f} 470L{600 + (x - 600) * 1.5:.0f} 546" stroke="{c["board"]}" stroke-width="1.5" opacity=".55"/>'
+                   for x in range(-200, W + 201, 80)),
+         # the cut: both side walls and the slab under the boards, hatched
+         f'<rect width="16" height="{h}" fill="url(#cut)"/><rect x="{W - 16}" width="16" height="{h}" fill="url(#cut)"/>'
+         f'<rect y="546" width="{W}" height="14" fill="url(#cut)"/>'
+         f'<path d="M16 0V546H{W - 16}V0" fill="none" stroke="{ink}" stroke-width="2.5"/>',
+         # a window in the back wall and a lamp on its cord
+         f'<rect x="286" y="112" width="124" height="118" rx="4" fill="{c["pane"]}" stroke="{t["wood2"]}" stroke-width="6"/>'
+         f'<circle cx="378" cy="146" r="13" fill="{t["orb"]}"/>'
+         + (f'<circle cx="384" cy="142" r="11" fill="{c["pane"]}"/><circle cx="312" cy="140" r="1.4" fill="{c["glow"]}" class="tw"/>'
+            f'<circle cx="336" cy="196" r="1.8" fill="{c["glow"]}" class="tw" style="animation-delay:-2s"/>' if theme == 'dark' else '')
+         + f'<path d="M348 112V230M286 171H410" stroke="{t["wood2"]}" stroke-width="4"/>'
+         f'<rect x="276" y="228" width="144" height="9" rx="3" fill="{t["wood"]}" stroke="{t["wood2"]}" stroke-width="1.5"/>'
+         f'<path d="M468 0V150" stroke="{line}" stroke-width="2"/>'
+         f'<circle cx="468" cy="186" r="46" fill="{c["glow"]}" opacity=".16" class="pulse"/>'
+         f'<circle cx="468" cy="178" r="9" fill="{c["glow"]}"/>'
+         f'<path d="M442 178L456 150H480L494 178Z" fill="{t["roof"]}" stroke="{t["wood2"]}" stroke-width="2" stroke-linejoin="round"/>']
     # the drying line and the finished pages pegged to it
     p.append(f'<path d="M520 112Q840 156 1160 112" fill="none" stroke="{line}" stroke-width="2.5"/>'
-             f'<circle cx="520" cy="112" r="5" fill="{t["wood2"]}"/><circle cx="1160" cy="112" r="5" fill="{t["wood2"]}"/>')
+             f'<circle cx="520" cy="112" r="5" fill="{t["wood2"]}" stroke="{ink}"/><circle cx="1160" cy="112" r="5" fill="{t["wood2"]}" stroke="{ink}"/>')
     for i, (x, fmt, a) in enumerate(PRESS_OUT):
         u = (x - 520) / 640
         y = 112 + 88 * u * (1 - u)
@@ -801,8 +833,8 @@ def press(t, theme, h):
     p.append(f'<text x="112" y="328" style="font:700 12px ui-monospace,Menlo,Consolas,monospace;fill:{paper}"># notes</text>'
              f'<path d="M112 340h56M112 351h56M112 362h40M112 373h50" stroke="{line}" stroke-width="2" stroke-linecap="round"/>'
              f'<path d="M196 392l14 -46l8 2l-14 46l-9 6z" fill="{ACCENTS[6]}" stroke="{t["wood2"]}" stroke-width="1.5"/>')
-    p.append(text(140, 498, 'lb h m', 'Your notes') + text(140, 516, 'cp h m', 'plain text, written')
-             + text(140, 532, 'cp h m', 'in any editor'))
+    p.append(text(140, 496, 'lb h m', 'Your notes') + text(140, 514, 'cp h m', 'plain text, written')
+             + text(140, 530, 'cp h m', 'in any editor'))
     # pandoc: a cabinet with a hopper, two turning gears and an out chute
     p.append(f'<path d="M352 332L332 288H478L458 332Z" fill="{t["wall2"]}" stroke="{ink}" stroke-width="3" stroke-linejoin="round"/>'
              f'<rect x="320" y="330" width="170" height="140" rx="8" fill="{t["wall"]}" stroke="{ink}" stroke-width="3"/>'
@@ -812,8 +844,8 @@ def press(t, theme, h):
     for gx, rev in ((376, ''), (434, ';animation-direction:reverse')):
         p.append(f'<g transform="translate({gx} 420)"><g class="spin" style="animation-duration:9s{rev}" >'
                  + icon('gear', 0, 0, 1.25, t['tab']) + '</g></g>')
-    p.append(text(405, 498, 'lb h m', 'pandoc converts') + text(405, 516, 'cp h m', 'Markdown, HTML, Word and')
-             + text(405, 532, 'cp h m', 'dozens more, in or out'))
+    p.append(text(405, 496, 'lb h m', 'pandoc converts') + text(405, 514, 'cp h m', 'Markdown, HTML, Word and')
+             + text(405, 530, 'cp h m', 'dozens more, in or out'))
     # the rail from pandoc to the press
     p.append(f'<path d="M510 404H672" stroke="{line}" stroke-width="4" stroke-linecap="round"/>'
              + text(590, 426, 'xs h m', 'as typst markup'))
@@ -830,8 +862,8 @@ def press(t, theme, h):
              f'<rect x="696" y="405" width="108" height="7" fill="{cream}" stroke="{line}" stroke-width="1.5"/>'
              f'<g class="pr"><rect x="744" y="308" width="12" height="52" fill="{line}"/>'
              f'<rect x="690" y="358" width="120" height="16" rx="3" fill="{ink}"/></g>')
-    p.append(text(760, 498, 'lb h m', 'typst typesets') + text(760, 516, 'cp h m', 'lays out the pages')
-             + text(760, 532, 'cp h m', 'and writes the PDF'))
+    p.append(text(760, 496, 'lb h m', 'typst typesets') + text(760, 514, 'cp h m', 'lays out the pages')
+             + text(760, 530, 'cp h m', 'and writes the PDF'))
     # the ways through the shop, with a sheet travelling each
     ways = (('M178 300C220 236 340 232 400 284', 0, 1), ('M512 384H690', 2.2, .7),
             ('M444 280C474 232 590 262 642 226', 4.4, .8), ('M800 278C840 236 1040 268 1066 226', 4.4, .8))
@@ -947,13 +979,14 @@ SCENES = {
         used=['docs/LIBRARIAN.md']),
     'press': dict(
         chapter='The document toolchain', title='The print shop', h=560, draw=press,
-        desc='A print shop. On a desk at the left lie your notes: plain text, written in any editor. A sheet goes into '
+        desc='The inside of a print shop, cut open like a doll\'s house: one room with a panelled back wall, a window, '
+             'a hanging lamp and a board floor. On a desk at the left lie your notes: plain text, written in any editor. A sheet goes into '
              'pandoc, a cabinet with turning gears, which converts Markdown, HTML, Word and dozens more formats, in or out. '
              'Finished pages hang on a drying line: DOCX, HTML and EPUB come straight from pandoc. For a PDF, pandoc passes '
              'the sheet along a rail as typst markup to typst, a screw press, which lays out the pages and writes the PDF. '
              'A sign in the shop says what works with no internet (each is a single program, and typst carries its own '
-             'fonts) and what is not mirrored yet: typst @preview packages, which you bring over by hand, or use templates '
-             'without them.',
+             'fonts) and what is not mirrored yet: typst @preview packages and templates, which you carry over by hand, or do '
+             'without.',
         used=['docs/TOOLS.md']),
 }
 

@@ -381,7 +381,8 @@ GITHUB_TOKEN=... python3 scripts/lib/release_mirror.py fetch --dest "$DATA_ROOT/
     row; never one stamped in the future) in `state/devstack-checks.tsv` for `VALARK_DEVSTACK_CHECK_DAYS` (default 7), so a loop
     cycle doesn't unpack every archive again. A FAIL or SKIP is tried again each time.
   - **SKIP, not reported, FAIL.** Mirrored but no build for this box's platform, a missing
-    `timeout` / `unzip`, or an archive that will not unpack: SKIP with the reason. Not
+    `timeout` / `unzip` (or `xz` / `bzip2` for a `.tar.xz` / `.tar.bz2` under GNU tar), or
+    an archive that will not unpack: SKIP with the reason. Not
     mirrored: not reported. A check file that cannot be read: FAIL. A killed run removes
     its temp dir. GUI and installer apps (KeePassXC, Ventoy), Windows-only ones (Git for
     Windows) and the JDK have no check row.

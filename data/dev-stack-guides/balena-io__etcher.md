@@ -1,8 +1,8 @@
 # balenaEtcher
 
 Writes an image file (`.iso`, `.img`, also zipped) to a USB stick or SD card, and reads
-it back to check it. It has three buttons and hides your computer's own disks, so it is
-hard to wipe the wrong drive. Windows, macOS and Linux (x86_64).
+it back to check it. It has three buttons. It hides the computer's own system disk; other
+USB drives still show, so unplug them. Windows, macOS and Linux (x86_64).
 
 ## Install
 
@@ -17,7 +17,7 @@ sudo apt install ./balena-etcher_*_amd64.deb
 ```
 
 `apt` wants the package's dependencies: with no internet, point it at the Ark's offline
-APT sets, or unpack `balenaEtcher-linux-x64-<version>.zip` and run the program inside.
+APT sets.
 Fedora and others: `sudo yum localinstall balena-etcher-*.x86_64.rpm`.
 
 There is no Linux ARM64 build. On an ARM64 Linux box use Raspberry Pi Imager or `dd`.

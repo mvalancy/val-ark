@@ -26,7 +26,7 @@ models or tools) when the Librarian ranks what fits. To set it from `.env` inste
 
 Before any focus applies, the Librarian takes the **grid-down essentials** in
 [`data/essentials.tsv`](../data/essentials.tsv): safe water, field medicine, food, repair, a pocket
-Wikipedia, a tiny setup assistant and the network-boot images, each in its smallest version. Some
+Wikipedia, a tiny setup assistant, the network-boot images and a memory tester, each in its smallest version. Some
 rows only apply to one focus (Army field manuals, for example, only for *Grid-down survival*).
 Then it fills in this order, until the disk reaches its reserve:
 

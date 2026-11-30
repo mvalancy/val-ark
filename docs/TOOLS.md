@@ -301,13 +301,13 @@ server). All three are for ordinary 64-bit PCs (x86_64):
 |---------------|-----|-------|
 | Windows | **Rufus**, or **Ventoy** | Rufus is one `.exe`: one image per stick. Ventoy: many images on one stick. balenaEtcher and Raspberry Pi Imager work too. |
 | Linux x86_64 | **Ventoy**, balenaEtcher, Raspberry Pi Imager, or `dd` | |
-| Linux ARM64 | Raspberry Pi Imager, or `dd` | balenaEtcher has no ARM64 Linux build. |
+| Linux ARM64 | `dd`, or Raspberry Pi Imager (not yet tried offline) | Ventoy should work too: its Linux package carries ARM64 tools and `Ventoy2Disk.sh` picks them itself. That is untested, and its card lists the package under Linux x86_64 only. balenaEtcher has no ARM64 Linux build. |
 | macOS (Apple Silicon) | **balenaEtcher**, Raspberry Pi Imager, or `dd` | There is no Ventoy installer and no Rufus for macOS. A Mac can write the stick; the stick then boots a PC, not the Mac. |
 
 In Raspberry Pi Imager, choose **Use custom** as the operating system and pick the ISO file.
 
-**Writing erases the whole stick.** Unplug other USB drives first, and check the size of
-the drive you pick.
+**Writing erases the whole stick, or whatever disk you name instead of it.** Unplug other
+USB drives first, and check the size of the drive you pick.
 
 **The easy way, on Windows or Linux: Ventoy.** Install Ventoy on the stick once (this
 erases it), then copy ISO files onto it like onto any drive. At boot, a menu lists them.
@@ -316,7 +316,7 @@ erases it), then copy ISO files onto it like onto any drive. At boot, a menu lis
 lsblk -o NAME,SIZE,MODEL,TRAN,MOUNTPOINT    # run it before and after plugging in: the new line is the stick
 tar xzf ventoy-*-linux.tar.gz
 cd ventoy-*/
-sudo sh Ventoy2Disk.sh -i /dev/sdX          # the whole disk (/dev/sdb), not a partition (/dev/sdb1)
+sudo sh Ventoy2Disk.sh -i /dev/sdX          # the whole disk, not a partition; it asks twice: read the name it shows
 ```
 
 On Windows: unpack `ventoy-<version>-windows.zip`, run `Ventoy2Disk.exe`, choose the
@@ -326,7 +326,11 @@ that image to a stick of its own, as below.
 
 **One image, one stick: `dd`.** `dd` is part of Linux and macOS; the Ark does not need to
 mirror it. It copies the image over the stick byte for byte, with no questions asked, so
-the device name must be right. On Linux:
+the device name must be right.
+
+If you name the wrong device, `dd` erases that disk instead, including the computer's own. It does not ask.
+
+On Linux:
 
 ```
 lsblk -o NAME,SIZE,MODEL,TRAN,MOUNTPOINT    # find the stick: its size, its model, TRAN says usb
@@ -337,25 +341,35 @@ sudo dd if=systemrescue-13.03-amd64.iso of=/dev/sdX bs=4M status=progress conv=f
 On macOS:
 
 ```
-diskutil list                               # run it before and after plugging in
+diskutil list external physical             # external drives only; run it before and after plugging in
 diskutil unmountDisk /dev/diskN
 sudo dd if=clonezilla-live-3.3.5-3-amd64.iso of=/dev/rdiskN bs=4m
 ```
 
 macOS `dd` prints nothing while it works: press Ctrl+T to see how far it is. When it is
-done macOS may say it cannot read the disk: choose **Eject**. Use the file name you have;
+done macOS may say it cannot read the disk: choose **Eject** (or **Ignore**). Do not
+choose **Initialize**: that would wipe the stick you just wrote. Use the file name you have;
 `sdX` and `diskN` stand for your stick. For Memtest86+, run
 `unzip mt86plus_9.00_x86_64.iso.zip` first and write `memtest.iso`.
 
 **Boot from it.** Plug the stick into the PC that will not start and switch it on. The
 boot menu key is often F12, F10 or Esc. If the PC refuses the stick, Secure Boot is the
 usual reason: switch it off in the PC's setup (Ventoy can also enroll its key once; see
-its guide). Then:
+its guide). On a Windows PC with BitLocker, switching Secure Boot off can bring up the
+recovery-key prompt at the next start of Windows: have the recovery key first. Then:
 
 - **SystemRescue** starts at a command line. `startx` opens a desktop with GParted.
-  `smartctl -a /dev/sdX` shows a disk's health; `testdisk` looks for lost partitions;
-  `ddrescue /dev/sdX /mnt/backup/disk.img /mnt/backup/disk.map` copies a failing disk to
-  an image on another drive, and can be stopped and resumed.
+  `smartctl -a /dev/sdX` shows a disk's health; `testdisk` looks for lost partitions.
+  `ddrescue` copies a failing disk to an image file on another drive, and can be stopped
+  (Ctrl+C) and resumed. Mount the backup drive first: without it, `/mnt/backup` is the
+  rescue system's memory, not a disk.
+
+  ```
+  lsblk -o NAME,SIZE,MODEL,TRAN,MOUNTPOINT      # which is the failing disk (sdX), which the backup drive (sdY)
+  mkdir -p /mnt/backup
+  mount /dev/sdY1 /mnt/backup
+  ddrescue /dev/sdX /mnt/backup/disk.img /mnt/backup/disk.map
+  ```
 - **Clonezilla live** asks its questions in menus: save a disk to an image, or restore one.
 - **Memtest86+** starts testing at once and runs until you stop it (Esc). Let it finish
   at least one pass. An error means the memory, or something close to it (its slot, the

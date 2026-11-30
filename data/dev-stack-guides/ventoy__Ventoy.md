@@ -21,7 +21,10 @@ cd ventoy-*/
 sudo sh Ventoy2Disk.sh -i /dev/sdX
 ```
 
-`-i` stops if the stick already has Ventoy on it. `sudo bash VentoyWeb.sh` in the same
+The script takes any disk you name, the computer's own included. It asks twice before
+erasing: read the device name it shows. `-i` stops if the stick already has Ventoy on it.
+The same package holds the tools for ARM64 Linux, and the script picks them itself (not
+tried here). `sudo bash VentoyWeb.sh` in the same
 folder gives a point-and-click page instead: open `http://127.0.0.1:24680` in a browser
 on that computer.
 
@@ -48,5 +51,8 @@ Any other ISO from the Ark's OS installers can sit beside them. If one image wil
 start from the Ventoy menu, write that image to a stick of its own (Rufus, balenaEtcher
 or `dd`).
 
-If a PC refuses to boot the stick, Secure Boot is the usual reason: Ventoy shows a one-time
-"enroll key" screen on first boot. Follow it, or switch Secure Boot off in the PC's setup.
+If a PC refuses to boot the stick, Secure Boot is the usual reason. On its first boot on
+such a PC Ventoy shows a blue key screen, once per PC. The steps are usually: **Enroll key
+from disk**, then `VTOYEFI`, then `ENROLL_THIS_KEY_IN_MOKMANAGER.cer`, then **Continue**,
+**Yes**, **Reboot**. Or switch Secure Boot off in the PC's setup. On a Windows PC with
+BitLocker that can bring up the recovery-key prompt: have the recovery key first.

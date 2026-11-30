@@ -133,7 +133,11 @@ value|id|category|repo|file|format|gated|bytes|dest|note
 
 - **`rescue` rows are pinned upstream releases too** (#356). To bump one, read the new file name, size
   and sha256 from the checksum file its `sha_url` names and change `url`, `bytes` and the version in
-  `name` together. The librarian checks size only; `sha_url` is there for a person.
+  `name` together. The librarian checks size only; `sha_url` is there for a person. Use a versioned
+  URL that upstream keeps, never a `latest` / `current` path or SystemRescue's own CDN (it prunes old
+  releases; SourceForge keeps them): `tests/test-installers-catalog.sh` rejects both. Clonezilla's
+  `sha_url` is the exception that cannot be pinned: it is the "current stable" checksum page, and after
+  the next release it describes a different file (SourceForge has no per-version checksum file).
 - **`server-source` rows are pinned upstream releases.** Re-resolve versions when bumping (each `sha_url`
   is the upstream checksum or signature beside the tarball); `latest` URLs (WordPress, Nextcloud,
   Composer) self-heal but their `bytes` drift, so keep them within ~3%: the librarian accepts a download

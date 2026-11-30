@@ -25,7 +25,8 @@ This erases the USB stick. Unplug other USB drives first so you cannot pick the 
   in DD mode, which copies the image byte for byte.
 - Wait for **READY**, close Rufus, and eject the stick.
 
-Rufus lists removable drives only; it is not for a PC's built-in disks.
+By default Rufus lists removable drives only (USB hard drives appear if that option is
+switched on). It is not for a PC's built-in disks.
 
 ## First steps offline
 

@@ -207,6 +207,30 @@ console.log(bad.length ? bad.join('\n') : 'ok');
 JSEOF
 check "devstack.js: platforms, versions, keys, guides, check rows" 'grep -qx ok "$T/unit.out"' || cat "$T/unit.out" >&2
 
+# The rescue how-to (#356) tells people to run dd as root: the erase warning comes before the first
+# command, the wrong-device warning sits right before the Linux dd block, and every device a
+# command writes to is a placeholder (sdX, sdY, diskN, rdiskN), never a name a real disk could have.
+"$NODE" - "$ROOT/docs/TOOLS.md" > "$T/howto.out" 2>&1 <<'JSEOF'
+const md = require('fs').readFileSync(process.argv[2], 'utf8');
+const bad = [];
+const start = md.indexOf('### Make a rescue USB stick');
+const sec = start < 0 ? '' : md.slice(start, md.indexOf('\n## ', start));
+if (!sec) bad.push('docs/TOOLS.md has no "Make a rescue USB stick" section');
+const warn = sec.indexOf('**Writing erases the whole stick'), code = sec.indexOf('\n```');
+if (warn < 0 || code < 0 || warn > code) bad.push('the erase warning must come before the first code block');
+const wrong = sec.indexOf('If you name the wrong device, `dd` erases that disk instead'), dd = sec.indexOf('sudo dd ');
+if (wrong < 0 || dd < 0 || wrong > dd || sec.slice(wrong, dd).split('```').length !== 2) bad.push('the wrong-device warning must sit right before the first dd block');
+const ofs = [...sec.matchAll(/\bof=(\S+)/g)].map((m) => m[1]);
+if (ofs.length < 2) bad.push('expected a dd command for Linux and for macOS');
+for (const o of ofs) if (!/^\/dev\/(sdX|rdiskN)$/.test(o)) bad.push(`dd writes to ${o}: use a placeholder (/dev/sdX, /dev/rdiskN)`);
+const blocks = sec.split('```').filter((_, i) => i % 2 === 1).join('\n');
+for (const m of blocks.matchAll(/\/dev\/[A-Za-z0-9]+/g)) if (!/^\/dev\/(sdX1?|sdY1|diskN|rdiskN)$/.test(m[0])) bad.push(`a command names ${m[0]}: use a placeholder`);
+if (!/diskutil list external physical/.test(sec)) bad.push('macOS: list external physical disks only');
+if (!/mount \/dev\/sdY1 \/mnt\/backup\n\s*ddrescue \/dev\/sdX \/mnt\/backup\/disk\.img \/mnt\/backup\/disk\.map/.test(sec)) bad.push('ddrescue: mount the backup drive first; infile outfile mapfile');
+console.log(bad.length ? bad.join('\n') : 'ok');
+JSEOF
+check "rescue how-to: warnings before the commands, placeholder devices only (#356)" 'grep -qx ok "$T/howto.out"' || cat "$T/howto.out" >&2
+
 "$NODE" -e 'const d=require(process.argv[1]);console.log(d.parseTsv(require("fs").readFileSync(process.argv[2],"utf8")).map(r=>r.key).sort().join("\n"))' \
     "$ROOT/scripts/lib/devstack.js" "$DATA/dev-stack.tsv" > "$T/keys.js"
 python3 -I - "$ROOT/scripts/lib/release_mirror.py" "$DATA/dev-stack.tsv" > "$T/keys.py" <<'PYEOF'

@@ -12,7 +12,7 @@
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$ROOT/tests/lib/require-cmd.sh"; require_python3 "installers-catalog"
 python3 - "$ROOT/data/installers.tsv" <<'PY'
-import sys
+import re, sys
 # Add a new category here when data/installers.tsv gains one.
 CATS = {"netboot", "os-install", "rescue", "router-firmware", "jetson-bsp", "server-source"}
 errors, ids, dests, rows, rescue = [], {}, {}, 0, []
@@ -44,6 +44,11 @@ for n, line in enumerate(open(sys.argv[1]), 1):
         if not sha_url.startswith("https://"): errors.append(f"line {n}: rescue row {rid} has no upstream checksum URL")
         if not url.startswith("https://"): errors.append(f"line {n}: rescue row {rid} is not https")
         if arch != "x86_64": errors.append(f"line {n}: rescue row {rid} arch {arch}")
+        # pinned rows need a URL upstream keeps: no moving "latest"/"current" path, and not
+        # SystemRescue's own CDN, which prunes old releases (SourceForge keeps them)
+        if re.search(r"(^|[/_.-])(latest|current)([/_.-]|$)", url.split("://", 1)[-1].split("/", 1)[-1]):
+            errors.append(f"line {n}: rescue row {rid} uses a moving latest/current path")
+        if "fastly-cdn.system-rescue.org" in url: errors.append(f"line {n}: rescue row {rid} uses the SystemRescue CDN, which prunes old releases")
 for want in ("systemrescue-amd64", "clonezilla-live-amd64", "memtest86plus-iso"):
     if want not in rescue: errors.append(f"rescue pack: no {want} row (#356)")
 for e in errors:

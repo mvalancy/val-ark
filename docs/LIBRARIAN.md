@@ -43,7 +43,7 @@ The disk fills in the order you'd curate by hand (`scripts/lib/planner.py`):
    [`data/essentials.tsv`](../data/essentials.tsv): safe water, field medicine,
    medicines, food, knots, post-disaster recovery, a pocket Wikipedia, a small
    offline assistant, then repair / power / radio / farming references and the
-   network-boot images. Each entry takes its **smallest** variant (mini/nopic ZIM)
+   network-boot images, plus the Memtest86+ memory tester. Each entry takes its **smallest** variant (mini/nopic ZIM)
    and an entry that does not fit is skipped, so a 2 GB stick still gets the most
    critical ~20 items and a big disk later upgrades to the full variants in
    the passes below. Rows can target an owner profile (`focus`), e.g. Army field manuals

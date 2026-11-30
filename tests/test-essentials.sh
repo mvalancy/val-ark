@@ -138,6 +138,14 @@ for i, line in enumerate(open(root + "/data/essentials.tsv"), 1):
     if kind == "lastbook":  # lastbook_mirror.py candidates ids: lastbook:<pack|map|model|app>:<id>
         assert pat.split(":", 1)[0] in ("pack", "map", "model", "app") and ":" in pat, f"line {i}: lastbook kind {pat}"
 assert n >= 20, "too few essentials"
+# #356: the tiny RAM tester is an essential; the big pinned rescue ISOs are not (a pinned essential
+# whose URL dies would hold the app mirrors back), so no essential may match them, by glob either.
+ess = [l.rstrip("\n").split("|") for l in open(root + "/data/essentials.tsv") if l[:1].isdigit()]
+inst_pats = [f[2] for f in ess if f[1] == "inst"]
+assert "memtest86plus-iso" in inst_pats, "memtest86plus-iso should be an essential (#356)"
+for big in ("systemrescue-amd64", "clonezilla-live-amd64"):
+    assert big in insts, f"{big} is not in installers.tsv"
+    assert not any(fnmatch.fnmatchcase(big, p) for p in inst_pats), f"{big} must not be an essential yet (#356)"
 EOF
 # life-safety entries must be at the very top
 head -50 "$ROOT/data/essentials.tsv" | grep -v '^#' | grep -m1 . | grep -q 'water' && pass || fail "rank 1 should be water"

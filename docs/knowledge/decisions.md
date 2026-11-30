@@ -75,6 +75,13 @@ balenaEtcher were already dev-stack rows; nothing said how to use them on the Ar
 - **Installers have no web-UI card.** They are served from `installers/` (`/api/archive/installers/…`)
   and listed on the static **OS installers** page with their catalog name and note. The rescue
   rows do the same; a Library page for installers would be its own issue.
+- **Durable URLs only.** SystemRescue's own CDN prunes old releases (11.00 is already gone), so its
+  row uses the versioned SourceForge path; the catalog test rejects that CDN and any `latest` /
+  `current` path in a `rescue` URL. Clonezilla's checksum page cannot be pinned (see `data/AGENTS.md`).
+- **Only Memtest86+ joins the essentials** (`data/essentials.tsv`, rank 69, "keep the computers
+  running"): 0.3 MB at a versioned URL. SystemRescue and Clonezilla do not, in this change: the
+  loop holds the app mirrors back until every essential that fits is held, so a pinned 1.4 GB
+  essential whose URL dies would block them. That needs its own answer first (tracked separately).
 - **The how-to lives in [TOOLS.md](../TOOLS.md#make-a-rescue-usb-stick)**: which writer on which
   system, `dd` with `lsblk` / `diskutil list` first, and what each image is for. It says plainly
   that macOS has no Ventoy installer and no Rufus, and that the images boot x86_64 PCs only.

@@ -1,7 +1,8 @@
 # Val Ark - OS install media / router firmware / netboot catalog
 # Freely-redistributable images for PXE / network commissioning of the mesh, and rescue boot images.
-# Verified HTTP 200 (versions current as of 2026-06). The link-repair loop
-# re-resolves "current"/"latest" dirs, so dated paths self-heal.
+# Each URL answered HTTP 200 when its row was added or last bumped (git log has the dates). The
+# link-repair loop re-resolves "current"/"latest" dirs, so dated paths self-heal; rows pinned to
+# one release (rescue, server-source) are bumped by hand.
 #
 # Schema (pipe-delimited):  value|id|name|category|arch|url|bytes|sha_url|note
 #   value     intrinsic importance 0-1000 (NOT size; planner derives value/byte)
@@ -15,9 +16,12 @@
 # writer (dev-stack: Ventoy, Rufus, balenaEtcher, Raspberry Pi Imager; see docs/TOOLS.md, "Make a
 # rescue USB stick"). Pinned upstream releases, like the server-source rows: bump url + bytes
 # together from the checksum file named in sha_url. Memtest86+ ships its ISO inside a small zip.
+# URLs are versioned paths that upstream keeps (SystemRescue's own CDN prunes old releases, so its
+# row uses SourceForge). Clonezilla's sha_url is its "current stable" checksum page: SourceForge has
+# no per-version checksum file, so after the next release that page describes a different file.
 930|memtest86plus-iso|Memtest86+ 9.00 x86_64 ISO (zipped)|rescue|x86_64|https://memtest.org/download/v9.00/mt86plus_9.00_x86_64.iso.zip|311796|https://memtest.org/download/v9.00/sha256sum.txt|RAM tester. Unzip to get memtest.iso (6 MB, boots on BIOS and UEFI PCs), then write it to a USB stick
 925|memtest86plus-binaries|Memtest86+ 9.00 boot programs (zipped)|rescue|x86_64|https://memtest.org/download/v9.00/mt86plus_9.00.binaries.zip|383461|https://memtest.org/download/v9.00/sha256sum.txt|The bare Memtest86+ programs (x86_64, i586, arm64, la64) for a boot loader you set up yourself; most people want the ISO
-905|systemrescue-amd64|SystemRescue 13.03 amd64|rescue|x86_64|https://fastly-cdn.system-rescue.org/releases/13.03/systemrescue-13.03-amd64.iso|1434386432|https://www.system-rescue.org/releases/13.03/systemrescue-13.03-amd64.iso.sha256|Live repair system: ddrescue, testdisk, gparted, smartctl and more in one bootable ISO
+905|systemrescue-amd64|SystemRescue 13.03 amd64|rescue|x86_64|https://downloads.sourceforge.net/project/systemrescuecd/sysresccd-x86/13.03/systemrescue-13.03-amd64.iso|1434386432|https://www.system-rescue.org/releases/13.03/systemrescue-13.03-amd64.iso.sha256|Live repair system: ddrescue, testdisk, gparted, smartctl and more in one bootable ISO
 890|clonezilla-live-amd64|Clonezilla live 3.3.5-3 amd64|rescue|x86_64|https://downloads.sourceforge.net/project/clonezilla/clonezilla_live_stable/3.3.5-3/clonezilla-live-3.3.5-3-amd64.iso|523239424|https://clonezilla.org/downloads/stable/checksums-contents.php|Live system that saves a whole disk to an image file and restores it, or clones disk to disk
 900|alpine-virt-x86_64|Alpine Virt x86_64|os-install|x86_64|https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/x86_64/alpine-virt-3.23.4-x86_64.iso|70254592|https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/x86_64/alpine-virt-3.23.4-x86_64.iso.sha256|~70MB VM/mesh-node/PXE image, top value-per-byte
 895|alpine-virt-aarch64|Alpine Virt aarch64|os-install|aarch64|https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64/alpine-virt-3.23.4-aarch64.iso|93878272|https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/aarch64/alpine-virt-3.23.4-aarch64.iso.sha256|~94MB aarch64 mesh-node/PXE image

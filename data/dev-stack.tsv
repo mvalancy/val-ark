@@ -40,6 +40,10 @@
 978|pypi|python-openstackclient||cloud|OpenStack CLI
 978|pypi|azure-cli||cloud|Azure CLI
 978|pypi|platformio||toolchains|PlatformIO embedded build system
+# --- Microcontrollers: write firmware to a board with no internet (#364). Board cores and
+#     their compilers are NOT here (arduino-cli downloads them on first use): see #382.
+978|gh|arduino/arduino-cli|^arduino-cli_[\d.]+_(Linux_(64bit|ARM64)\.tar\.gz|macOS_ARM64\.tar\.gz|Windows_64bit\.(zip|msi))$|toolchains|arduino-cli (compiles Arduino sketches and uploads them to a board, from the command line; the board cores it needs are not mirrored yet)
+978|gh|espressif/esptool|^esptool-v[\d.]+-(linux-(amd64|aarch64)\.tar\.gz|macos-arm64\.tar\.gz|windows-amd64\.zip)$|toolchains|esptool (writes firmware to ESP32 and ESP8266 boards over USB; flashing a ready .bin file needs nothing else)
 # --- Compilers / build systems / runtimes ------------------------------------------------
 970|gh|llvm/llvm-project|^(LLVM|clang\+llvm)-.*\.(tar\.xz|exe)$|toolchains|LLVM/Clang/LLD/LLDB prebuilt for Linux x64/arm64, macOS, Windows
 969|gnu|gcc||toolchains|GCC source (bootstrap a compiler anywhere)
@@ -244,6 +248,8 @@
 910|gh|alacritty/alacritty||dev-tools|Alacritty
 910|gh|casey/just||dev-tools|just
 910|gh|gohugoio/hugo||dev-tools|Hugo
+910|gh|jgm/pandoc|^pandoc-[\d.]+-(linux-(amd64|arm64)\.tar\.gz|arm64-macOS\.(zip|pkg)|windows-x86_64\.(zip|msi))$|dev-tools|pandoc (turns Markdown, HTML, Word and dozens of other formats into each other; makes PDFs through typst)
+910|gh|typst/typst|^typst-((x86_64|aarch64)-unknown-linux-musl\.tar\.xz|aarch64-apple-darwin\.tar\.xz|x86_64-pc-windows-msvc\.zip|documentation\.pdf)$|dev-tools|typst (typesets documents and writes PDFs: a small, fast stand-in for LaTeX; its manual comes along as a PDF)
 910|gh|PowerShell/PowerShell||dev-tools|PowerShell (every OS)
 910|gh|microsoft/terminal||dev-tools|Windows Terminal
 910|gh|ip7z/7zip||dev-tools|7-Zip

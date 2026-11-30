@@ -116,17 +116,24 @@ verify_gitea() {
 # that is a folder brings nothing with it ('*' wildcards allowed; the first member is the
 # program, any others are files it cannot start without). A bare, .bz2 or .xz file is the
 # program itself. No unpacked file may grow past VALARK_DEVSTACK_CHECK_MAX_MB (default 2048):
-# the size limit ends a decompression bomb.
+# the size limit ends a decompression bomb. A missing tool is named ("xz not found"): unzip
+# for a .zip, and the compressor GNU tar runs for a .tar.xz / .tar.bz2 (bsdtar, as on macOS,
+# reads those itself and needs neither).
 _devstack_program() {
-    local file="$1" dir="$3" exe bin members tool=""
+    local file="$1" dir="$3" exe bin members tool="" helper=""
     read -ra members <<< "$2"; bin="${members[0]}"
     case "$file" in
-        *.tar.gz|*.tgz|*.tar.xz|*.tar.bz2) tool=tar ;;
+        *.tar.gz|*.tgz) tool=tar ;;
+        *.tar.xz)  tool=tar; helper=xz ;;
+        *.tar.bz2) tool=tar; helper=bzip2 ;;
         *.zip) tool=unzip ;;
         *.bz2) tool=bunzip2 ;;
         *.xz)  tool=xz ;;
     esac
     [ -z "$tool" ] || command -v "$tool" >/dev/null 2>&1 || { echo "$tool not found"; return 1; }
+    if [ -n "$helper" ] && ! command -v "$helper" >/dev/null 2>&1 && tar --version 2>/dev/null | grep -q 'GNU tar'; then
+        echo "$helper not found"; return 1
+    fi
     (
         ulimit -f $(( ${VALARK_DEVSTACK_CHECK_MAX_MB:-2048} * 1024 )) 2>/dev/null
         case "$tool" in

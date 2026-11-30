@@ -189,7 +189,88 @@ from the list and from what the box holds, so adding a row is all it takes to ge
 
 Guides exist today for Gitea, the Docker static engine, Compose, Buildx, the registry
 (distribution), Caddy, Headscale, Git for Windows, CMake, Ninja, KeePassXC, rclone, restic,
-age, croc, Prometheus, node_exporter, Alertmanager, DuckDB, Go, the Temurin JDK and Ventoy.
+age, croc, Prometheus, node_exporter, Alertmanager, DuckDB, Go, the Temurin JDK, Ventoy,
+pandoc, typst, arduino-cli and esptool.
+
+### Documents: pandoc + typst
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/story/press-dark.svg">
+  <img src="img/story/press-light.svg" width="100%" alt="Storybook scene: The print shop. The inside of a print shop, cut open like a doll&#x27;s house: one room with a panelled back wall, a window, a hanging lamp and a board floor. On a desk at the left lie your notes: plain text, written in any editor. A sheet goes into pandoc, a cabinet with turning gears, which converts Markdown, HTML, Word and dozens more formats, in or out. Finished pages hang on a drying line: DOCX, HTML and EPUB come straight from pandoc. For a PDF, pandoc passes the sheet along a rail as typst markup to typst, a screw press, which lays out the pages and writes the PDF. A sign in the shop says what works with no internet (each is a single program, and typst carries its own fonts) and what is not mirrored yet: typst @preview packages and templates, which you carry over by hand, or do without.">
+</picture>
+
+Two developer-stack projects turn plain notes into a finished document with no internet
+(#361). Both are in the `dev-tools` group, for all four platforms:
+
+- **pandoc** converts between formats: Markdown, HTML, Word, EPUB and dozens more.
+- **typst** typesets: it lays out the pages and writes the PDF. Its manual is mirrored
+  with it as `typst-documentation.pdf`.
+
+Install each from its card (the guide on the card is also the `INSTALL.txt` beside the
+files), then:
+
+```
+pandoc notes.md -o notes.docx                      # or .html, .epub
+pandoc notes.md -o notes.pdf --pdf-engine=typst    # a PDF, set by typst
+typst compile report.typ                           # a document written for typst
+```
+
+What works offline today, and what does not:
+
+- **Works.** Both are single programs with nothing else to install. typst has the fonts
+  for a plain document built in, and also uses the fonts on the computer.
+- **Not mirrored yet.** typst `@preview` packages (the packages and templates on Typst Universe) are
+  downloaded on first use, and the Ark does not hold them. A document with no `@preview`
+  import always works. The typst guide says how to carry a package folder over by hand.
+- **Not included.** LaTeX. pandoc's default PDF route (`pdflatex`) is not in this folder:
+  name `--pdf-engine=typst`.
+
+`verify.sh` runs `pandoc --version` and `typst --version` from the mirrored files, like
+the other run checks.
+
+### Flashing a board: esptool + arduino-cli
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/story/bench-dark.svg">
+  <img src="img/story/bench-light.svg" width="100%" alt="Storybook scene: The bench, from above. A workbench seen from straight above. On the left lies a laptop; its screen shows the command esptool write-flash &lt;address&gt; firmware.bin (the address comes with the firmware; it is not always 0x0), a progress bar and &quot;Hash of data verified&quot;. A USB cable crosses the bench to a development board drawn large on a mat, and small squares, the firmware, travel down the cable. On the board: the USB socket, the chip esptool writes to (an ESP32 or ESP8266), two rows of pins that light in turn, the EN and BOOT buttons (if it will not connect: hold BOOT, tap EN, let go) and an LED that blinks: esptool restarts the board and the firmware runs. With a ready firmware .bin file this needs no compiler, no board core and no internet. A parts tray on the right is what the Ark holds: esptool (mirrored for all four platforms; writes a ready .bin to the chip); arduino-cli (mirrored for all four platforms; compiles a sketch, uploads it); board cores (not mirrored yet: arduino-cli needs one to compile. Copy the Arduino15 folder from a machine that has them).">
+</picture>
+
+Two developer-stack projects put firmware on a microcontroller with no internet (#364).
+Both are in the `toolchains` group, for all four platforms:
+
+- **esptool** writes a firmware file to an Espressif chip (the ESP32 family, ESP8266)
+  over USB. It is one program and needs nothing else.
+- **arduino-cli** compiles an Arduino sketch and uploads it to a board. To compile it
+  needs a **core** for that board: the board files and the compiler.
+
+Install each from its card (the guide on the card is also the `INSTALL.txt` beside the
+files). With the firmware as a ready `.bin` file, plug the board in, then:
+
+```
+esptool flash-id                                   # finds the board, names the chip
+esptool --port /dev/ttyUSB0 write-flash <address> firmware.bin
+```
+
+Use the address the firmware's own instructions give. `0x0` is right only for a merged
+image; some single files start elsewhere (MicroPython on the original ESP32: `0x1000`).
+A wrong address does not harm the chip: flash again with the right one. Firmware in
+several files has an address for each.
+
+What works offline today, and what does not:
+
+- **Works.** Writing a ready `.bin` to an ESP32 or ESP8266 with esptool: no compiler, no
+  core, no internet. arduino-cli itself also runs, on a machine that already has cores.
+- **Not mirrored yet.** Arduino cores and their compilers (ESP32, AVR, RP2040). They are
+  large, arduino-cli downloads them on first use, and the Ark does not hold them: that
+  is [#382](https://github.com/mvalancy/val-ark/issues/382). Until then
+  `arduino-cli core install ...` fails with no internet. The arduino-cli guide says how
+  to carry the `Arduino15` data folder over from a machine that has the cores, and which
+  two settings a mirror would use later.
+- **Not included.** USB-serial drivers for Windows and macOS, and firmware files
+  themselves.
+
+`verify.sh` runs `arduino-cli version` and `esptool version` from the mirrored files,
+like the other run checks.
 
 ## Content mirrors
 

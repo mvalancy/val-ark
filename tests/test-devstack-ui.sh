@@ -569,8 +569,8 @@ if command -v xz >/dev/null 2>&1 && tar --version 2>/dev/null | grep -q 'GNU tar
     cp "$V/dev-tools/typst/typst/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz" "$T/vds5/dev-tools/typst/typst/v0.15.1/"
     ( cd "$T" && env -i HOME="$T/vhome" PATH="$NX" TMPDIR="$T/vtmp" VAL_ARK_DATA="$T/vdata" VALARK_STATE_DIR="$T/vstate" CALLER_LOG="$T/caller.log" VALARK_DEVSTACK_DIR="$T/vds5" bash "$H" linux-x86_64 ) > "$T/v.out" 2>&1
     check "no xz: a .tar.xz project is SKIPped with that reason" 'has "\"status\": \"SKIP\"" "dev-stack typst: xz not found (typst-x86_64-unknown-linux-musl.tar.xz)"' || cat "$T/v.out" "$J" >&2
-else
-    echo "SKIP: no xz or no GNU tar — the 'xz not found' case needs both" >&2
+elif ci_is_set; then fail "no xz or no GNU tar under CI: the 'xz not found' case cannot be tried"
+else echo "SKIP: no xz or no GNU tar — the 'xz not found' case needs both (CI has them)" >&2
 fi
 # no tree at all: silent, no node needed
 rm -f "$J"; vrun "$T/nowhere" linux-x86_64

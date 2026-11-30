@@ -126,6 +126,9 @@ current by the loop and the weekly tool refresh.
   release of each `data/dev-stack.tsv` project for every platform, including Python
   installers and a PyPI wheelhouse (`pip install --no-index --find-links <dir>`). See
   [LIBRARIAN.md](LIBRARIAN.md#developer--security-stack-release_mirrorpy).
+- **Rescue USB stick** — the Ark holds SystemRescue, Clonezilla live and Memtest86+ and the
+  USB writers for them (Ventoy, Rufus, balenaEtcher, Raspberry Pi Imager). See
+  [TOOLS.md](TOOLS.md#make-a-rescue-usb-stick).
 - **Source archive** — `scripts/lib/git_bundle_mirror.py` builds full-history git bundles
   of the repos in `data/source-repos.tsv`; `git clone <repo>.bundle` works offline. See
   [TOOLS.md](TOOLS.md#content-mirrors).

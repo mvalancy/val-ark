@@ -426,8 +426,7 @@ sys.exit(0 if (d[\"pass\"], d[\"fail\"], d[\"skip\"]) == (c.count(\"PASS\"), c.c
 check "programs ran with HOME in the temp dir; nothing left in TMPDIR or the real HOME dir" '[ ! -e "$T/vhome/ran-here" ] && [ -z "$(ls -A "$T/vtmp")" ]'
 check "nothing was installed: the tree is untouched" '[ ! -x "$V/cloud/juanfont/headscale/v0.29.8/headscale_0.29.8_linux_amd64" ] && [ -z "$(find "$V" -newer "$H" -type f)" ]'
 rm -rf "$V/storage/schollz"     # the TERM-ignoring stub costs 7 s a run: once is enough
-# From here the runs count how often a stub ran, so a stub must never time out: on a busy CI
-# runner a 2 s limit sometimes did, the PASS was not cached, and every later count was one off.
+# From here the runs count how often a stub ran; a generous limit keeps a slow runner out of it.
 VT=60
 # the PASS cache: a pass is kept per file; a FAIL is tried again; a changed file or an old entry re-runs
 CACHE="$T/vstate/devstack-checks.tsv"
@@ -439,11 +438,14 @@ touch -d '2020-01-02 03:04:05' "$V/cloud/caddyserver/caddy/v2.0.0/caddy_2.0.0_li
 check "a changed file (mtime) is run again" '[ "$(wc -l < "$T/runs-caddy")" -eq 2 ]'
 awk -F'\t' -v OFS='\t' '{ $5 = $5 - 8 * 86400; print }' "$CACHE" > "$CACHE.old" && mv "$CACHE.old" "$CACHE"; vrun "$V" linux-x86_64
 check "an entry older than 7 days is run again" '[ "$(wc -l < "$T/runs-caddy")" -eq 3 ]'
+# ctime has one-second steps and the touch above set it: two runs take under a second on a fast
+# runner, so wait for the clock to pass that second or the chmod leaves the cache key unchanged
+while [ "$(date +%s)" -le "$(stat -c %Z "$V/cloud/caddyserver/caddy/v2.0.0/caddy_2.0.0_linux_amd64.tar.gz")" ]; do sleep 0.2; done
 chmod 600 "$V/cloud/caddyserver/caddy/v2.0.0/caddy_2.0.0_linux_amd64.tar.gz"; vrun "$V" linux-x86_64      # ctime moves, size and mtime do not
 check "a file whose ctime changed (same size and mtime) is run again" '[ "$(wc -l < "$T/runs-caddy")" -eq 4 ]'
 vrun "$V" linux-x86_64
 check "(and is cached again afterwards)" '[ "$(wc -l < "$T/runs-caddy")" -eq 4 ]' || {
-    # what the cache and the report held when the count was wrong (CI only fails here)
+    # what the cache and the report held when the count was wrong
     echo "FAIL: diag runs=$(wc -l < "$T/runs-caddy") now=$(date +%s) stat=$(stat -c '%s %Y %Z %a' "$V/cloud/caddyserver/caddy/v2.0.0/caddy_2.0.0_linux_amd64.tar.gz" | tr '\t' ' ')"
     sed "s|$T|T|g" "$CACHE" | tr '\t' ' ' | sed 's/^/FAIL: diag cache: /'
     grep -F "dev-stack caddy" "$J" | sed "s|$T|T|g; s/^/FAIL: diag report: /"

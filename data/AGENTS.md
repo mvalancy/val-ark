@@ -12,7 +12,7 @@ file is the canonical schema.
 
 | File | Purpose |
 |------|---------|
-| `installers.tsv` | Freely-redistributable OS / router-firmware / netboot / Jetson-BSP images for PXE commissioning of the mesh. |
+| `installers.tsv` | Freely-redistributable OS / router-firmware / netboot / Jetson-BSP images for PXE commissioning of the mesh, plus the `rescue` boot images (SystemRescue, Clonezilla live, Memtest86+; #356). |
 | `apt-sets.tsv` | Offline APT package **sets** (LAMP, LAN core: DHCP/DNS/NTP/PXE/firewall, routing/VPN, file, mail/chat, directory, apps, containers, ops, plus dev-toolchain, security, reverse-eng, virt-cloud, the `desktop-apps` creative/engineering/office apps and `desktop-src`, their Ubuntu source + every build dependency). Resolved per Ubuntu suite+arch with all dependencies by `scripts/lib/apt_offline.py` into a flat local repo. |
 | `essentials.tsv` | Grid-down **essentials**, ranked: what the box must hold first if the internet disappears (water, medicine, food, shelter, a pocket encyclopedia + small assistant, repair/power/radio, netboot). The planner takes these in rank order before any other phase, smallest variant first. Schema `rank\|kind\|match\|focus\|note` (`kind` = zim/model/inst, `focus` = `all` or profiles). |
 | `models-extra.tsv` | Curated small, high-value models that broaden modality diversity (embeddings, rerankers, tiny VLMs, OCR, speech, safety, plus setup-assistant chat LLMs). |
@@ -79,7 +79,7 @@ value|id|category|repo|file|format|gated|bytes|dest|note
 
 - `value` — intrinsic importance **0–1000**, NOT size; the planner derives value-per-byte from
   `value` and `bytes`, so a big high-`value` item can still lose to several small ones.
-- `installers`: `category` is the diversity axis (`netboot | os-install | router-firmware | jetson-bsp | server-source`);
+- `installers`: `category` is the diversity axis (`netboot | os-install | rescue | router-firmware | jetson-bsp | server-source`);
   `arch` is free-form/informational; `sha_url` points at the upstream checksum file.
 - `models-extra`: `format` = `gguf | onnx | repo` (`repo` = HF download using `file` as an `--include`
   glob); `gated` = `no | yes`; `dest` = subdir under `MODELS_DIR`.
@@ -131,6 +131,9 @@ value|id|category|repo|file|format|gated|bytes|dest|note
 
 ## Gotchas
 
+- **`rescue` rows are pinned upstream releases too** (#356). To bump one, read the new file name, size
+  and sha256 from the checksum file its `sha_url` names and change `url`, `bytes` and the version in
+  `name` together. The librarian checks size only; `sha_url` is there for a person.
 - **`server-source` rows are pinned upstream releases.** Re-resolve versions when bumping (each `sha_url`
   is the upstream checksum or signature beside the tarball); `latest` URLs (WordPress, Nextcloud,
   Composer) self-heal but their `bytes` drift, so keep them within ~3%: the librarian accepts a download

@@ -6,15 +6,16 @@
 # (scripts/lib/catalog.sh), so two rows in one category whose URLs end in the
 # same file name (NVIDIA's public_sources.tbz2 per release, "latest.tar.gz")
 # would silently overwrite each other. Also: 9 fields, unique ids, value 0-1000,
-# http(s) URL, positive bytes, known category.
+# http(s) URL, positive bytes, known category. The rescue-boot pack (#356) is present, each
+# row with upstream's checksum file.
 ###############################################################################
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$ROOT/tests/lib/require-cmd.sh"; require_python3 "installers-catalog"
 python3 - "$ROOT/data/installers.tsv" <<'PY'
 import sys
 # Add a new category here when data/installers.tsv gains one.
-CATS = {"netboot", "os-install", "router-firmware", "jetson-bsp", "server-source"}
-errors, ids, dests, rows = [], {}, {}, 0
+CATS = {"netboot", "os-install", "rescue", "router-firmware", "jetson-bsp", "server-source"}
+errors, ids, dests, rows, rescue = [], {}, {}, 0, []
 for n, line in enumerate(open(sys.argv[1]), 1):
     line = line.rstrip("\n")
     if not line.strip() or line.lstrip().startswith("#"):
@@ -36,6 +37,15 @@ for n, line in enumerate(open(sys.argv[1]), 1):
     dest = cat + "/" + url.rsplit("/", 1)[-1]
     if dest in dests: errors.append(f"line {n}: {rid} collides with line {dests[dest]} on installers/{dest}")
     dests[dest] = n
+    # The rescue-boot pack (#356): x86_64 images at a pinned release, each with upstream's own
+    # checksum file, so a bump can be checked against it.
+    if cat == "rescue":
+        rescue.append(rid)
+        if not sha_url.startswith("https://"): errors.append(f"line {n}: rescue row {rid} has no upstream checksum URL")
+        if not url.startswith("https://"): errors.append(f"line {n}: rescue row {rid} is not https")
+        if arch != "x86_64": errors.append(f"line {n}: rescue row {rid} arch {arch}")
+for want in ("systemrescue-amd64", "clonezilla-live-amd64", "memtest86plus-iso"):
+    if want not in rescue: errors.append(f"rescue pack: no {want} row (#356)")
 for e in errors:
     print("FAIL:", e, file=sys.stderr)
 print(f"installers-catalog: {rows} rows, {len(errors)} problems")

@@ -651,7 +651,8 @@ SHEET = (
                     ('flask', 'Temurin JDK', False), ('board', 'arduino-cli', True), ('spark', 'esptool', True))),
     ('storage', (('disk', 'rclone', True), ('shield', 'restic', True), ('paste', 'croc', True))),
     ('databases', (('magnifier', 'DuckDB', True),)),
-    ('dev-tools', (('book', 'KeePassXC', False), ('board', 'Ventoy', False), ('chat', 'pandoc', True), ('leaf', 'typst', True))),
+    ('dev-tools', (('book', 'KeePassXC', False), ('board', 'Ventoy', False), ('disk', 'Rufus', False), ('play', 'balenaEtcher', False),
+                   ('chat', 'pandoc', True), ('leaf', 'typst', True))),
 )
 BAY = 91   # the width of one part's bay on the sheet
 BLUE = {   # the sheet's own palette: a blueprint by night, a pale cyanotype by day
@@ -711,7 +712,7 @@ def blueprint(t, theme, h):
         return ''.join(out)
 
     # three rows, at most twelve bays each: 4 + 7 + 1 (databases, whose name tab is wider than
-    # its bay, ends the row), then 7 + 3, then 4 with detail A beside them
+    # its bay, ends the row), then 7 + 3, then 6, with detail A under them beside the title block
     by_name = dict(SHEET)
     rows, k = ((126, ('containers', 'cloud', 'databases')), (322, ('toolchains', 'storage')), (518, ('dev-tools',))), 0
     assert all(sum(len(by_name[n]) for n in names) <= 12 for _, names in rows)
@@ -728,9 +729,9 @@ def blueprint(t, theme, h):
              f'<text x="184" y="137" class="bn">run check: the lamp is lit</text>'
              f'<path d="M963 474l22 -60h105" class="bl dr" pathLength="1" style="stroke:{c["note"]};stroke-width:1.2"/>'
              f'<text x="990" y="409" class="bn">one guide per part</text>')
-    # detail A: the test bench, drawn beside the last row
+    # detail A: the test bench, drawn under the last row
     by = 520
-    p.append(f'<g transform="translate(404 34)"><text x="50" y="{by + 14}" class="bg">DETAIL A: the test bench, "does it run?"</text>'
+    p.append(f'<g transform="translate(0 192)"><text x="50" y="{by + 14}" class="bg">DETAIL A: the test bench, "does it run?"</text>'
              f'<rect x="50" y="{by + 26}" width="120" height="56" class="bl dr" pathLength="1"/>'
              f'<text x="110" y="{by + 50}" class="bt m">newest copy</text><text x="110" y="{by + 66}" class="bs m">for this box</text>'
              f'<path d="M170 {by + 54}H214M206 {by + 49}l8 5l-8 5" class="bl"/>'
@@ -1010,6 +1011,119 @@ def bench(t, theme, h):
     return ''.join(p)
 
 
+KIT = {   # the pocket case: canvas outside, a pale lining inside
+    'dark': dict(bg0='#0d141c', bg1='#151f2b', canvas='#3f5a45', canvas2='#2f4635', lining='#18222c', pocket='#1f2c38',
+                 stitch='#9fb8a3', strap='#b4533a', metal='#aab4c0', glass='#22303d', ok='#4ade80', warn='#fdba74'),
+    'light': dict(bg0='#f4efe4', bg1='#e9e1d1', canvas='#6f9a78', canvas2='#5b8364', lining='#fbf6ea', pocket='#f1e9d6',
+                  stitch='#2f4635', strap='#c2553a', metal='#c9d1da', glass='#ffffff', ok='#15803d', warn='#9a3412'),
+}
+KIT_WRITERS = (  # (name, lines): the USB writers under the strap; all but dd are data/dev-stack.tsv rows
+    ('Ventoy', ('Linux, Windows.', 'Many ISOs on', 'one stick.')),
+    ('Rufus', ('Windows only.', 'One .exe.')),
+    ('balenaEtcher', ('Windows, macOS,', 'Linux x86_64.')),
+    ('Pi Imager', ('All four', 'platforms.')),
+    ('dd', ('Part of Linux', 'and macOS:', 'not mirrored.')),
+)
+KIT_VIALS = (  # (name, file, lines, accent index): the rescue images, data/installers.tsv category rescue
+    ('SystemRescue', '1.4 GB ISO', ('Repair a disk or a', 'system: ddrescue,', 'testdisk, gparted,', 'smartctl.'), 0),
+    ('Clonezilla live', '523 MB ISO', ('Copy a whole disk to', 'an image file, and', 'back. Or disk to disk.'), 2),
+    ('Memtest86+', '6 MB ISO, in a zip', ('Test the memory (RAM).', 'It runs until you', 'stop it.'), 4),
+)
+
+
+def kit(t, theme, h):
+    """A rescue USB stick: a first-aid pocket case opened flat. The lid holds the patient (a PC
+    that will not start, as a monitor trace) and the writers under a strap; the tray holds the
+    stick and one vial per rescue image."""
+    c = KIT[theme]
+    ink, line = t['ink'], t['line']
+    mono = "font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace"
+    lead = 'M650 194C616 194 612 236 576 236'
+    beat = 'M338 230h40l8-10l8 10h14l8-44l10 78l8-34h20l8-10l8 10h14l8-44l10 78l8-34h28'
+    p = [f'<defs><linearGradient id="kbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["bg0"]}"/>'
+         f'<stop offset="1" stop-color="{c["bg1"]}"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         # the monitor's two states: flat until the stick is in, a heartbeat after. At rest (no
+         # animation) the flat trace is hidden and the heartbeat shows: the finished picture.
+         '<style>.fl{opacity:0;animation:fl 8s linear infinite}@keyframes fl{0%,30%{opacity:1}36%,100%{opacity:0}}'
+         '.al{animation:al 8s linear infinite}@keyframes al{0%,30%{opacity:0}36%,100%{opacity:1}}'
+         '.plug{animation:plug 8s linear infinite both}@keyframes plug{0%{offset-distance:0%;opacity:0}6%{opacity:1}'
+         '28%{offset-distance:100%;opacity:1}32%,100%{offset-distance:100%;opacity:0}}'
+         f'.st{{fill:none;stroke:{c["stitch"]};stroke-width:1.6;stroke-dasharray:7 5;stroke-linecap:round}}</style>',
+         '<g clip-path="url(#page)">',
+         f'<rect width="{W}" height="{h}" fill="url(#kbg)"/>',
+         # the case, opened flat: canvas, a stitched edge, the fold down the middle, two linings
+         f'<rect x="30" y="100" width="1140" height="444" rx="26" fill="{c["canvas"]}" stroke="{ink}" stroke-width="3"/>'
+         f'<rect x="38" y="108" width="1124" height="428" rx="20" class="st"/>'
+         f'<rect x="590" y="100" width="20" height="444" fill="{c["canvas2"]}"/>'
+         f'<path d="M600 112V532" class="st"/>'
+         f'<rect x="48" y="118" width="534" height="408" rx="12" fill="{c["lining"]}" stroke="{line}" stroke-width="1.5"/>'
+         f'<rect x="618" y="118" width="534" height="408" rx="12" fill="{c["lining"]}" stroke="{line}" stroke-width="1.5"/>',
+         # the zip pull, hanging off the right edge
+         f'<rect x="1164" y="300" width="14" height="44" rx="5" fill="{c["metal"]}" stroke="{ink}" stroke-width="2"/>']
+    # the lid: a sewn cross patch, the words, and the patient's monitor
+    p.append(f'<rect x="64" y="134" width="40" height="40" rx="8" fill="{c["strap"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<path d="M84 142v24M72 154h24" stroke="#fff" stroke-width="7" stroke-linecap="round"/>'
+             + text(116, 151, 'lb', 'A PC that will not start') + text(116, 169, 'xs', 'the patient')
+             + ''.join(text(64, 202 + i * 18, 'cp', s) for i, s in enumerate((
+                 'Plug the stick in and boot from it:', 'the boot menu key is often F12,', 'F10 or Esc. The rescue system',
+                 'runs from the stick, so the PC\'s', 'own disk does not have to work.'))))
+    p.append(f'<rect x="316" y="134" width="250" height="186" rx="12" fill="{t["wall"]}" stroke="{ink}" stroke-width="3"/>'
+             f'<rect x="328" y="146" width="226" height="138" rx="5" fill="#0b1220"/>'
+             f'<path d="M338 184H544M338 230H544M338 264H544" stroke="#1f2d40" stroke-width="1"/>'
+             f'<g class="fl"><text x="338" y="166" style="{mono};font-size:10px;fill:#f87171">No boot device</text>'
+             f'<path d="M338 230H544" fill="none" stroke="#f87171" stroke-width="2.4"/></g>'
+             f'<g class="al"><text x="338" y="166" style="{mono};font-size:10px;fill:#4ade80">Booted from the USB stick</text>'
+             f'<path d="{beat}" fill="none" stroke="#4ade80" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>'
+             f'<path d="M530 160c-4-7-14-3-10 5l10 10l10-10c4-8-6-12-10-5z" fill="#f87171" class="pulse"/></g>'
+             f'<circle cx="340" cy="302" r="5" fill="{c["ok"]}"/>'
+             + ''.join(f'<rect x="{x}" y="296" width="26" height="12" rx="3" fill="{t["wall2"]}" stroke="{line}"/>' for x in (460, 492, 524))
+             + f'<rect x="562" y="226" width="12" height="20" fill="{c["metal"]}" stroke="{ink}" stroke-width="1.5"/>')
+    # the writers, held under one elastic strap
+    p.append(text(64, 358, 'lb', 'The USB writers') + text(190, 358, 'cp', 'put a rescue system on the stick'))
+    for i, (name, lines) in enumerate(KIT_WRITERS):
+        x, held = 58 + i * 104, name != 'dd'
+        p.append(f'<rect x="{x}" y="372" width="98" height="140" rx="8" fill="{c["pocket"]}" stroke="{line}" stroke-width="1.5"'
+                 + ('' if held else ' stroke-dasharray="5 4"') + '/>'
+                 + (f'<circle cx="{x + 82}" cy="496" r="8" fill="{c["ok"]}"/>'
+                    f'<path d="M{x + 78} 496l3 3l5 -7" fill="none" stroke="{c["pocket"]}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
+                    if held else '')
+                 + f'<text x="{x + 9}" y="429" class="sm" style="{mono};font-size:{11 if len(name) > 10 else 12.5}px">{esc(name)}</text>'
+                 + ''.join(f'<text x="{x + 9}" y="{452 + j * 16}" class="xs" style="fill:{ink if held else c["warn"]}">{esc(s)}</text>'
+                           for j, s in enumerate(lines)))
+    p.append(f'<rect x="50" y="384" width="530" height="16" rx="3" fill="{c["strap"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<path d="M56 392H574" stroke="#fff" stroke-width="1" stroke-dasharray="3 5" opacity=".6"/>')
+    # the tray: the stick in its own pocket
+    p.append(f'<rect x="630" y="130" width="510" height="118" rx="8" fill="{c["pocket"]}" stroke="{line}" stroke-width="1.5"/>'
+             f'<rect x="650" y="180" width="28" height="28" fill="{c["metal"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<path d="M658 188h5v5h-5zM658 196h5v5h-5z" fill="{ink}" opacity=".55"/>'
+             f'<rect x="678" y="168" width="112" height="52" rx="9" fill="{t["tab"]}" stroke="{ink}" stroke-width="3"/>'
+             f'<text x="734" y="199" class="m" style="font:700 14px system-ui,sans-serif;fill:#1f2328">USB</text>'
+             + text(812, 154, 'lb', 'The stick')
+             + ''.join(text(812, 174 + i * 17, 'cp', s) for i, s in enumerate((
+                 'A writer puts a rescue system on it. Writing', 'erases the stick: check which drive it is first',
+                 '(lsblk on Linux). With Ventoy, copy several', 'ISO files on and pick one when the PC starts.'))))
+    # one vial per rescue image
+    for i, (name, size, lines, a) in enumerate(KIT_VIALS):
+        x = 630 + i * 173
+        cx, acc = x + 82, ACCENTS[a % len(ACCENTS)]
+        p.append(f'<rect x="{x}" y="258" width="164" height="234" rx="8" fill="{c["pocket"]}" stroke="{line}" stroke-width="1.5"/>'
+                 f'<rect x="{cx - 20}" y="290" width="40" height="76" rx="8" fill="{c["glass"]}" stroke="{ink}" stroke-width="2.4"/>'
+                 f'<rect x="{cx - 17}" y="318" width="34" height="45" rx="6" fill="{acc}" class="rise" style="animation-delay:{i * .25:.2f}s"/>'
+                 f'<rect x="{cx - 20}" y="330" width="40" height="18" fill="{c["glass"]}" stroke="{ink}" stroke-width="1.2"/>'
+                 f'<text x="{cx}" y="343" class="m" style="font:700 9px system-ui,sans-serif;fill:{ink}">ISO</text>'
+                 f'<rect x="{cx - 14}" y="270" width="28" height="20" rx="4" fill="{c["metal"]}" stroke="{ink}" stroke-width="2"/>'
+                 + text(cx, 390, 'lb m', name) + text(cx, 406, 'xs m', size)
+                 + ''.join(text(cx, 428 + j * 16, 'cp m', s) for j, s in enumerate(lines)))
+    p.append(f'<text x="885" y="514" class="xs m">On the Ark: the <tspan style="{mono}">installers/rescue/</tspan> folder (OS installers)</text>')
+    # the stick goes into the PC: a dotted lead across the fold, and the traveller
+    p.append(f'<path d="{lead}" class="ld" style="stroke:{ink};stroke-width:2"/>'
+             f'<g class="go plug" style="offset-path:path(\'{lead}\')"><rect x="-16" y="-7" width="10" height="14" fill="{c["metal"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<rect x="-6" y="-10" width="26" height="20" rx="4" fill="{t["tab"]}" stroke="{ink}" stroke-width="2"/></g>')
+    p.append('</g>')
+    return ''.join(p)
+
+
 SCENES = {
     'voyage': dict(
         chapter='Chapter 1', title='One Ark, end to end', h=560, draw=voyage,
@@ -1091,7 +1205,7 @@ SCENES = {
              'under the group name the page filters by: '
              + '; '.join(f'{group} ({", ".join(name for _, name, _ in tools)})' for group, tools in SHEET)
              + '. A dimension line under each group counts its guides. A lit lamp beside a part means it has a run '
-               'check; a dashed ring means guide only (Temurin JDK, Git for Windows, KeePassXC and Ventoy: a window app, '
+               'check; a dashed ring means guide only (Temurin JDK, Git for Windows, KeePassXC, Ventoy, Rufus and balenaEtcher: a window app, '
                'another system, or too big to try). Detail A is the test bench, "does it run?": the newest copy for '
                'this box is unpacked on the bench, run with a time limit, then thrown away; nothing is installed; a pass '
                'is remembered for a week and a failure shows on the Health page. The title block in the corner names the '
@@ -1119,6 +1233,20 @@ SCENES = {
              'esptool restarts the board and the firmware runs. With a ready firmware .bin file this needs no compiler, '
              'no board core and no internet. A parts tray on the right is what the Ark holds: '
              + '; '.join(f'{name} ({"; ".join(lines) if held else " ".join(lines).rstrip(".")})' for _, held, name, lines in BENCH_TRAY) + '.',
+        used=['docs/TOOLS.md']),
+    'kit': dict(
+        chapter='A rescue USB stick', title='The rescue kit', h=560, draw=kit,
+        desc='A first-aid pocket case, unzipped and opened flat: the lid on the left, the tray on the right. In the lid, '
+             'the patient: a PC that will not start, drawn as a small monitor whose flat red line ("No boot device") '
+             'becomes a green heartbeat ("Booted from the USB stick") once the stick is plugged in. Plug the stick in and '
+             'boot from it (the boot menu key is often F12, F10 or Esc); the rescue system runs from the stick, so the '
+             'PC\'s own disk does not have to work. Under an elastic strap sit the USB writers: '
+             + ' '.join(f'{name}: {" ".join(lines)}' for name, lines in KIT_WRITERS)
+             + ' The first four are mirrored in the developer stack. In the tray, the stick in its own pocket: a writer '
+               'puts a rescue system on it; writing erases the stick, so check which drive it is first (lsblk on Linux); '
+               'with Ventoy, copy several ISO files on and pick one when the PC starts. Below it, one vial per rescue '
+               'image: ' + ' '.join(f'{name} ({size}): {" ".join(lines)}' for name, size, lines, _ in KIT_VIALS)
+             + ' On the Ark they are in the installers/rescue/ folder, with the other OS installers.',
         used=['docs/TOOLS.md']),
 }
 

@@ -136,7 +136,7 @@ flavours (maxi/nopic/mini) collapse to the most complete one.
 | Models (diversity) | `data/models-extra.tsv` | Small high-value models across 18 categories (setup-assistant chat LLMs, small LLMs, code, embeddings, rerankers, tiny VLMs, OCR, depth, segmentation, detection, audio, time-series, safety). |
 | Models (scouted, weekly) | `<state>/catalog/models-scouted.tsv` | **New open models, found automatically** by `scripts/lib/hf_scout.py` — see [Model scout](#model-scout-hf_scoutpy). Planned after the curated rows on a small disk. |
 | Lastbook (survival library) | live release via `lastbook_mirror.py candidates`, cached daily in `<state>/catalog/lastbook.tsv` | See [Lastbook](#lastbook-planned-like-any-other-content). Each pack, state map (+ its address index), the model and the installers. |
-| OS / router / netboot / server source | `data/installers.tsv` | Distro ISOs (Alpine/Debian/Ubuntu/…), OpenWRT firmware, netboot.xyz, Jetson BSP — for PXE / mesh commissioning — plus `server-source`: upstream LAMP + LAN-infrastructure releases (httpd/APR, PHP, MariaDB, PostgreSQL, nginx, OpenSSL/OpenSSH, BIND, Kea, dnsmasq, Unbound, Samba, Dovecot, WordPress, Nextcloud, Gitea, …). |
+| OS / router / netboot / server source | `data/installers.tsv` | Distro ISOs (Alpine/Debian/Ubuntu/…), OpenWRT firmware, netboot.xyz, Jetson BSP — for PXE / mesh commissioning — the `rescue` boot images (SystemRescue, Clonezilla live, Memtest86+; [how to write any of these ISOs to a USB stick](TOOLS.md#make-a-rescue-usb-stick)) plus `server-source`: upstream LAMP + LAN-infrastructure releases (httpd/APR, PHP, MariaDB, PostgreSQL, nginx, OpenSSL/OpenSSH, BIND, Kea, dnsmasq, Unbound, Samba, Dovecot, WordPress, Nextcloud, Gitea, …). |
 
 The grid-down list in `data/essentials.tsv` is not a source of its own: it names ZIMs, models and
 installers from the catalogs above, and the planner takes the matches first (phase 0).
@@ -306,7 +306,7 @@ sets and the source bundles are still run by hand (or from your own cron).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/story/blueprint-dark.svg">
-  <img src="img/story/blueprint-light.svg" width="100%" alt="Storybook scene: The parts sheet. A blueprint: a blue drafting sheet with a fine grid. Every developer-stack project that has an offline guide is drawn as a part in outline (white on blue in the dark theme, blue on a pale cyanotype in the light one), under the group name the page filters by: containers (Docker Engine, Compose, Buildx, Registry); cloud (Caddy, Headscale, Gitea, age, Prometheus, node_exporter, Alertmanager); toolchains (CMake, Ninja, Git for Windows, Go, Temurin JDK, arduino-cli, esptool); storage (rclone, restic, croc); databases (DuckDB); dev-tools (KeePassXC, Ventoy, pandoc, typst). A dimension line under each group counts its guides. A lit lamp beside a part means it has a run check; a dashed ring means guide only (Temurin JDK, Git for Windows, KeePassXC and Ventoy: a window app, another system, or too big to try). Detail A is the test bench, &quot;does it run?&quot;: the newest copy for this box is unpacked on the bench, run with a time limit, then thrown away; nothing is installed; a pass is remembered for a week and a failure shows on the Health page. The title block in the corner names the sheet, data/dev-stack.tsv, one line per project: add a line and its card appears; none is hand-made.">
+  <img src="img/story/blueprint-light.svg" width="100%" alt="Storybook scene: The parts sheet. A blueprint: a blue drafting sheet with a fine grid. Every developer-stack project that has an offline guide is drawn as a part in outline (white on blue in the dark theme, blue on a pale cyanotype in the light one), under the group name the page filters by: containers (Docker Engine, Compose, Buildx, Registry); cloud (Caddy, Headscale, Gitea, age, Prometheus, node_exporter, Alertmanager); toolchains (CMake, Ninja, Git for Windows, Go, Temurin JDK, arduino-cli, esptool); storage (rclone, restic, croc); databases (DuckDB); dev-tools (KeePassXC, Ventoy, Rufus, balenaEtcher, pandoc, typst). A dimension line under each group counts its guides. A lit lamp beside a part means it has a run check; a dashed ring means guide only (Temurin JDK, Git for Windows, KeePassXC, Ventoy, Rufus and balenaEtcher: a window app, another system, or too big to try). Detail A is the test bench, &quot;does it run?&quot;: the newest copy for this box is unpacked on the bench, run with a time limit, then thrown away; nothing is installed; a pass is remembered for a week and a failure shows on the Health page. The title block in the corner names the sheet, data/dev-stack.tsv, one line per project: add a line and its card appears; none is hand-made.">
 </picture>
 
 `data/dev-stack.tsv` lists upstream projects, not files: each row names a resolver `kind`
@@ -384,8 +384,8 @@ GITHUB_TOKEN=... python3 scripts/lib/release_mirror.py fetch --dest "$DATA_ROOT/
     `timeout` / `unzip` (or `xz` / `bzip2` for a `.tar.xz` / `.tar.bz2` under GNU tar), or
     an archive that will not unpack: SKIP with the reason. Not
     mirrored: not reported. A check file that cannot be read: FAIL. A killed run removes
-    its temp dir. GUI and installer apps (KeePassXC, Ventoy), Windows-only ones (Git for
-    Windows) and the JDK have no check row.
+    its temp dir. GUI and installer apps (KeePassXC, Ventoy, Rufus, balenaEtcher), Windows-only ones
+    (Git for Windows) and the JDK have no check row.
 - **Volatile rows.** These are files whose name stays the same across upstream versions:
   `=latest` templates such as the Metasploit installers, `SHA256SUMS`, and `current/`
   directories. Those with a digest (the Kali ISOs) are checked against this run's digest,

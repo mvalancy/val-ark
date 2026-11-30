@@ -190,7 +190,7 @@ from the list and from what the box holds, so adding a row is all it takes to ge
 Guides exist today for Gitea, the Docker static engine, Compose, Buildx, the registry
 (distribution), Caddy, Headscale, Git for Windows, CMake, Ninja, KeePassXC, rclone, restic,
 age, croc, Prometheus, node_exporter, Alertmanager, DuckDB, Go, the Temurin JDK, Ventoy,
-pandoc, typst, arduino-cli and esptool.
+pandoc, typst, arduino-cli, esptool, Rufus and balenaEtcher.
 
 ### Documents: pandoc + typst
 
@@ -271,6 +271,109 @@ What works offline today, and what does not:
 
 `verify.sh` runs `arduino-cli version` and `esptool version` from the mirrored files,
 like the other run checks.
+
+### Make a rescue USB stick
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/story/kit-dark.svg">
+  <img src="img/story/kit-light.svg" width="100%" alt="Storybook scene: The rescue kit. A first-aid pocket case, unzipped and opened flat: the lid on the left, the tray on the right. In the lid, the patient: a PC that will not start, drawn as a small monitor whose flat red line (&quot;No boot device&quot;) becomes a green heartbeat (&quot;Booted from the USB stick&quot;) once the stick is plugged in. Plug the stick in and boot from it (the boot menu key is often F12, F10 or Esc); the rescue system runs from the stick, so the PC&#x27;s own disk does not have to work. Under an elastic strap sit the USB writers: Ventoy: Linux, Windows. Many ISOs on one stick. Rufus: Windows only. One .exe. balenaEtcher: Windows, macOS, Linux x86_64. Pi Imager: All four platforms. dd: Part of Linux and macOS: not mirrored. The first four are mirrored in the developer stack. In the tray, the stick in its own pocket: a writer puts a rescue system on it; writing erases the stick, so check which drive it is first (lsblk on Linux); with Ventoy, copy several ISO files on and pick one when the PC starts. Below it, one vial per rescue image: SystemRescue (1.4 GB ISO): Repair a disk or a system: ddrescue, testdisk, gparted, smartctl. Clonezilla live (523 MB ISO): Copy a whole disk to an image file, and back. Or disk to disk. Memtest86+ (6 MB ISO, in a zip): Test the memory (RAM). It runs until you stop it. On the Ark they are in the installers/rescue/ folder, with the other OS installers.">
+</picture>
+
+A PC that will not start can often be saved from a USB stick: boot a small rescue system
+from the stick and work on the PC from there (#356). The Ark holds the rescue systems and
+the programs that write them to a stick, so this works with no internet.
+
+**The rescue images** are in the Ark's `installers/rescue/` folder (the **OS installers**
+page of the static browse pages; `/api/archive/installers/rescue/<file>` from the web
+server). All three are for ordinary 64-bit PCs (x86_64):
+
+| File | What it is for |
+|------|----------------|
+| `systemrescue-<version>-amd64.iso` (1.4 GB) | **SystemRescue**: a repair system. `ddrescue` copies a failing disk, `testdisk` finds lost partitions, `gparted` resizes and repairs them, `smartctl` reads a disk's health. |
+| `clonezilla-live-<version>-amd64.iso` (523 MB) | **Clonezilla live**: saves a whole disk to an image file and restores it, or clones one disk to another. |
+| `mt86plus_<version>_x86_64.iso.zip` (under 1 MB) | **Memtest86+**: tests the memory (RAM). Unzip it to get `memtest.iso`. |
+| `mt86plus_<version>.binaries.zip` | The bare Memtest86+ programs, for a boot loader you set up yourself. Most people want the ISO. |
+
+**The writers** are developer-stack projects: find them under **Library ▸ Developer stack**
+(group `dev-tools`), each with its files and, for Ventoy, Rufus and balenaEtcher, a guide.
+
+| Your computer | Use | Notes |
+|---------------|-----|-------|
+| Windows | **Rufus**, or **Ventoy** | Rufus is one `.exe`: one image per stick. Ventoy: many images on one stick. balenaEtcher and Raspberry Pi Imager work too. |
+| Linux x86_64 | **Ventoy**, balenaEtcher, Raspberry Pi Imager, or `dd` | |
+| Linux ARM64 | Raspberry Pi Imager, or `dd` | balenaEtcher has no ARM64 Linux build. |
+| macOS (Apple Silicon) | **balenaEtcher**, Raspberry Pi Imager, or `dd` | There is no Ventoy installer and no Rufus for macOS. A Mac can write the stick; the stick then boots a PC, not the Mac. |
+
+In Raspberry Pi Imager, choose **Use custom** as the operating system and pick the ISO file.
+
+**Writing erases the whole stick.** Unplug other USB drives first, and check the size of
+the drive you pick.
+
+**The easy way, on Windows or Linux: Ventoy.** Install Ventoy on the stick once (this
+erases it), then copy ISO files onto it like onto any drive. At boot, a menu lists them.
+
+```
+lsblk -o NAME,SIZE,MODEL,TRAN,MOUNTPOINT    # run it before and after plugging in: the new line is the stick
+tar xzf ventoy-*-linux.tar.gz
+cd ventoy-*/
+sudo sh Ventoy2Disk.sh -i /dev/sdX          # the whole disk (/dev/sdb), not a partition (/dev/sdb1)
+```
+
+On Windows: unpack `ventoy-<version>-windows.zip`, run `Ventoy2Disk.exe`, choose the
+stick, press **Install**. Then copy the SystemRescue and Clonezilla ISOs and `memtest.iso`
+onto the drive named `Ventoy`. If one image will not start from the Ventoy menu, write
+that image to a stick of its own, as below.
+
+**One image, one stick: `dd`.** `dd` is part of Linux and macOS; the Ark does not need to
+mirror it. It copies the image over the stick byte for byte, with no questions asked, so
+the device name must be right. On Linux:
+
+```
+lsblk -o NAME,SIZE,MODEL,TRAN,MOUNTPOINT    # find the stick: its size, its model, TRAN says usb
+sudo umount /dev/sdX1                       # for each partition lsblk shows as mounted
+sudo dd if=systemrescue-13.03-amd64.iso of=/dev/sdX bs=4M status=progress conv=fsync
+```
+
+On macOS:
+
+```
+diskutil list                               # run it before and after plugging in
+diskutil unmountDisk /dev/diskN
+sudo dd if=clonezilla-live-3.3.5-3-amd64.iso of=/dev/rdiskN bs=4m
+```
+
+macOS `dd` prints nothing while it works: press Ctrl+T to see how far it is. When it is
+done macOS may say it cannot read the disk: choose **Eject**. Use the file name you have;
+`sdX` and `diskN` stand for your stick. For Memtest86+, run
+`unzip mt86plus_9.00_x86_64.iso.zip` first and write `memtest.iso`.
+
+**Boot from it.** Plug the stick into the PC that will not start and switch it on. The
+boot menu key is often F12, F10 or Esc. If the PC refuses the stick, Secure Boot is the
+usual reason: switch it off in the PC's setup (Ventoy can also enroll its key once; see
+its guide). Then:
+
+- **SystemRescue** starts at a command line. `startx` opens a desktop with GParted.
+  `smartctl -a /dev/sdX` shows a disk's health; `testdisk` looks for lost partitions;
+  `ddrescue /dev/sdX /mnt/backup/disk.img /mnt/backup/disk.map` copies a failing disk to
+  an image on another drive, and can be stopped and resumed.
+- **Clonezilla live** asks its questions in menus: save a disk to an image, or restore one.
+- **Memtest86+** starts testing at once and runs until you stop it (Esc). Let it finish
+  at least one pass. An error means the memory, or something close to it (its slot, the
+  board), cannot be trusted.
+
+What the Ark does and does not do here:
+
+- **Kept current.** The four writers follow upstream's newest release (the loop's step
+  5d, weekly). The rescue images are fixed releases in `data/installers.tsv` (category
+  `rescue`), planned by the Librarian with the other installers; a newer release needs
+  the row changed.
+- **Checked by size.** Like every installer, a downloaded image is checked against the
+  size in the catalog, not against a checksum. Each row names upstream's own checksum
+  file, for whoever wants to compare by hand.
+- **Not run.** Nothing here has a run check: the writers are window apps (Rufus is Windows
+  only) and an ISO cannot be started on the Ark.
+- **PCs only.** The images are x86_64. They do not boot a Raspberry Pi, a Jetson or an
+  Apple Silicon Mac.
 
 ## Content mirrors
 

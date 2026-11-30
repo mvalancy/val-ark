@@ -76,6 +76,12 @@ const want = {
   'esptool-v5.7.0-linux-amd64.tar.gz': 'linux-x86_64', 'esptool-v5.7.0-linux-aarch64.tar.gz': 'linux-arm64',
   'esptool-v5.7.0-linux-armv7.tar.gz': '', 'esptool-v5.7.0-macos-arm64.tar.gz': 'macos-arm64',
   'esptool-v5.7.0-macos-amd64.tar.gz': '', 'esptool-v5.7.0-windows-amd64.zip': 'windows-x64',
+  // the USB writers (#356): Rufus is Windows only; Windows on ARM and 32-bit are not ours
+  'rufus-4.16.exe': 'windows-x64', 'rufus-4.16p.exe': 'windows-x64', 'rufus-4.16_arm64.exe': '', 'rufus-4.16_x86.exe': '', 'rufus-4.16.exe.sig': '',
+  'ventoy-1.1.18-linux.tar.gz': 'linux-x86_64', 'ventoy-1.1.18-windows.zip': 'windows-x64',
+  'balenaEtcher-2.1.9-arm64.dmg': 'macos-arm64', 'balenaEtcher-2.1.9-x64.dmg': '', 'balena-etcher_2.1.9_amd64.deb': 'linux-x86_64',
+  'balenaEtcher-2.1.9.Setup.exe': 'windows-x64', 'rpi-imager-v2.0.12.dmg': 'macos-arm64', 'imager-v2.0.12.exe': 'windows-x64',
+  'Raspberry_Pi_Imager-v2.0.12-desktop-aarch64.AppImage': 'linux-arm64', 'Raspberry_Pi_Imager-v2.0.12-desktop-x86_64.AppImage': 'linux-x86_64',
 };
 for (const [n, p] of Object.entries(want)) if (d.inferPlatform(n) !== p) bad.push(`platform ${n}: ${d.inferPlatform(n)}`);
 // a name that says nothing is read with its folders (index / template dirs, the project)
@@ -122,6 +128,20 @@ for (const [ref, [keep, drop], group, issue] of kept) {
   for (const p of ['linux-x86_64', 'linux-arm64', 'macos-arm64', 'windows-x64'])
     if (!keep.some((n) => d.inferPlatform(n) === p)) bad.push(`${ref}: nothing kept for ${p}`);
 }
+// the rescue-boot pack (#356): Rufus is one Windows program. Its match keeps the x64 .exe under both
+// names and the Windows-on-ARM one, and drops 32-bit and the signatures. The other three writers
+// are rows too, so between them every platform has a mirrored way to write a USB stick.
+{
+  const r = rows.find((x) => x.ref === 'pbatard/rufus' && x.kind === 'gh' && x.group === 'dev-tools');
+  if (!r) bad.push('pbatard/rufus is not in the catalog (#356)');
+  else {
+    const rx = new RegExp(r.match);
+    for (const n of ['rufus-4.16.exe', 'rufus-4.16p.exe', 'rufus-4.16_arm64.exe', 'rufus-5.0.exe']) if (!rx.test(n)) bad.push(`rufus: match drops ${n}`);
+    for (const n of ['rufus-4.16_x86.exe', 'rufus-4.16.exe.sig', 'rufus-4.16_arm64.exe.sig', 'rufus-4.16_x86.exe.sig']) if (rx.test(n)) bad.push(`rufus: match keeps ${n}`);
+  }
+  for (const ref of ['ventoy/Ventoy', 'raspberrypi/rpi-imager', 'balena-io/etcher'])
+    if (!rows.some((x) => x.ref === ref && x.kind === 'gh')) bad.push(`${ref} is not in the catalog: a USB writer of the rescue pack (#356)`);
+}
 if (rows.filter((r) => r.name === 'esptool').length !== 1) bad.push('exactly one esptool card: its PyPI source package cannot be installed offline, so it is not a row (#364)');
 
 // the shipped guides: named by catalog keys, short, and present for the projects of #397
@@ -138,7 +158,7 @@ const need = ['go-gitea/gitea', 'https://download.docker.com/linux/static/stable
   'Kitware/CMake', 'ninja-build/ninja', 'keepassxreboot/keepassxc', 'rclone/rclone', 'restic/restic', 'FiloSottile/age', 'schollz/croc',
   'prometheus/prometheus', 'prometheus/node_exporter', 'prometheus/alertmanager', 'duckdb/duckdb', '-',
   'adoptium/temurin21-binaries', 'adoptium/temurin25-binaries', 'ventoy/Ventoy', 'jgm/pandoc', 'typst/typst',
-  'arduino/arduino-cli', 'espressif/esptool'];
+  'arduino/arduino-cli', 'espressif/esptool', 'pbatard/rufus', 'balena-io/etcher'];
 for (const ref of need) if (!guides.includes(k(ref) + '.md')) bad.push(`no guide for ${ref}`);
 const caddy = fs.readFileSync(path.join(gdir, 'caddyserver__caddy.md'), 'utf8');
 if (!/tls internal/.test(caddy) || !/root\.crt/.test(caddy)) bad.push('caddy guide: tls internal + trusting the root (#349)');
@@ -154,6 +174,19 @@ const esp = fs.readFileSync(path.join(gdir, 'espressif__esptool.md'), 'utf8');
 if (!/write-flash <address> firmware\.bin/.test(esp) || !/no board core/.test(esp) || /write_flash 0x/.test(esp)) bad.push('esptool guide: the write-flash command, which needs no core (#364)');
 if (/write-flash 0x0 /.test(esp) || !/`0x0` is right only for a\s+merged image/.test(esp) || !/0x1000/.test(esp)) bad.push('esptool guide: the address comes with the firmware; 0x0 only for a merged image (#364)');
 for (const [n, g] of [['arduino-cli', ard], ['esptool', esp]]) if (!/dialout/.test(g) || !/uucp/.test(g)) bad.push(`${n} guide: the serial group, dialout or uucp (#364)`);
+// the rescue-boot pack (#356): every writer's guide warns that the stick is erased; Ventoy's shows how to
+// find the device, installs from Linux and Windows, is plain that macOS has no installer, and names the
+// three rescue images and their folder; Rufus's says it is Windows only and when to use DD mode
+const ven = fs.readFileSync(path.join(gdir, 'ventoy__Ventoy.md'), 'utf8');
+const ruf = fs.readFileSync(path.join(gdir, 'pbatard__rufus.md'), 'utf8');
+const etc = fs.readFileSync(path.join(gdir, 'balena-io__etcher.md'), 'utf8');
+for (const [n, g] of [['Ventoy', ven], ['Rufus', ruf], ['balenaEtcher', etc]]) if (!/This erases the USB stick/.test(g)) bad.push(`${n} guide: says the stick is erased (#356)`);
+if (!/lsblk/.test(ven) || !/sudo sh Ventoy2Disk\.sh -i \/dev\/sdX/.test(ven) || !/Ventoy2Disk\.exe/.test(ven) || !/no macOS installer/.test(ven))
+  bad.push('ventoy guide: lsblk, the Linux and Windows installs, no macOS installer (#356)');
+if (/of=\/dev\/sd[a-z]\b|Ventoy2Disk\.sh -[iIu] \/dev\/sd[a-z]\b/.test(ven + ruf + etc)) bad.push('rescue guides: a command names a real device; write /dev/sdX (#356)');
+if (!/installers\/rescue\//.test(ven) || !/systemrescue-/.test(ven) || !/clonezilla-live-/.test(ven) || !/memtest\.iso/.test(ven)) bad.push('ventoy guide: the rescue images and where the Ark keeps them (#356)');
+if (!/Windows only/.test(ruf) || !/DD Image mode/.test(ruf) || !/no Linux or macOS version/.test(ruf)) bad.push('rufus guide: Windows only, and the DD mode choice (#356)');
+if (!/no Linux ARM64 build/.test(etc)) bad.push('etcher guide: says there is no Linux ARM64 build (#356)');
 const hs = fs.readFileSync(path.join(gdir, 'juanfont__headscale.md'), 'utf8');
 if (!/--login-server/.test(hs) || !/urls: \[\]/.test(hs)) bad.push('headscale guide: login-server + no public DERP map (#350)');
 
@@ -167,7 +200,7 @@ for (const line of fs.readFileSync(path.join(data, 'dev-stack-checks.tsv'), 'utf
   checked.add(f[0]);
 }
 for (const ref of need) {
-  const none = /keepassxc|Ventoy|git-for-windows|temurin/.test(ref);
+  const none = /keepassxc|Ventoy|git-for-windows|temurin|rufus|etcher/.test(ref);
   if (checked.has(ref) === none) bad.push(`check row for ${ref}: ${none ? 'unexpected' : 'missing'}`);
 }
 console.log(bad.length ? bad.join('\n') : 'ok');

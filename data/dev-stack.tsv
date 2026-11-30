@@ -260,6 +260,11 @@
 910|gh|ventoy/Ventoy||dev-tools|Ventoy multi-boot USB
 910|gh|raspberrypi/rpi-imager||dev-tools|Raspberry Pi Imager
 910|gh|balena-io/etcher||dev-tools|balenaEtcher
+# --- Rescue-boot pack (#356): Rufus is the Windows USB writer beside Ventoy, Raspberry Pi Imager
+#     and balenaEtcher above. The rescue images themselves (SystemRescue, Clonezilla, Memtest86+)
+#     are data/installers.tsv rows, category rescue. rufus-<v>p.exe is the same program under
+#     the "portable" name (it keeps its settings in a rufus.ini beside it); x86 (32-bit) is dropped.
+910|gh|pbatard/rufus|^rufus-[\d.]+(p|_arm64)?\.exe$|dev-tools|Rufus (writes an ISO to a USB stick; Windows only, one .exe, nothing to install)
 # --- Bulk fill: big, replaceable-in-a-pinch items ------------------------------------------
 800|index|https://cdimage.kali.org/current/|^kali-linux-.*-(amd64|arm64)\.iso$|os-images|Kali Linux ISOs (installer, netinst, everything, live, purple) + SHA256SUMS
 790|pypi-top|1000||python|Wheelhouse: newest version of the 1000 most-downloaded PyPI projects, every wheel + sdist

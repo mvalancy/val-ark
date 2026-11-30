@@ -18,6 +18,7 @@
 #
 # Not checked, on purpose:
 #   keepassxreboot/keepassxc, ventoy/Ventoy   GUI / installer apps: nothing to run headless
+#   pbatard/rufus, balena-io/etcher           GUI USB writers (Rufus: Windows only): the same
 #   git-for-windows/git                       Windows only
 #   adoptium/temurin*-binaries                java needs the whole JDK tree unpacked (~300 MB per run)
 go-gitea/gitea|^gitea-[\d.]+-[a-z]+-[a-z0-9]+$|.|--version|^[Gg]itea version [0-9]

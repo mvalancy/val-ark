@@ -26,8 +26,11 @@ On one machine that stays on:
 croc relay
 ```
 
-It listens on TCP ports 9009 to 9013. Leave it running. (The Ark does not run a relay for
-you yet; start one on any box and use that box's address below.)
+It listens on TCP ports 9009 to 9013. Leave it running.
+
+The Ark can be that machine: add `croc` to `VALARK_SERVICES` in its `.env` (see the Community
+guide), and `scripts/services/croc.sh creds` on the Ark prints its address and relay password.
+Then add `--pass <password>` after `croc` on both sides, next to `--relay`.
 
 ## First steps offline
 

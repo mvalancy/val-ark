@@ -200,7 +200,7 @@ for (const line of fs.readFileSync(path.join(data, 'dev-stack-checks.tsv'), 'utf
   checked.add(f[0]);
 }
 for (const ref of need) {
-  const none = /keepassxc|Ventoy|git-for-windows|temurin|rufus|etcher/.test(ref);
+  const none = /Ventoy|git-for-windows|temurin|rufus|etcher/.test(ref);
   if (checked.has(ref) === none) bad.push(`check row for ${ref}: ${none ? 'unexpected' : 'missing'}`);
 }
 console.log(bad.length ? bad.join('\n') : 'ok');
@@ -528,9 +528,10 @@ tar -czf "$V/containers/distribution/distribution/v3.0.0/registry_3.0.0_linux_am
 mkdir -p "$V/databases/duckdb/duckdb/v2.0.1" "$V/toolchains/Kitware/CMake/v4.5.1"
 echo arm > "$V/databases/duckdb/duckdb/v2.0.1/duckdb-cli-linux-arm64.tar.gz"
 echo "not a tarball" > "$V/toolchains/Kitware/CMake/v4.5.1/cmake-4.5.1-linux-x86_64.tar.gz"
-# a KeePassXC AppImage is mirrored but has no check row: it must not be run or reported
-mkdir -p "$V/dev-tools/keepassxreboot/keepassxc/2.8.0"
-stub "$V/dev-tools/keepassxreboot/keepassxc/2.8.0/KeePassXC-2.8.0-x86_64.AppImage" 'touch "'"$T"'/gui-was-run"'
+# a Ventoy tarball is mirrored but Ventoy has no check row: it must not be unpacked, run or reported
+mkdir -p "$V/dev-tools/ventoy/Ventoy/v1.1.07" "$W/ventoy"
+stub "$W/ventoy/Ventoy2Disk.sh" 'touch "'"$T"'/gui-was-run"'
+tar -czf "$V/dev-tools/ventoy/Ventoy/v1.1.07/ventoy-1.1.07-linux.tar.gz" -C "$W/ventoy" Ventoy2Disk.sh
 
 H="$T/verify-harness.sh"
 { sed -e 's|^_LIB=.*|_LIB="'"$ROOT"'/scripts/lib"|' -e '/^case "\${1:-all}" in/,$d' "$ROOT/scripts/verify.sh"   # the harness is not in scripts/
@@ -580,7 +581,7 @@ check "the program gets a clean environment (minimal PATH, HOME in the temp dir,
 if unshare -rn true 2>/dev/null; then
     check "the program runs with no network (only loopback in its namespace)" '[ "$(cat "$T/net-caddy")" = 0 ]'
 fi
-check "projects not mirrored, and projects without a check row, are not reported" '! grep -q "dev-stack \(gitea\|Go\|keepassxc\)" "$J" && [ ! -e "$T/gui-was-run" ]'
+check "projects not mirrored, and projects without a check row, are not reported" '! grep -q "dev-stack \(gitea\|Go\|Ventoy\)" "$J" && [ ! -e "$T/gui-was-run" ]'
 check "the counts add up" 'python3 -I -c "
 import json, sys
 d = json.load(open(sys.argv[1])); c = [x[\"status\"] for x in d[\"checks\"]]

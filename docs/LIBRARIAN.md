@@ -384,8 +384,10 @@ GITHUB_TOKEN=... python3 scripts/lib/release_mirror.py fetch --dest "$DATA_ROOT/
     `timeout` / `unzip` (or `xz` / `bzip2` for a `.tar.xz` / `.tar.bz2` under GNU tar), or
     an archive that will not unpack: SKIP with the reason. Not
     mirrored: not reported. A check file that cannot be read: FAIL. A killed run removes
-    its temp dir. GUI and installer apps (KeePassXC, Ventoy, Rufus, balenaEtcher), Windows-only ones
-    (Git for Windows) and the JDK have no check row.
+    its temp dir. GUI and installer apps (Ventoy, Rufus, balenaEtcher), Windows-only ones
+    (Git for Windows) and the JDK have no check row. KeePassXC is a window app too, but its
+    Linux AppImage carries `keepassxc-cli`, so its check runs
+    `--appimage-extract-and-run cli --version` (no FUSE needed; it unpacks into the temp dir).
 - **Volatile rows.** These are files whose name stays the same across upstream versions:
   `=latest` templates such as the Metasploit installers, `SHA256SUMS`, and `current/`
   directories. Those with a digest (the Kali ISOs) are checked against this run's digest,

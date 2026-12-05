@@ -17,7 +17,7 @@
 #   expect  extended regex (grep -E) the output must match. Must not contain '|'.
 #
 # Not checked, on purpose:
-#   keepassxreboot/keepassxc, ventoy/Ventoy   GUI / installer apps: nothing to run headless
+#   ventoy/Ventoy                             installer app: nothing to run headless
 #   pbatard/rufus, balena-io/etcher           GUI USB writers (Rufus: Windows only): the same
 #   git-for-windows/git                       Windows only
 #   adoptium/temurin*-binaries                java needs the whole JDK tree unpacked (~300 MB per run)
@@ -44,3 +44,7 @@ typst/typst|^typst-((x86_64|aarch64)-unknown-linux-musl|aarch64-apple-darwin)\.t
 arduino/arduino-cli|^arduino-cli_[\d.]+_(Linux_(64bit|ARM64)|macOS_ARM64)\.tar\.gz$|arduino-cli|version|^arduino-cli .*Version: [0-9]
 espressif/esptool|^esptool-v[\d.]+-(linux-(amd64|aarch64)|macos-arm64)\.tar\.gz$|*/esptool|version|^esptool v[0-9]
 -|^go[\d.]+\.[a-z]+-[a-z0-9]+\.tar\.gz$|go/bin/go go/pkg/tool/*/asm|version|go version go[0-9]
+# KeePassXC is a window app, but its AppImage also carries keepassxc-cli: the AppImage runtime's own
+# --appimage-extract-and-run unpacks it into TMPDIR (the check's temp dir) without FUSE, and the
+# AppRun hands "cli" on to keepassxc-cli (#354). The macOS .dmg and Windows builds are not tried.
+keepassxreboot/keepassxc|^KeePassXC-[\d.]+(-\d+)?-(x86_64|aarch64)\.AppImage$|.|--appimage-extract-and-run cli --version|^keepassxc-cli [0-9]

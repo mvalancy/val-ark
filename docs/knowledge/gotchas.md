@@ -555,6 +555,11 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   bundle if that fails (`tests/test-gitea-import.sh`). Gitea also refuses a push that deletes
   the repo's **default branch**, and refuses the whole push, so a refresh after an upstream
   `master` → `main` rename must push without `--prune`, move `default_branch`, then prune.
+- **`fetch.fsckObjects` does nothing for a bundle on git < 2.46, and `git fsck` only warns about
+  a `.git` tree entry (#387).** Fetching a crafted bundle with a `.git/config` inside a tree,
+  with `fetch.fsckObjects=true`, succeeded on git 2.43 (Ubuntu 24.04; 22.04 has 2.34). Run
+  `git fsck --strict --no-dangling` on the fetched copy and treat a non-zero exit as a bad
+  bundle, as `--adopt` does. `tests/test-gitea-import.sh` builds such a bundle with `git mktree`.
 - **A Python step under `timeout` loses its `finally` blocks unless it handles SIGTERM.**
   `timeout` TERMs the process group; Python's default is to die at once, so temp dirs stay and
   half-done remote state (an un-archived repo) is never put back. Install a handler that

@@ -105,8 +105,14 @@ later). See [README](README.md).
     before the fetch so a cut-off bundle goes to the back; every git call is held to the hard
     limit. A bundle starts only with 2 × its size + the reserve free (`valark_reserve_bytes`,
     passed in by `gitea.sh`). No redirects (urllib keeps `Authorization` on one), a plain-http
-    URL must be loopback, `http.followRedirects=false`, `fetch.fsckObjects`, no user/system git
-    config or credential helper. A 401/403 on `/version` (REQUIRE_SIGNIN) counts as running.
+    URL must be loopback, `http.followRedirects=false`, no user/system git config or credential
+    helper. Objects are checked by `git fsck --strict` (with the zeroPaddedFilemode / badTimezone /
+    missingSpaceBeforeDate ignores) on the fetched copy, before any API call: git < 2.46 ignores
+    `fetch.fsckObjects` for a bundle (a `.git` tree entry was accepted) and plain `fsck` only
+    warns about it. `fetch.fsckObjects` stays on for newer git. The fsck costs time and RAM on
+    very large repos and runs under the same deadline. The website guard applies only when the
+    state file has no record of the repo (state lost) and compares case-insensitively, so an
+    upstream rename or transfer does not block refreshes. A 401/403 on `/version` (REQUIRE_SIGNIN) counts as running.
     The state file records `created` before the topics call, and the org per repo (a new org
     re-imports). One run at a time (flock). Token: a fixed name, the account must be a bot
     (`admin user list` Type column), a 401 → exit 77 → `gitea.sh` re-mints once; Gitea 28.4 has

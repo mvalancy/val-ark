@@ -233,7 +233,7 @@ Cargo, Go, Debian, OCI, generic), all from **Gitea**, one static Go binary with 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/story/lock-dark.svg">
-  <img src="img/story/lock-light.svg" width="100%" alt="Storybook scene: The lock to the harbour. A canal lock seen from the side. On the left, low water: the shelf, where sealed barges wait, one per git bundle that git_bundle_mirror.py wrote. A check house beside the lock, on stone piers, stamps each one; a barge with no valid .source.json, a size or sha256 that differs from it, or a bundle git cannot read in full is turned away and stays on the shelf. In the lock the water rises and lifts the next barge: at most 20 per cycle, each repo is made in the mirror organisation, its branches and tags are pushed, and it is archived, so it is read-only. On the right, high water: the harbour, Gitea, where each repo is moored open with a padlock. Browse it at /app/gitea/mirror. In Open mode a laptop on the LAN clones it with git clone http://&lt;ark&gt;:3000/app/gitea/mirror/owner--repo.git; in Passworded or Accounts mode you browse it signed in to the Ark and clone it on the box itself. A boat the importer did not make is never touched; a newer bundle comes back through the lock; an unchanged one costs one look and no changes. A bundle that would leave less than twice its size plus the reserve free waits. It is switched on with VALARK_GITEA_IMPORT=1.">
+  <img src="img/story/lock-light.svg" width="100%" alt="Storybook scene: The lock to the harbour. A canal lock seen from the side. On the left, low water: the shelf, where sealed barges wait, one per git bundle that git_bundle_mirror.py wrote. A check house beside the lock, on stone piers, stamps each one; a barge with no valid .source.json, a size or sha256 that differs from it, or a bundle git cannot read in full or that fails git fsck is turned away and stays on the shelf. In the lock the water rises and lifts the next barge: at most 20 per cycle, each repo is made in the mirror organisation, its branches and tags are pushed, and it is archived, so it is read-only. On the right, high water: the harbour, Gitea, where each repo is moored open with a padlock. Browse it at /app/gitea/mirror. In Open mode a laptop on the LAN clones it with git clone http://&lt;ark&gt;:3000/app/gitea/mirror/owner--repo.git; in Passworded or Accounts mode you browse it signed in to the Ark and clone it on the box itself. A boat the importer did not make is never touched; a newer bundle comes back through the lock; an unchanged one costs one look and no changes. A bundle that would leave less than twice its size plus the reserve free waits. It is switched on with VALARK_GITEA_IMPORT=1.">
 </picture>
 
 `scripts/lib/git_bundle_mirror.py` keeps full-history git bundles of the upstream repos in
@@ -244,11 +244,20 @@ and clone it (see "Clone one" below for what each Use Mode allows).
 
 **What it does.** For each `<owner>/<repo>.bundle` in the bundle folder:
 
-1. It checks the bundle first. It needs a valid `.source.json`, the same size and sha256 as
-   that file says, a passing `git bundle verify`, and a full read by `git fetch`. A bundle
-   that fails any of these is skipped, with the reason in the summary. Bundles with no
-   `.source.json` are **UNVERIFIED**: run `git_bundle_mirror.py verify --dest DIR --adopt`
-   first. `.part` files are ignored. The fetch checks every object (`fetch.fsckObjects`).
+1. It checks the bundle first, in this order:
+   - a valid `.source.json`, with the same size and sha256 as the bundle;
+   - a passing `git bundle verify`;
+   - a full read: `git fetch` from the bundle into a bare temporary repo (verify alone passes a
+     truncated bundle);
+   - `git fsck --strict` on that copy, which checks every object and refuses things like a
+     `.git` entry inside a tree. (`fetch.fsckObjects` is also on, but git before 2.46, as on
+     Ubuntu 24.04 and 22.04, ignores it for bundles, and plain `fsck` only warns.)
+
+   A bundle that fails any of these is skipped, with the reason in the summary, and nothing is
+   created in Gitea. Bundles with no `.source.json` are **UNVERIFIED**: run
+   `git_bundle_mirror.py verify --dest DIR --adopt` first. `.part` files are ignored. On a very
+   large repo the fsck takes a while and needs memory to match (minutes and a few GB of RAM for
+   something the size of the Linux kernel); it counts against the same time limit.
 2. It makes the repo `<owner>--<repo>` in the `mirror` organisation (it creates the
    organisation the first time). A name Gitea would not accept (odd characters, a name ending
    in `.git`, too long, or one that only differs in upper/lower case from another) gets a short
@@ -348,7 +357,9 @@ topic call failed) is recorded in the state file and finished on the next run.
   While it imports, a temporary copy of about the same size sits in
   `state/gitea-import.tmp/` (removed after each bundle, and at the next start if a run was
   killed). So a bundle is only started when the disk has at least **2 x its size + the Ark's
-  reserve** free; otherwise it waits (deferred, with the reason).
+  reserve** free; otherwise it waits (deferred, with the reason). The repos live under
+  `state/services/gitea/`, which `VALARK_MAX_GB` does **not** count: only the reserve holds
+  them back, so on a box with a footprint cap leave room for them yourself.
 - A big bundle can take minutes to push. The first import of the full catalog takes many cycles.
 - Gitea not running: the step says so in one line and does nothing.
 - One bad bundle never stops the others. The run ends with a summary: imported, refreshed,

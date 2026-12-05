@@ -1209,11 +1209,11 @@ def lock(t, theme, h):
              f'<g class="stamp"><rect x="374" y="{hi - 62}" width="10" height="20" fill="{t["wood2"]}"/>'
              f'<rect x="366" y="{hi - 44}" width="26" height="9" rx="2" fill="{c["seal"]}" stroke="{ink}" stroke-width="1.2"/></g>')
     # the shelf: sealed bundles waiting low; one turned away to the side, with its reason
-    for x, lab in ((152, 'owner/repo.bundle'), (270, 'owner/tool.bundle')):
-        p.append(barge(x, lo, 112, t, c, 'sealed', lab))
-    p.append(f'<g opacity=".85">{barge(48, lo, 70, t, c, "sealed", "")}</g>'
-             f'<path d="M32 {lo - 50}l32 -26m0 26l-32 -26" stroke="{c["warn"]}" stroke-width="4" stroke-linecap="round"/>'
-             f'<text x="48" y="{lo + 28}" class="xs m h" style="fill:{c["warn"]}">turned away</text>')
+    for x, lab in ((140, 'owner/repo.bundle'), (276, 'owner/tool.bundle')):
+        p.append(barge(x, lo, 100, t, c, 'sealed', lab))
+    p.append(f'<g opacity=".85">{barge(44, lo, 64, t, c, "sealed", "")}</g>'
+             f'<path d="M28 {lo - 50}l32 -26m0 26l-32 -26" stroke="{c["warn"]}" stroke-width="4" stroke-linecap="round"/>'
+             f'<text x="44" y="{lo + 46}" class="xs m h" style="fill:{c["warn"]}">turned away</text>')
     # the harbour: repos moored open and padlocked (archived), and one boat that is not ours
     for x, lab in ((740, 'mirror/owner--repo'), (900, 'mirror/owner--tool')):
         p.append(barge(x, hi, 140, t, c, 'open', lab))
@@ -2020,7 +2020,7 @@ SCENES = {
         chapter='Source bundles in Gitea', title='The lock to the harbour', h=600, draw=lock,
         desc='A canal lock seen from the side. On the left, low water: the shelf, where sealed barges wait, one per '
              'git bundle that git_bundle_mirror.py wrote. A check house beside the lock, on stone piers, stamps each one; a barge with no '
-             'valid .source.json, a size or sha256 that differs from it, or a bundle git cannot read in full is turned '
+             'valid .source.json, a size or sha256 that differs from it, or a bundle git cannot read in full or that fails git fsck is turned '
              'away and stays on the shelf. In the lock the water rises and lifts the next barge: at most 20 per cycle, '
              'each repo is made in the mirror organisation, its branches and tags are pushed, and it is archived, so it '
              'is read-only. On the right, high water: the harbour, Gitea, where each repo is moored open with a padlock. '

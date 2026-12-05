@@ -207,6 +207,19 @@ console.log(bad.length ? bad.join('\n') : 'ok');
 JSEOF
 check "devstack.js: platforms, versions, keys, guides, check rows" 'grep -qx ok "$T/unit.out"' || cat "$T/unit.out" >&2
 
+# The KeePassXC check row (#354) picks the AppImage for the box's platform from upstream's real file
+# set, never a .zsync / .DIGEST / .sig sidecar, and skips macOS (a .dmg). Both version formats pass.
+KX="$T/kx/dev-tools/keepassxreboot/keepassxc/2.8.0"; mkdir -p "$KX"
+for f in KeePassXC-2.8.0-1-x86_64.AppImage KeePassXC-2.8.0-1-aarch64.AppImage KeePassXC-2.8.0-1-arm64.dmg KeePassXC-2.8.0-1-Win64.msi \
+         KeePassXC-2.8.0-1-x86_64.AppImage.zsync KeePassXC-2.8.0-1-x86_64.AppImage.DIGEST KeePassXC-2.8.0-1-x86_64.AppImage.sig; do echo x > "$KX/$f"; done
+kxplan() { "$NODE" "$ROOT/scripts/lib/devstack.js" checks "$ROOT/data/dev-stack-checks.tsv" "$ROOT/data/dev-stack.tsv" "$T/kx" "$1" 2>/dev/null | tr '\037' '\t' | awk -F'\t' '$2=="keepassxc"{print $1, $3}'; }
+[ "$(kxplan linux-x86_64)" = "run $KX/KeePassXC-2.8.0-1-x86_64.AppImage" ] && pass || fail "keepassxc check on linux-x86_64 must run the x86_64 AppImage (got: $(kxplan linux-x86_64))"
+[ "$(kxplan linux-arm64)" = "run $KX/KeePassXC-2.8.0-1-aarch64.AppImage" ] && pass || fail "keepassxc check on linux-arm64 must run the aarch64 AppImage (got: $(kxplan linux-arm64))"
+[ "$(kxplan macos-arm64 | cut -d' ' -f1)" = "skip" ] && pass || fail "keepassxc check on macos-arm64 must skip (got: $(kxplan macos-arm64))"
+KXE=$(awk -F'|' '$1=="keepassxreboot/keepassxc"{print $NF}' "$ROOT/data/dev-stack-checks.tsv")
+{ echo "keepassxc-cli 2.8.0" | grep -Eq -- "$KXE" && echo "2.7.10" | grep -Eq -- "$KXE" && ! echo "Usage: keepassxc" | grep -Eq -- "$KXE"; } \
+    && pass || fail "keepassxc expect must accept both 'keepassxc-cli 2.8.0' and '2.7.10' (and nothing else): $KXE"
+
 # The rescue how-to (#356) tells people to run dd as root: the erase warning comes before the first
 # command, the wrong-device warning sits right before the Linux dd block, and every device a
 # command writes to is a placeholder (sdX, sdY, diskN, rdiskN), never a name a real disk could have.

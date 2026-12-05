@@ -46,5 +46,6 @@ espressif/esptool|^esptool-v[\d.]+-(linux-(amd64|aarch64)|macos-arm64)\.tar\.gz$
 -|^go[\d.]+\.[a-z]+-[a-z0-9]+\.tar\.gz$|go/bin/go go/pkg/tool/*/asm|version|go version go[0-9]
 # KeePassXC is a window app, but its AppImage also carries keepassxc-cli: the AppImage runtime's own
 # --appimage-extract-and-run unpacks it into TMPDIR (the check's temp dir) without FUSE, and the
-# AppRun hands "cli" on to keepassxc-cli (#354). The macOS .dmg and Windows builds are not tried.
-keepassxreboot/keepassxc|^KeePassXC-[\d.]+(-\d+)?-(x86_64|aarch64)\.AppImage$|.|--appimage-extract-and-run cli --version|^keepassxc-cli [0-9]
+# AppRun hands "cli" on to keepassxc-cli (#354). 2.8 prints "keepassxc-cli 2.8.0", 2.7 just "2.7.10".
+# The macOS .dmg and Windows builds are not tried.
+keepassxreboot/keepassxc|^KeePassXC-[\d.]+(-\d+)?-(x86_64|aarch64)\.AppImage$|.|--appimage-extract-and-run cli --version|^(keepassxc-cli )?[0-9]+\.[0-9]

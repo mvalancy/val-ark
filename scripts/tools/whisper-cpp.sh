@@ -22,9 +22,13 @@ download_whisper_cpp() {
 
     clone_repo "https://github.com/ggml-org/whisper.cpp.git" "$TAG" \
         "$TOOLS_DIR/linux-x86_64/whisper-cpp" "whisper.cpp source (linux-x86_64)"
+    cuda_build_hint "$TOOLS_DIR/linux-x86_64/whisper-cpp" "whisper.cpp" x86_64 "-DGGML_CUDA=ON" \
+        "whisper-cli, whisper-server"
 
     clone_repo "https://github.com/ggml-org/whisper.cpp.git" "$TAG" \
         "$TOOLS_DIR/linux-arm64/whisper-cpp" "whisper.cpp source (linux-arm64)"
+    cuda_build_hint "$TOOLS_DIR/linux-arm64/whisper-cpp" "whisper.cpp" aarch64 "-DGGML_CUDA=ON" \
+        "whisper-cli, whisper-server"
 
     # Clone to sources dir
     clone_repo "https://github.com/ggml-org/whisper.cpp.git" "$TAG" \

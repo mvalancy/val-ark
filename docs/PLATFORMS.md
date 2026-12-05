@@ -33,7 +33,7 @@ Syncthing, Kiwix, btop, SQLite, etc.) are shared across all of them — no per-b
 |---------|------------|-----------|-------|
 | Jetson Orin | CUDA SM 8.7 | `87` | Orin Nano / Orin NX |
 | Jetson Thor | CUDA Blackwell | `110` | Newer Jetson generation |
-| GB10 Grace-Blackwell | CUDA Grace-Blackwell, SBSA | `110` | Server-Base System Architecture (SBSA) |
+| GB10 Grace-Blackwell | CUDA Grace-Blackwell, SBSA | `121` | Server-Base System Architecture (SBSA) |
 
 **Tested on:** Jetson Orin Nano, Orin NX
 
@@ -62,8 +62,10 @@ cd tools/linux-arm64/llama-cpp
 # Jetson Orin            -> SM 8.7
 cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=87
 
-# Jetson Thor / GB10 (Blackwell) -> 110
+# Jetson Thor (Blackwell)     -> SM 11.0
 # cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=110
+# GB10 / DGX Spark (Blackwell) -> SM 12.1
+# cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=121
 
 cmake --build build -j$(nproc)
 ```

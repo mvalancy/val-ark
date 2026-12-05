@@ -320,7 +320,9 @@ tree=$(printf '040000 tree %s\t.git\n100644 blob %s\tf\n' "$inner" "$blob" | git
 git -C "$T/r4" update-ref refs/heads/main "$(git -C "$T/r4" commit-tree "$tree" -m evil)"
 mkbundle "$T/r4" evil/dotgit
 imp
-grep -q '^SKIPPED evil/dotgit: git fsck --strict failed' "$T/out" && pass || fail "a bundle with a .git tree entry must be skipped by fsck --strict ($(grep evil "$T/out"))"
+# git >= 2.46 already refuses it during the fetch (fetch.fsckObjects now applies to bundles);
+# older git accepts the fetch and the importer's own fsck --strict refuses it. Either way: skipped.
+grep -Eq '^SKIPPED evil/dotgit: (git fsck --strict failed|unreadable bundle .*hasDotgit)' "$T/out" && pass || fail "a bundle with a .git tree entry must be skipped, by the fetch's fsck (git >= 2.46) or fsck --strict ($(grep evil "$T/out"))"
 { grep -q 'evil' "$T/db.json" || [ -d "$T/repos/mirror/evil--dotgit.git" ]; } && fail "nothing may be created or pushed for it" || pass
 
 # --- 4. second run: nothing changed -> no API writes ----------------------------------------

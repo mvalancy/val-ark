@@ -1127,6 +1127,116 @@ def kit(t, theme, h):
     return ''.join(p)
 
 
+LOCK = {   # stone, water and the two kinds of barge
+    'dark': dict(stone='#5b6472', stone2='#434b57', mortar='#2c333d', bed='#1a2633', gate='#6e4722',
+                 seal='#e05a4f', sealed='#8b6b3e', open='#2f5d46', page='#eadfc6', foreign='#3d4f7a', warn='#fdba74'),
+    'light': dict(stone='#b8b0a2', stone2='#9d9483', mortar='#7d7566', bed='#8a9b6e', gate='#8a5626',
+                  seal='#b42318', sealed='#c89a5a', open='#2f7d55', page='#fff8e7', foreign='#5b6fa6', warn='#9a3412'),
+}
+
+
+def barge(x, wl, w, t, c, kind, label):
+    """A barge floating with its waterline at wl, centred on x. kind: sealed (a crate with a wax
+    seal), open (the crate opened into a shelf of pages, with a padlock: archived) or foreign."""
+    ink = t['ink']
+    hull = c['foreign'] if kind == 'foreign' else t['wood2']
+    p = [f'<path d="M{x - w / 2} {wl - 14}h{w}l-14 24h{-(w - 28)}Z" fill="{hull}" stroke="{ink}" stroke-width="2"/>']
+    top = wl - 14
+    if kind == 'sealed':
+        p.append(f'<rect x="{x - w / 2 + 12}" y="{top - 40}" width="{w - 24}" height="40" rx="3" fill="{c["sealed"]}" stroke="{ink}" stroke-width="2"/>'
+                 f'<path d="M{x - w / 2 + 12} {top - 20}h{w - 24}" stroke="{ink}" stroke-width="1.2" opacity=".5"/>'
+                 f'<circle cx="{x}" cy="{top - 20}" r="9" fill="{c["seal"]}" stroke="{ink}" stroke-width="1.5"/>')
+    elif kind == 'open':
+        p.append(f'<rect x="{x - w / 2 + 12}" y="{top - 44}" width="{w - 24}" height="44" rx="3" fill="{c["open"]}" stroke="{ink}" stroke-width="2"/>'
+                 + ''.join(f'<rect x="{x - w / 2 + 18 + i * 11}" y="{top - 38 + (i % 3) * 2}" width="8" height="{32 - (i % 3) * 2}" fill="{c["page"]}"/>'
+                           for i in range(int((w - 40) / 11)))
+                 + f'<g transform="translate({x + w / 2 - 22} {top - 52})"><path d="M-5 0v-5a5 5 0 0 1 10 0v5" fill="none" stroke="{ink}" stroke-width="2"/>'
+                   f'<rect x="-8" y="0" width="16" height="12" rx="2" fill="{t["tab"]}" stroke="{ink}" stroke-width="1.5"/></g>')
+    else:
+        p.append(f'<rect x="{x - w / 2 + 12}" y="{top - 34}" width="{w - 24}" height="34" rx="3" fill="{c["foreign"]}" stroke="{ink}" stroke-width="2"/>'
+                 f'<path d="M{x} {top - 34}v-34" stroke="{ink}" stroke-width="2"/><path d="M{x} {top - 68}h24l-6 7l6 7h-24Z" fill="{t["roof"]}" stroke="{ink}" stroke-width="1.5"/>')
+    if label:
+        p.append(f'<text x="{x}" y="{wl + 28}" class="xs m h" style="fill:{ink};font-family:ui-monospace,Menlo,Consolas,monospace">{esc(label)}</text>')
+    return ''.join(p)
+
+
+def lock(t, theme, h):
+    """The source bundles go into Gitea: a canal lock in side elevation. Sealed barges (the
+    bundles) wait in the low basin; the check house stops any without good papers; the lock
+    raises the rest to the harbour (Gitea), where each is moored open and padlocked."""
+    c = LOCK[theme]
+    ink, line = t['ink'], t['line']
+    rnd = random.Random(387)
+    lo, hi, floor = 470, 330, 540           # lower water, upper water, the chamber floor
+    rise = lo - hi
+    p = [sky(t, h, rnd, theme, (1000, 48, 24), stars=30, horizon=.4),
+         '<style>.lw{transform-box:fill-box;transform-origin:50% 100%;animation:lw 10s ease-in-out infinite}'
+         f'@keyframes lw{{0%,18%{{transform:scaleY({(floor - lo) / (floor - hi):.3f})}}62%,100%{{transform:none}}}}'
+         f'.lift{{animation:lift 10s ease-in-out infinite}}@keyframes lift{{0%,18%{{transform:translateY({rise}px)}}62%,100%{{transform:none}}}}'
+         '.stamp{transform-box:fill-box;transform-origin:50% 0;animation:stamp 10s ease-in-out infinite}'
+         '@keyframes stamp{0%,4%,12%,100%{transform:none}8%{transform:translateY(10px)}}'
+         # the upper gate: shut while the water is low, open once it is level. At rest (no
+         # animation) the shut gate is hidden and the open one shows: the finished picture.
+         '.gs{opacity:0;animation:gs 10s linear infinite}@keyframes gs{0%,60%{opacity:1}64%,100%{opacity:0}}'
+         '.gp{animation:gp 10s linear infinite}@keyframes gp{0%,60%{opacity:0}64%,100%{opacity:1}}</style>',
+         '<g clip-path="url(#page)">']
+    # the ground: low on the left, a raised bank on the right; stone lock walls between
+    p.append(f'<path d="M0 {floor}H430V{h}H0Z" fill="{t["ground"]}"/>'
+             f'<path d="M640 420H{W}V{h}H640Z" fill="{t["ground"]}"/>'
+             f'<rect x="0" y="{lo}" width="418" height="{floor - lo}" fill="{t["water"]}"/>'
+             f'<rect x="652" y="{hi}" width="{W - 652}" height="{420 - hi}" fill="{t["water"]}"/>'
+             f'<rect x="430" y="{floor}" width="210" height="{h - floor}" fill="{c["bed"]}"/>')
+    for x0 in (404, 640):   # the two lock walls, coursed stone
+        p.append(f'<rect x="{x0}" y="{hi - 16}" width="26" height="{floor - hi + 16}" fill="{c["stone"]}" stroke="{c["mortar"]}" stroke-width="1.5"/>'
+                 + ''.join(f'<path d="M{x0} {y}h26" stroke="{c["mortar"]}" stroke-width="1"/>' for y in range(hi + 4, floor, 20)))
+    # the chamber's water rises (at rest: full), and the barge in it with it
+    p.append(f'<rect x="430" y="{hi}" width="210" height="{floor - hi}" fill="{t["water2"]}" class="lw"/>'
+             f'<g class="lift">{barge(535, hi, 150, t, c, "sealed", "")}</g>')
+    # gates: the lower one shut behind the barge, the upper one open (swung back, drawn thin)
+    p.append(f'<rect x="424" y="{hi - 30}" width="10" height="{floor - hi + 30}" fill="{c["gate"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<path d="M429 {hi - 30}l-24 -18" stroke="{ink}" stroke-width="3" stroke-linecap="round"/>'
+             f'<rect x="630" y="{hi - 30}" width="10" height="{420 - hi + 30}" fill="{c["gate"]}" stroke="{ink}" stroke-width="1.5" class="gs"/>'
+             f'<g class="gp"><rect x="630" y="{hi - 30}" width="10" height="26" fill="{c["gate"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<path d="M635 {hi - 30}l24 -18" stroke="{ink}" stroke-width="3" stroke-linecap="round"/></g>')
+    # the check house, on a stone slab carried by two piers down to the basin floor; its stamp
+    # comes down on each set of papers
+    p.append(''.join(f'<rect x="{x}" y="{hi}" width="10" height="{floor - hi}" fill="{c["stone2"]}" stroke="{c["mortar"]}" stroke-width="1.2"/>'
+                     for x in (336, 392))
+             + f'<rect x="328" y="{hi - 16}" width="76" height="16" fill="{c["stone2"]}" stroke="{c["mortar"]}" stroke-width="1.2"/>'
+             f'<rect x="334" y="{hi - 72}" width="64" height="56" fill="{t["wall"]}" stroke="{line}" stroke-width="1.5"/>'
+             f'<path d="M326 {hi - 72}L366 {hi - 98}L406 {hi - 72}Z" fill="{t["roof"]}"/>'
+             f'<rect x="342" y="{hi - 60}" width="18" height="16" rx="2" fill="{t["lit"]}" class="tw"/>'
+             f'<g class="stamp"><rect x="374" y="{hi - 62}" width="10" height="20" fill="{t["wood2"]}"/>'
+             f'<rect x="366" y="{hi - 44}" width="26" height="9" rx="2" fill="{c["seal"]}" stroke="{ink}" stroke-width="1.2"/></g>')
+    # the shelf: sealed bundles waiting low; one turned away to the side, with its reason
+    for x, lab in ((140, 'owner/repo.bundle'), (276, 'owner/tool.bundle')):
+        p.append(barge(x, lo, 100, t, c, 'sealed', lab))
+    p.append(f'<g opacity=".85">{barge(44, lo, 64, t, c, "sealed", "")}</g>'
+             f'<path d="M28 {lo - 50}l32 -26m0 26l-32 -26" stroke="{c["warn"]}" stroke-width="4" stroke-linecap="round"/>'
+             f'<text x="44" y="{lo + 46}" class="xs m h" style="fill:{c["warn"]}">turned away</text>')
+    # the harbour: repos moored open and padlocked (archived), and one boat that is not ours
+    for x, lab in ((740, 'mirror/owner--repo'), (900, 'mirror/owner--tool')):
+        p.append(barge(x, hi, 140, t, c, 'open', lab))
+    p.append(barge(1070, hi, 110, t, c, 'foreign', 'not ours'))
+    # captions: three panels on the sky, one per place
+    cards = (
+        (40, 100, 330, 'THE SHELF', ('Sealed git bundles, one per repo:', 'git_bundle_mirror.py wrote them.', 'Any without good papers stays:', 'no .source.json, a size or sha256', 'that differs, or one git cannot read.')),
+        (390, 100, 380, 'THE LOCK', ('At most 20 per cycle, in turn:', '1 make the repo in the mirror organisation', '2 push its branches and tags', '3 archive it: read-only', 'A newer bundle comes back through.')),
+        (790, 100, 370, 'THE HARBOUR: GITEA', ('Browse at /app/gitea/mirror. Open mode:', 'clone from any laptop on the LAN.', 'Passworded or Accounts: browse signed in,', 'clone on the box itself.', 'Repos it did not make: never touched.')),
+    )
+    for x, y, w, head, lines in cards:
+        p.append(f'<rect x="{x}" y="{y}" width="{w}" height="118" rx="10" fill="{t["halo"]}" stroke="{line}" stroke-width="1.5" opacity=".94"/>'
+                 f'<text x="{x + 14}" y="{y + 22}" class="ch">{esc(head)}</text>'
+                 + ''.join(f'<text x="{x + 14}" y="{y + 42 + i * 17}" class="cp" style="fill:{ink}">{esc(s)}</text>' for i, s in enumerate(lines)))
+    # the clone command, painted on the harbour wall
+    p.append(f'<text x="926" y="{h - 70}" class="sm m h" style="font-family:ui-monospace,Menlo,Consolas,monospace">'
+             f'git clone http://&lt;ark&gt;:3000/app/gitea/mirror/owner--repo.git</text>'
+             f'<text x="926" y="{h - 48}" class="xs m h" style="fill:{ink}">Open mode, from a laptop: a read-only copy, so push your work somewhere else</text>'
+             f'<text x="215" y="{h - 30}" class="xs m h" style="fill:{ink}">switched on with VALARK_GITEA_IMPORT=1</text>')
+    p.append('</g>')
+    return ''.join(p)
+
+
 # ------------------------------------------------- the browse site's own sections (#424)
 MONO = "font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace"
 
@@ -1906,6 +2016,21 @@ SCENES = {
              'clones it with no internet: git clone repo.bundle. The Ark\'s own source waits in sources/val-ark/ (a '
              'bundle and a tarball), to set up another Ark.',
         used=['site:sources']),
+    'lock': dict(
+        chapter='Source bundles in Gitea', title='The lock to the harbour', h=600, draw=lock,
+        desc='A canal lock seen from the side. On the left, low water: the shelf, where sealed barges wait, one per '
+             'git bundle that git_bundle_mirror.py wrote. A check house beside the lock, on stone piers, stamps each one; a barge with no '
+             'valid .source.json, a size or sha256 that differs from it, or a bundle git cannot read in full or that fails git fsck is turned '
+             'away and stays on the shelf. In the lock the water rises and lifts the next barge: at most 20 per cycle, '
+             'each repo is made in the mirror organisation, its branches and tags are pushed, and it is archived, so it '
+             'is read-only. On the right, high water: the harbour, Gitea, where each repo is moored open with a padlock. '
+             'Browse it at /app/gitea/mirror. In Open mode a laptop on the LAN clones it with git clone '
+             'http://<ark>:3000/app/gitea/mirror/owner--repo.git; in Passworded or Accounts mode you browse it signed '
+             'in to the Ark and clone it on the box itself. A boat the importer did not make is never touched; '
+             'a newer bundle comes back through the lock; an unchanged one costs one look and no changes. A bundle '
+             'that would leave less than twice its size plus the reserve free waits. It is switched on with '
+             'VALARK_GITEA_IMPORT=1.',
+        used=['docs/COMMUNITY.md']),
 }
 
 

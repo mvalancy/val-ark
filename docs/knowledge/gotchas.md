@@ -546,6 +546,29 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   to a LAN client. Its `APP_SERVICES` entry sets `preserveHost`: the browser's Host (already
   passed `hostAllowed()`) goes through, and `X-Forwarded-Proto` comes from the listener, never
   the client. Gitea's user-content routes are covered in `tests/test-gitea.sh`.
+- **Gitea refuses `PUT /repos/{o}/{r}/topics` and every push on an archived repo, but allows
+  `PATCH` (#387).** The topics route carries `mustNotBeArchived` (HTTP 423); a push is refused
+  by the archived check. So the bundle importer sets its marker topic right after creating a
+  repo, before the first archive, and a refresh is `PATCH archived:false` → push →
+  `PATCH archived:true`. `git bundle verify` also passes a truncated pack, so the importer does a
+  full `git fetch` from the bundle into a bare temp repo before any API write and skips the
+  bundle if that fails (`tests/test-gitea-import.sh`). Gitea also refuses a push that deletes
+  the repo's **default branch**, and refuses the whole push, so a refresh after an upstream
+  `master` → `main` rename must push without `--prune`, move `default_branch`, then prune.
+- **`fetch.fsckObjects` does nothing for a bundle on git < 2.46, and `git fsck` only warns about
+  a `.git` tree entry (#387).** Fetching a crafted bundle with a `.git/config` inside a tree,
+  with `fetch.fsckObjects=true`, succeeded on git 2.43 (Ubuntu 24.04; 22.04 has 2.34). Run
+  `git fsck --strict --no-dangling` on the fetched copy and treat a non-zero exit as a bad
+  bundle, as `--adopt` does. `tests/test-gitea-import.sh` builds such a bundle with `git mktree`.
+- **A Python step under `timeout` loses its `finally` blocks unless it handles SIGTERM.**
+  `timeout` TERMs the process group; Python's default is to die at once, so temp dirs stay and
+  half-done remote state (an un-archived repo) is never put back. Install a handler that
+  raises `SystemExit`, keep scratch on the data disk and wipe leftovers at the next start (a
+  KILL still skips everything). In a test, background the interpreter itself, not a shell
+  function: `$!` of a backgrounded function is a subshell, and TERM to it leaves python running.
+- **`urllib` keeps the `Authorization` header across a redirect, even to another host.** An
+  API client that sends a token must refuse redirects (a `HTTPRedirectHandler` whose
+  `redirect_request` returns `None`) and git pushes need `http.followRedirects=false`.
 - **Minting a login is an admin action → `POST /api/service/adduser` is admin‑gated.** LAN
   users self‑register on the forum, join chat with just a nickname, or ask the host; only the
   operator (localhost/admin) provisions **mail** logins. The UI hides the create form off‑admin

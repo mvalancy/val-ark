@@ -31,6 +31,7 @@ flowchart TD
 
     loop -->|2e| self[mirror-self.sh<br/>LAN self-replication]
     loop -->|7c| sweep[lib/mod-sweep.sh<br/>moderation sweep]
+    loop -->|7d opt-in| gimp[services/gitea.sh import] --> gi[lib/gitea_import.py<br/>bundles into Gitea]
 
     loop -->|5d| rel[lib/release_mirror.py] --> devtsv[data/dev-stack.tsv]
     manual([run by hand]) --> apt[lib/apt_offline.py] --> apttsv[data/apt-sets.tsv]
@@ -113,6 +114,7 @@ Shared library under `lib/` — sourced/required building blocks, not entry poin
 | `lib/static_site.py` | Static browse pages (`index.html` + `browse/`) for plain file shares: cards with pictures, descriptions, sizes and relative links; run by `librarian.sh site` / `maintain` |
 | `lib/apt_offline.py` | Standalone: dependency-complete offline APT sets from `data/apt-sets.tsv`, indexed as a flat repo |
 | `lib/git_bundle_mirror.py` | Standalone: full-history git bundles of `data/source-repos.tsv` (`plan` / `mirror` / `verify`) |
+| `lib/gitea_import.py` | Loop step 7d (opt-in, `VALARK_GITEA_IMPORT=1`) or `services/gitea.sh import`: each verified bundle into Gitea's `mirror` organisation as an archived, read-only repo; idempotent, bounded per run (`run` / `names` / `status`) |
 | `lib/lastbook_mirror.py` | The current Lastbook release, budget-sized (used by `tools/lastbook.sh`) |
 | `lib/references_mirror.py` | Private content-addressed archive of cad-agent's reference library (used by `tools/cad-agent-references.sh`) |
 | `lib/oci_pull.py` | One platform of a container image as a `docker load` tar, no Docker needed (used by `tools/cad-agent.sh`) |
@@ -152,7 +154,8 @@ ensure the data disk is writable → repair the symlink layout → ensure the we
 enabled community services up → self-mirror Val Ark's source (LAN bootstrap) → refresh
 the live catalog (heals content links) → link-check + repair → integrity verify →
 re-fill pinned requests → bounded top-up fill → weekly tool refresh → functional
-verification → UI smoke → moderation sweep of uploads → report + coordination →
+verification → UI smoke → moderation sweep of uploads → opt-in Gitea import of the
+source bundles → report + coordination →
 self-heal snapshot (`state/selfheal.json`).
 
 ```bash

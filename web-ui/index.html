@@ -2310,6 +2310,7 @@ const TOOLS = [
                 {cmd: 'scripts/services/gitea.sh start', desc: 'Start Gitea on 127.0.0.1:3300 (proxied at /app/gitea/); add gitea to VALARK_SERVICES to keep it up'},
                 {cmd: 'scripts/services/gitea.sh adduser <name>', desc: 'Create a login (the first one is the site admin); prints a one-time password if none is given'},
                 {cmd: 'scripts/services/gitea.sh status', desc: 'Show whether it is running, its root URL and data/log paths'},
+                {cmd: 'scripts/services/gitea.sh import --bundles <dir>', desc: 'Import the mirrored source bundles as read-only repos in the mirror organisation (loop step 7d with VALARK_GITEA_IMPORT=1)'},
                 {cmd: './gitea web', desc: 'On your own machine: run the mirrored binary and finish the install page at http://localhost:3000/'}
             ]
         }

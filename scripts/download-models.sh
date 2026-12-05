@@ -355,6 +355,9 @@ validate_all_urls() {
     # --- LLM GGUF files (HuggingFace) ---
     echo "=== LLM Models (HuggingFace GGUF) ==="
     local hf_files=(
+        "unsloth/Qwen4-35B-A3B-GGUF|UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"
+        "unsloth/Qwen4-35B-A3B-GGUF|UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf"
+        "unsloth/Qwen4-35B-A3B-GGUF|mmproj-F16.gguf"
         "unsloth/Nemotron-3-Nano-30B-A3B-GGUF|Nemotron-3-Nano-30B-A3B-Q4_K_M.gguf"
         "unsloth/Nemotron-3-Nano-30B-A3B-GGUF|Nemotron-3-Nano-30B-A3B-Q8_0.gguf"
         "bartowski/nvidia_NVIDIA-Nemotron-Nano-12B-v2-GGUF|nvidia_NVIDIA-Nemotron-Nano-12B-v2-Q8_0.gguf"
@@ -502,6 +505,20 @@ download_llm_models() {
 
     local LLM_DIR="${MODEL_ROOT}/llm"
     ensure_dir "$LLM_DIR"
+
+    # --- Qwen4 (2026-12): top pick for a gaming card ---
+    # Qwen4-35B-A3B UD-Q4_K_M (~35 GB in 2 parts) + vision projector. MoE with 3B active params:
+    # runs on a 16-24 GB card with the experts kept in system RAM (Ollama does this on its own;
+    # llama.cpp: --n-cpu-moe). Ollama's own package (qwen4:latest) is mirrored on the archive too.
+    hf_download_file "unsloth/Qwen4-35B-A3B-GGUF" \
+        "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf" \
+        "${LLM_DIR}/qwen4-35b-a3b"
+    hf_download_file "unsloth/Qwen4-35B-A3B-GGUF" \
+        "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf" \
+        "${LLM_DIR}/qwen4-35b-a3b"
+    hf_download_file "unsloth/Qwen4-35B-A3B-GGUF" \
+        "mmproj-F16.gguf" \
+        "${LLM_DIR}/qwen4-35b-a3b"
 
     # --- NVIDIA Nemotron Family ---
     log_info "=== NVIDIA Nemotron Models ==="
@@ -1064,7 +1081,7 @@ download_tier1() {
     log_success "Tier 1 (edge/mobile) complete"
 }
 
-# Tier 2: Balanced workstation models (~150GB)
+# Tier 2: Balanced workstation models (~185GB)
 download_tier2() {
     log "============================================================"
     log "TIER 2: Balanced Workstation Models"
@@ -1079,6 +1096,20 @@ download_tier2() {
 
     # --- Medium LLMs ---
     log_info "=== Medium LLMs ==="
+
+    # Qwen4-35B-A3B first: the best model for a gaming card (2026-12).
+    # Qwen4-35B-A3B UD-Q4_K_M (~35 GB in 2 parts) + vision projector. MoE with 3B active params:
+    # runs on a 16-24 GB card with the experts kept in system RAM (Ollama does this on its own;
+    # llama.cpp: --n-cpu-moe). Ollama's own package (qwen4:latest) is mirrored on the archive too.
+    hf_download_file "unsloth/Qwen4-35B-A3B-GGUF" \
+        "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf" \
+        "${LLM_DIR}/qwen4-35b-a3b"
+    hf_download_file "unsloth/Qwen4-35B-A3B-GGUF" \
+        "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf" \
+        "${LLM_DIR}/qwen4-35b-a3b"
+    hf_download_file "unsloth/Qwen4-35B-A3B-GGUF" \
+        "mmproj-F16.gguf" \
+        "${LLM_DIR}/qwen4-35b-a3b"
 
     # Llama-3.1-8B Q8_0 (~8.5 GB)
     hf_download_file "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF" \
@@ -1445,7 +1476,7 @@ case "${1:-all}" in
         echo ""
         echo "  Priority tiers (recommended):"
         echo "    tier1     - Edge/mobile models (~15GB) - small, fast"
-        echo "    tier2     - Workstation models (~150GB) - balanced quality/speed"
+        echo "    tier2     - Workstation models (~185GB) - balanced quality/speed"
         echo "    tier3     - Large models (~300GB+) - highest quality"
         echo "    all       - Download all tiers (~500GB)"
         echo ""

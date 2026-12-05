@@ -40,7 +40,7 @@ dir are symlinked there, so the paths below work unchanged. See
 ```bash
 # Priority tiers (recommended):
 scripts/download-models.sh tier1    # Edge/mobile (~15GB)  - small, fast
-scripts/download-models.sh tier2    # Workstation (~150GB) - balanced
+scripts/download-models.sh tier2    # Workstation (~185GB) - balanced
 scripts/download-models.sh tier3    # Large (~300GB+)      - highest quality
 scripts/download-models.sh all      # Everything (~500GB, overnight)
 
@@ -63,10 +63,27 @@ through the Librarian, which uses aria2 multi-connection (~3x faster, curl fallb
 
 ## Category 1: LLM Models (GGUF for llama.cpp) - ~300GB
 
+### Qwen4 (top pick for a gaming card)
+
+| Model | Quant | Size | Active Params | Notes |
+|-------|-------|------|---------------|-------|
+| Qwen4-35B-A3B | UD-Q4_K_M (2 parts) + mmproj-F16 | 35.2 GB + 0.9 GB | 3B (MoE) | TOP PICK (2026-12): strong coding and agent work, reads images, Apache-2.0. Fits a 16-24 GB card with the experts in system RAM |
+
+Ollama users: `ollama run qwen4` pulls the same model (`qwen4:latest`, Q4_K_M, about 37 GB).
+To use it offline, copy Ollama's `models/` folder (`blobs/` and `manifests/`) from a machine
+that already pulled it into `~/.ollama/models` on the new one.
+
+```bash
+llama-server \
+    -m "$MODELS_DIR/llm/qwen4-35b-a3b/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf" \
+    --mmproj "$MODELS_DIR/llm/qwen4-35b-a3b/mmproj-F16.gguf" \
+    -ngl 99 --n-cpu-moe 20 -c 32768
+```
+
 ### NVIDIA Nemotron Family
 | Model | Quant | Size | Active Params | Notes |
 |-------|-------|------|---------------|-------|
-| Nemotron-3-Nano-30B-A3B | Q4_K_M | 24.6 GB | 3.2B (MoE) | TOP PICK: Fast MoE, only 3.2B active |
+| Nemotron-3-Nano-30B-A3B | Q4_K_M | 24.6 GB | 3.2B (MoE) | Fast MoE, only 3.2B active |
 | Nemotron-3-Nano-30B-A3B | Q8_0 | 33.6 GB | 3.2B (MoE) | Higher quality, needs offload |
 | Nemotron-Nano-12B-v2 | Q8_0 | ~11 GB | 12B | Hybrid Mamba-2 + Attention |
 | Nemotron-Nano-9B-v2 | Q8_0 | ~7.9 GB | 9B | Compact, fast reasoning |

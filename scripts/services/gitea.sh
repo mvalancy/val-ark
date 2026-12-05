@@ -420,10 +420,10 @@ _import_token() {
 
 # import [--bundles DIR] [--org NAME] [--max N] [--time-budget S]: see scripts/lib/gitea_import.py.
 # The Ark's reserve (valark_reserve_bytes) goes along, so an import never eats into it.
-_run_import() {
+_run_import() {   # _IMPORT_TIMEOUT: the time this run may use (less, for the rerun after a re-mint)
     VALARK_STATE_DIR="$STATE_DIR" VALARK_GITEA_PORT="$GITEA_PORT" VALARK_GITEA_IMPORT_TOKEN_FILE="$IMPORT_TOKEN" \
         VALARK_GITEA_IMPORT_USER="$IMPORT_USER" VALARK_GITEA_IMPORT_RESERVE_BYTES="${_RESERVE:-0}" \
-        VALARK_GITEA_IMPORT_TIMEOUT="${VALARK_GITEA_IMPORT_TIMEOUT:-1800}" \
+        VALARK_GITEA_IMPORT_TIMEOUT="$_IMPORT_TIMEOUT" \
         python3 "${PROJECT_ROOT}/scripts/lib/gitea_import.py" run "$@"
 }
 cmd_import() {
@@ -432,11 +432,17 @@ cmd_import() {
     _import_token || return 1
     _RESERVE="${VALARK_GITEA_IMPORT_RESERVE_BYTES:-}"
     if [ -z "$_RESERVE" ] && command -v valark_reserve_bytes >/dev/null 2>&1; then _RESERVE=$(valark_reserve_bytes 2>/dev/null); fi
-    local rc=0
+    local rc=0 limit="${VALARK_GITEA_IMPORT_TIMEOUT:-1800}" t0="$SECONDS" left
+    case "$limit" in ''|*[!0-9]*) limit=1800 ;; esac
+    _IMPORT_TIMEOUT="$limit"
     _run_import "$@" || rc=$?
     if [ "$rc" = 77 ]; then   # Gitea rejected the token (revoked, or the database was reset)
         _log "Gitea rejected the import token; making a new one"
         _import_token force || return 1
+        # The rerun gets only what is left inside the caller's limit (the loop's `timeout`).
+        left=$(( limit - (SECONDS - t0) - 5 ))
+        if [ "$left" -lt 120 ]; then _log "no time left for a second run; the next cycle imports"; return 3; fi
+        _IMPORT_TIMEOUT="$left"
         rc=0; _run_import "$@" || rc=$?
     fi
     return "$rc"

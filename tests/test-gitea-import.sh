@@ -62,6 +62,7 @@ REAL_GIT="$(command -v git)"
 cat > "$T/bin/git" <<EOF
 #!/bin/bash
 printf '%s\n' "\$*" >> "$T/argv.log"
+echo "\${VALARK_GITEA_IMPORT_TIMEOUT:-}" >> "$T/tlimit.log"
 if [ -n "\${STALL_MATCH:-}" ] && [[ "\$*" == *" fetch "*"\$STALL_MATCH"* ]]; then
     echo \$\$ > "$T/stall.pid"; exec sleep 60
 fi
@@ -311,11 +312,22 @@ grep -q 'fetch.fsckObjects=true' "$T/argv.log" && grep -q 'core.hooksPath=/dev/n
   && grep -q 'credential.helper=' "$T/argv.log" && pass || fail "git must run with fsck on, hooks off, no redirects, no credential helper"
 grep -q ' checkout\| clone ' "$T/argv.log" && fail "a bundle must never be checked out" || pass
 
+# --- 3b. a bundle with a `.git` tree entry: git < 2.46 ignores fetch.fsckObjects for bundles ---
+git init -q -b main "$T/r4"
+blob=$(echo x | git -C "$T/r4" hash-object -w --stdin)
+inner=$(printf '100644 blob %s\tconfig\n' "$blob" | git -C "$T/r4" mktree)
+tree=$(printf '040000 tree %s\t.git\n100644 blob %s\tf\n' "$inner" "$blob" | git -C "$T/r4" mktree)
+git -C "$T/r4" update-ref refs/heads/main "$(git -C "$T/r4" commit-tree "$tree" -m evil)"
+mkbundle "$T/r4" evil/dotgit
+imp
+grep -q '^SKIPPED evil/dotgit: git fsck --strict failed' "$T/out" && pass || fail "a bundle with a .git tree entry must be skipped by fsck --strict ($(grep evil "$T/out"))"
+{ grep -q 'evil' "$T/db.json" || [ -d "$T/repos/mirror/evil--dotgit.git" ]; } && fail "nothing may be created or pushed for it" || pass
+
 # --- 4. second run: nothing changed -> no API writes ----------------------------------------
 : > "$T/api.log"
 imp; rc=$?
 [ "$(writes)" = 0 ] && pass || fail "an unchanged second run must make no API writes ($(writes))"
-grep -q '^summary: imported 0, refreshed 0, unchanged 3, skipped 3, failed 1' "$T/out" && pass || fail "second summary ($(grep summary "$T/out"))"
+grep -q '^summary: imported 0, refreshed 0, unchanged 3, skipped 4, failed 1' "$T/out" && pass || fail "second summary ($(grep summary "$T/out"))"
 grep -q 'unchanged since' "$T/out" && pass || fail "a skipped bundle that did not change is not re-read"
 touch "$T/flags/signin"
 imp; grep -q 'unchanged 3' "$T/out" && pass || fail "REQUIRE_SIGNIN (401 on /version) must still count as running ($(cat "$T/out"))"
@@ -440,16 +452,36 @@ imp2 >"$T/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && grep -q '^IMPORTED z1/a' "$T/out" && pass || fail "the next run must import the cut-off bundle (rc=$rc: $(cat "$T/out"))"
 [ -z "$(ls -A "$S2/gitea-import.tmp" 2>/dev/null)" ] && pass || fail "the next start must remove a killed run's scratch"
 
+# --- 12b. upstream renamed/transferred: our own repo (state record) still refreshes ---------
+python3 - "$T/db.json" <<'EOF'
+import json, sys
+d = json.load(open(sys.argv[1])); d["repos"]["mirror/disk--full"]["website"] = "https://github.com/new-owner/full"
+json.dump(d, open(sys.argv[1], "w"))
+EOF
+(cd "$T/r1" && echo five >> f && git commit -qam five) >/dev/null; sleep 1; mkbundle "$T/r1" disk/full
+imp; grep -q '^REFRESHED disk/full' "$T/out" && pass || fail "a repo the state file says is ours must refresh after an upstream rename ($(grep disk/ "$T/out"))"
+
+# --- 12c. a git call cut off by the hard limit says how to fix it ----------------------------
+(cd "$T/r1" && echo six >> f && git commit -qam six) >/dev/null; sleep 1; mkbundle "$T/r1" z1/b yes "$B2"
+rm -f "$T/stall.pid"
+STALL_MATCH="z1/b.bundle" VALARK_GITEA_IMPORT_TIMEOUT=66 imp2 >"$T/out" 2>&1; rc=$?
+stop_pids "$(cat "$T/stall.pid" 2>/dev/null)"
+[ "$rc" = 2 ] && grep -q '^FAILED z1/b: git fetch ran past the time limit (bundle [0-9]* MB); raise VALARK_GITEA_IMPORT_TIMEOUT' "$T/out" \
+  && pass || fail "a git call past the hard limit must fail with the fix in the message (rc=$rc: $(cat "$T/out"))"
+
 # --- 13. state lost + a repo that holds another source --------------------------------------
 python3 - "$T/db.json" <<'EOF'
 import json, sys
 d = json.load(open(sys.argv[1])); d["repos"]["mirror/ACME--widget"]["website"] = "https://github.com/someone/else"
+for r in d["repos"].values():   # a case-only difference is the same source
+    if r.get("website") == "https://github.com/acme/widget":
+        r["website"] = "https://github.com/Acme/Widget"
 json.dump(d, open(sys.argv[1], "w"))
 EOF
 rm -f "$T/state/gitea-import.json"
 imp; rc=$?
 grep -q '^FAILED ACME/widget: mirror/ACME--widget holds https://github.com/someone/else' "$T/out" && pass || fail "a repo holding another source must be left alone ($(grep 'ACME/' "$T/out"))"
-grep -q '^REFRESHED acme/widget' "$T/out" && pass || fail "the others refresh after the state file is lost"
+grep -q '^REFRESHED acme/widget' "$T/out" && pass || fail "the others refresh after the state file is lost (a website differing only in case is the same source)"
 
 # --- 14. the token stays secret -------------------------------------------------------------
 grep -q "$TOKEN\|$CRED" "$T/argv.log" && fail "the token must never be on a git command line" || pass
@@ -493,10 +525,13 @@ grep -q generate-access-token "$GS/argv" && fail "an existing token must be reus
 # Gitea rejects the token -> re-mint once (the fixed name is taken: a dated one) and run again.
 mkbundle "$T/r1" gs/one yes "$GS/b"
 echo "$NEW" > "$GS/next"; echo "$NEW" > "$T/tokens"
-out=$(VALARK_GITEA_URL="$VALARK_GITEA_URL" PATH="$T/bin:$PATH" gsh import --bundles "$GS/b" 2>&1); rc=$?
+: > "$T/tlimit.log"
+out=$(VALARK_GITEA_URL="$VALARK_GITEA_URL" VALARK_GITEA_IMPORT_TIMEOUT=1800 PATH="$T/bin:$PATH" gsh import --bundles "$GS/b" 2>&1); rc=$?
 [ "$rc" = 0 ] && echo "$out" | grep -q 'rejected the import token; making a new one' && echo "$out" | grep -q '^IMPORTED gs/one' \
   && pass || fail "a rejected token must be re-minted and the import re-run (rc=$rc: $out)"
 [ "$(cat "$TF")" = "$NEW" ] && pass || fail "the new token must replace the old one"
+lim=$(tail -1 "$T/tlimit.log")
+[ -n "$lim" ] && [ "$lim" -lt 1800 ] && [ "$lim" -gt 100 ] && pass || fail "the rerun after a re-mint must get only the time left ($lim)"
 echo "$out" | grep -q "WARNING: an older token 'valark-bundle-import'" && grep -q 'token-name valark-bundle-import-[0-9]' "$GS/argv" \
   && pass || fail "a taken token name must give a dated name and say how to delete the old one ($out)"
 echo "$out" | grep -q "$NEW\|$TOKEN" && fail "the re-mint must never print a token" || pass

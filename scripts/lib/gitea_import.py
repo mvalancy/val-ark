@@ -74,6 +74,10 @@ class Fail(Exception):
     """A bundle whose import failed this run."""
 
 
+class OutOfTime(Fail):
+    """A git command ran into the hard limit (VALARK_GITEA_IMPORT_TIMEOUT)."""
+
+
 class TokenRejected(Fail):
     """Gitea answered 401 to an authenticated call: the token is gone or revoked."""
 
@@ -144,7 +148,7 @@ def fingerprint(bundle, meta):
     return dict(size=st.st_size, mtime_ns=st.st_mtime_ns, sha256=meta["sha256"] if meta else None)
 
 
-def check_bundle(bundle, scratch, timeout):
+def check_bundle(bundle, scratch, deadline):
     """Raise Skip unless the bundle has valid provenance that its bytes match and git verifies it."""
     meta = read_provenance(bundle)
     if meta is None:
@@ -152,8 +156,7 @@ def check_bundle(bundle, scratch, timeout):
     why = provenance_mismatch(bundle, meta)
     if why:
         raise Skip(why)
-    p = subprocess.run(["git", "-C", str(scratch), "bundle", "verify", "--quiet", str(bundle)],
-                       capture_output=True, text=True, timeout=timeout, env=git_env(scratch.parent))
+    p = run_git(["-C", str(scratch), "bundle", "verify", "--quiet", str(bundle)], scratch.parent, deadline)
     if p.returncode:
         raise Skip("git bundle verify failed: " + tail(p.stderr, 160))
     return meta
@@ -250,30 +253,47 @@ def tail(text, n=200):
     return " ".join((text or "").split())[-n:]
 
 
-def run_git(args, cwd, timeout, env=None):
-    return subprocess.run(["git", *GIT_SAFE, *args], cwd=str(cwd), env=git_env(cwd, env),
-                          capture_output=True, text=True, timeout=max(1, timeout))
+def run_git(args, cwd, deadline, env=None):
+    """git under the run's one deadline (time.monotonic()): each call gets only the time left."""
+    left = deadline - time.monotonic()
+    what = next((a for a in args if a in ("fetch", "push", "fsck", "bundle", "init", "for-each-ref")), "git")
+    if left < 1:
+        raise OutOfTime(f"no time left for git {what}")
+    try:
+        return subprocess.run(["git", *GIT_SAFE, *args], cwd=str(cwd), env=git_env(cwd, env),
+                              capture_output=True, text=True, timeout=left)
+    except subprocess.TimeoutExpired:
+        raise OutOfTime(f"git {what} ran past the time limit")
 
 
-def load_bundle(bundle, work, timeout):
-    """Fetch the bundle's branches + tags into a bare temp repo (no checkout, hooks off, fsck on).
-    This full read is the real integrity check: `git bundle verify` passes a truncated pack,
-    index-pack here does not. Raises Skip before any API call. Returns (repo, branches)."""
+FSCK = ["-c", "fsck.zeroPaddedFilemode=ignore", "-c", "fsck.badTimezone=ignore",
+        "-c", "fsck.missingSpaceBeforeDate=ignore", "fsck", "--strict", "--no-dangling", "--no-progress"]
+
+
+def load_bundle(bundle, work, deadline):
+    """Fetch the bundle's branches + tags into a bare temp repo (no checkout, hooks off), then
+    `git fsck --strict` it. The fetch is the full read (`git bundle verify` passes a truncated
+    pack; index-pack does not). The fsck is the object check: git before 2.46 ignores
+    fetch.fsckObjects for a bundle, and plain fsck only warns about a `.git` tree entry; --strict
+    fails it. Raises Skip before any API call. Returns (repo, branches)."""
     repo = work / "repo.git"
-    p = run_git(["init", "--quiet", "--bare", str(repo)], work, timeout)
+    p = run_git(["init", "--quiet", "--bare", str(repo)], work, deadline)
     if p.returncode:
         raise Fail("git init: " + tail(p.stderr, 160))
-    p = run_git(["-C", str(repo), "fetch", "--quiet", "--no-tags", str(bundle), *REFSPECS], work, timeout)
+    p = run_git(["-C", str(repo), "fetch", "--quiet", "--no-tags", str(bundle), *REFSPECS], work, deadline)
     if p.returncode:
         raise Skip("unreadable bundle (git fetch from it failed): " + tail(p.stderr, 160))
-    heads = run_git(["-C", str(repo), "for-each-ref", "--format=%(refname:short)", "refs/heads/"], work, timeout)
+    p = run_git(["-C", str(repo), *FSCK], work, deadline)
+    if p.returncode:
+        raise Skip("git fsck --strict failed: " + tail(p.stderr or p.stdout, 160))
+    heads = run_git(["-C", str(repo), "for-each-ref", "--format=%(refname:short)", "refs/heads/"], work, deadline)
     branches = [b for b in heads.stdout.split() if b]
     if not branches:
         raise Skip("the bundle has no branches")
     return repo, branches
 
 
-def push_repo(gitea, repo, target, work, timeout, prune=True):
+def push_repo(gitea, repo, target, work, deadline, prune=True):
     """Push branches + tags (--prune: a branch gone from the bundle goes from Gitea too).
     The credentials travel in GIT_CONFIG_* environment variables, never in argv."""
     env = {}
@@ -282,7 +302,7 @@ def push_repo(gitea, repo, target, work, timeout, prune=True):
         env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraHeader",
                "GIT_CONFIG_VALUE_0": "Authorization: Basic " + cred}
     args = ["-C", str(repo), "push", "--quiet"] + (["--prune"] if prune else []) + [target, *REFSPECS]
-    p = run_git(args, work, timeout, env)
+    p = run_git(args, work, deadline, env)
     if p.returncode:
         raise Fail("git push: " + tail(gitea.scrub(p.stderr), 200))   # scrub first: a cut could split the token
 
@@ -311,7 +331,7 @@ def web_url(meta):
     return u if re.match(r"^https?://[^\s]+$", u) else ""
 
 
-def import_one(gitea, org, source, name, meta, holder, created, loaded, work, timeout, on_create):
+def import_one(gitea, org, source, name, meta, holder, created, loaded, work, deadline, on_create):
     """Returns 'imported' or 'refreshed'; raises Fail. `created` is True when the state file
     records that this run or an earlier one created the repo (trusted like the topic)."""
     local, branches = loaded
@@ -324,7 +344,10 @@ def import_one(gitea, org, source, name, meta, holder, created, loaded, work, ti
         raise Fail(f"{org}/{name} exists and was not made by the importer (no '{MARK_TOPIC}' topic); left alone")
     if repo is not None and holder:
         raise Fail(f"{org}/{name} holds {holder}; name collision, left alone")
-    if repo is not None and repo.get("website") and repo.get("website") != site:
+    # Only when the state file has no record that this repo is ours (it was lost): then a repo
+    # whose website is another source's URL is not ours to overwrite. With a record, upstream may
+    # simply have been renamed or transferred, and the URL changes with it.
+    if repo is not None and not created and repo.get("website") and repo.get("website").lower() != site.lower():
         raise Fail(f"{org}/{name} holds {repo.get('website')}, not {site or source}; left alone")
     unarchived, done = False, False
     try:
@@ -346,9 +369,9 @@ def import_one(gitea, org, source, name, meta, holder, created, loaded, work, ti
         if current and current not in branches:
             # Gitea refuses to delete its default branch: land the new branches, move the
             # default, then prune the old one.
-            push_repo(gitea, local, target, work, timeout, prune=False)
+            push_repo(gitea, local, target, work, deadline, prune=False)
             gitea.call("PATCH", f"/repos/{org}/{name}", dict(default_branch=want))
-        push_repo(gitea, local, target, work, timeout, prune=True)
+        push_repo(gitea, local, target, work, deadline, prune=True)
         body = dict(default_branch=want, description=desc, has_issues=False, has_wiki=False,
                     has_pull_requests=False, has_projects=False, archived=True)
         if site:
@@ -496,8 +519,9 @@ def cmd_run(a):
         subprocess.run(["git", "init", "--quiet", "--bare", str(verify_repo)], check=True,
                        capture_output=True, env=git_env(scratch))
         for _, src in todo:
-            left = hard - (time.monotonic() - start)
-            if org_ok is False or done >= a.max or time.monotonic() - start > a.time_budget or left < 60:
+            deadline = start + hard
+            left = deadline - time.monotonic()
+            if org_ok is False or done >= a.max or time.monotonic() - start > a.time_budget or left < min(60, hard / 2):
                 counts["deferred"] += 1
                 continue
             b, name, prev = bundles[src], names[src], repos.get(src) or {}
@@ -509,10 +533,10 @@ def cmd_run(a):
             repos[src] = {**prev, "source": src, "attempt_started": time.time()}
             save_state(sp, state)   # a run killed from here on puts this bundle at the back next time
             try:
-                meta = check_bundle(b, verify_repo, left)
+                meta = check_bundle(b, verify_repo, deadline)
                 work = Path(tempfile.mkdtemp(prefix="push-", dir=scratch))
                 try:
-                    loaded = load_bundle(b, work, hard - (time.monotonic() - start))
+                    loaded = load_bundle(b, work, deadline)
                     if org_ok is None:
                         try:
                             ensure_org(gitea, org)
@@ -530,14 +554,14 @@ def cmd_run(a):
                     done += 1
                     holder = next((k for k, v in repos.items() if k != src and isinstance(v, dict) and v.get("status") == "ok"
                                    and v.get("org") == org and str(v.get("name", "")).lower() == name.lower()), None)
-                    created = prev.get("created") == f"{org}/{name}"
+                    created = prev.get("created") == f"{org}/{name}" or (
+                        prev.get("status") == "ok" and prev.get("org") == org and prev.get("name") == name)
 
                     def on_create(src=src, name=name):
                         repos[src] = {**repos[src], "created": f"{org}/{name}"}
                         save_state(sp, state)
 
-                    kind = import_one(gitea, org, src, name, meta, holder, created, loaded, work,
-                                      hard - (time.monotonic() - start), on_create)
+                    kind = import_one(gitea, org, src, name, meta, holder, created, loaded, work, deadline, on_create)
                 finally:
                     shutil.rmtree(work, ignore_errors=True)
                 counts[kind] += 1
@@ -562,6 +586,9 @@ def cmd_run(a):
                 lines.append(f"SKIPPED {src}: {e}")
             except (Fail, subprocess.SubprocessError, OSError) as e:
                 msg = gitea.scrub(e)
+                if isinstance(e, OutOfTime):
+                    msg += (f" (bundle {b.stat().st_size / 1e6:.0f} MB); raise VALARK_GITEA_IMPORT_TIMEOUT "
+                            "(default 1800 s) for bundles this big")
                 counts["failed"] += 1
                 cur = {k: v for k, v in repos[src].items() if k != "attempt_started"}
                 if cur.get("status") == "ok":   # the last good copy is still browsable; retry the refresh

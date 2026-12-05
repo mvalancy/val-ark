@@ -13,7 +13,7 @@
 #      5c weekly refresh of mirrored tools, 5d weekly dev-stack mirror: apps before models, #347)
 #   6. top-up fill (bounded)      -> keep filling per the curation priority model
 #   7. functional verification    -> tools run, kiwix serves, fleet reachable
-#      (7b UI smoke, 7c content-moderation sweep)
+#      (7b UI smoke, 7c content-moderation sweep, 7d opt-in Gitea import of the source bundles)
 #   8. health report + coordination drop (8b self-heal snapshot)
 #   The step list in docs/LIBRARIAN.md "The 24/7 loop" is the full, current reference.
 #
@@ -364,6 +364,32 @@ devstack_mirror() {
     return 0
 }
 
+# --- step 7d: import the mirrored source bundles into Gitea, read-only (#387) ----------------
+# Opt-in: VALARK_GITEA_IMPORT=1 and VALARK_GITEA_IMPORT_BUNDLES=<the folder git_bundle_mirror.py
+# mirror --dest wrote>. `gitea.sh import` skips quietly while Gitea is not running, makes its
+# bot token once, then scripts/lib/gitea_import.py imports or refreshes at most
+# VALARK_GITEA_IMPORT_MAX bundles (20) and starts none after VALARK_GITEA_IMPORT_BUDGET_S (900 s);
+# the rest waits for the next cycle. A hard VALARK_GITEA_IMPORT_TIMEOUT (1800 s) caps one push
+# that hangs. Unchanged bundles cost one stat each. Fail-soft: never stops the cycle.
+gitea_import() {
+    [ "${VALARK_GITEA_IMPORT:-0}" = "1" ] || { log "gitea bundle import off (VALARK_GITEA_IMPORT=1 turns it on)"; return 0; }
+    [ -n "${VALARK_GITEA_IMPORT_BUNDLES:-}" ] || { log "${YELLOW}gitea bundle import skipped${NC}: set VALARK_GITEA_IMPORT_BUNDLES to the bundle folder"; return 0; }
+    [ -f "${STATE_DIR}/STOP" ] && { log "gitea bundle import skipped: STOP flag present"; return 0; }
+    local out rc=0
+    # 8>&- : nothing here should outlive the cycle, but never hand loop.lock to a child.
+    out=$(timeout "${VALARK_GITEA_IMPORT_TIMEOUT:-1800}" bash "${_DIR}/services/gitea.sh" import \
+            --bundles "$VALARK_GITEA_IMPORT_BUNDLES" 2>&1 8>&-) || rc=$?
+    mkdir -p "$LOG_DIR" 2>/dev/null; printf '%s\n' "$out" >> "${LOG_DIR}/gitea-import.log" 2>/dev/null
+    printf '%s\n' "$out" | grep -E '^(summary:|\[gitea\]|gitea import skipped)' | tail -2 | sed 's/^/    /'
+    case "$rc" in
+        0) ;;
+        3) log "gitea bundle import: more bundles wait for the next cycle" ;;
+        124|137) log "${YELLOW}gitea bundle import hit its ${VALARK_GITEA_IMPORT_TIMEOUT:-1800}s bound${NC}; it continues next cycle" ;;
+        *) log "${YELLOW}gitea bundle import had failures (exit $rc)${NC}; see ${LOG_DIR}/gitea-import.log" ;;
+    esac
+    return 0
+}
+
 # Dynamic UI smoke — exercise the web UI's controls and the "back to the ark"
 # header against the LIVE server (so the embedded library frame is covered too).
 # Best-effort: skipped cleanly if Playwright deps aren't installed.
@@ -530,6 +556,8 @@ loop_once() {
         _ms_e=$(printf '%s' "$_ms_out" | grep -oE 'errors [0-9]+' | grep -oE '[0-9]+$')
         heal_event moderation-error "Moderation could not quarantine ${_ms_e:-1} flagged upload(s) — still served; check permissions"
     fi
+
+    step "7d. import source bundles into Gitea (opt-in, VALARK_GITEA_IMPORT)"; gitea_import
 
     step "8. report + coordination"; bash "$LIBRARIAN" maintain >/dev/null 2>&1; coordination
     step "8b. self-heal snapshot (health.json + heal-events feed)"; write_health

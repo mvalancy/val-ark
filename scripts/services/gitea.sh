@@ -10,6 +10,7 @@
 #   gitea.sh stop | restart | status
 #   gitea.sh config                   # write/repair app.ini only (prints its path)
 #   gitea.sh adduser <name> [pass]    # create a login; the FIRST one is the site admin
+#   gitea.sh import [--bundles DIR]   # import the mirrored source bundles, read-only (#387)
 #
 # POSTURE
 #   - Always binds 127.0.0.1, whatever VALARK_BIND says (#317): the LAN reaches it only
@@ -352,6 +353,46 @@ cmd_adduser() {
     fi
 }
 
+# --- import the mirrored source bundles as read-only repos (#387) ---------------------------
+# A dedicated bot account (no password, no web sign-in) owns the `mirror` organisation and the
+# repos it holds. Its API token is made once with Gitea's own CLI and kept in import.token
+# (mode 600, never printed, never on a command line); scripts/lib/gitea_import.py reads it.
+IMPORT_USER="${VALARK_GITEA_IMPORT_USER:-valark-import}"
+IMPORT_TOKEN="${DATA_DIR}/import.token"
+
+_import_token() {
+    [ -s "$IMPORT_TOKEN" ] && return 0
+    _need_bin || return 1
+    write_config || return 1
+    printf '%s' "$IMPORT_USER" | grep -qE '^[A-Za-z0-9._-]{1,32}$' || { _err "invalid VALARK_GITEA_IMPORT_USER"; return 1; }
+    local out tok
+    if ! out=$("$BIN" admin user create --config "$INI" --work-path "$DATA_DIR" \
+            --username "$IMPORT_USER" --user-type bot \
+            --email "${IMPORT_USER}@${VALARK_GITEA_EMAIL_DOMAIN:-valark.lan}" 2>&1); then
+        case "$out" in
+            *"already exists"*) ;;
+            *) printf '%s\n' "$out" >> "$LOG_FILE"; _err "could not create the import account '${IMPORT_USER}' (see $LOG_FILE)"; return 1 ;;
+        esac
+    fi
+    # --raw prints only the token: it goes straight into the file, never to the terminal or log.
+    tok=$("$BIN" admin user generate-access-token --config "$INI" --work-path "$DATA_DIR" \
+            --username "$IMPORT_USER" --token-name "bundle-import-$(date +%s)" \
+            --scopes "write:organization,write:repository" --raw 2>>"$LOG_FILE" | tail -1 | tr -d '[:space:]')
+    printf '%s' "$tok" | grep -qE '^[0-9a-f]{40}$' || { _err "could not make the import token (see $LOG_FILE)"; return 1; }
+    ( umask 077; printf '%s\n' "$tok" > "${IMPORT_TOKEN}.tmp" ) && mv -f "${IMPORT_TOKEN}.tmp" "$IMPORT_TOKEN" \
+        && chmod 600 "$IMPORT_TOKEN" 2>/dev/null
+    _log "made the import token for '${IMPORT_USER}' (kept in ${IMPORT_TOKEN}, mode 600)"
+}
+
+# import [--bundles DIR] [--org NAME] [--max N] [--time-budget S]: see scripts/lib/gitea_import.py.
+cmd_import() {
+    if ! _is_running; then _log "import skipped: Gitea is not running ($0 start)"; return 0; fi
+    command -v python3 >/dev/null 2>&1 || { _log "import skipped: python3 not found"; return 0; }
+    _import_token || return 1
+    VALARK_STATE_DIR="$STATE_DIR" VALARK_GITEA_PORT="$GITEA_PORT" VALARK_GITEA_IMPORT_TOKEN_FILE="$IMPORT_TOKEN" \
+        VALARK_GITEA_IMPORT_USER="$IMPORT_USER" python3 "${PROJECT_ROOT}/scripts/lib/gitea_import.py" run "$@"
+}
+
 case "${1:-status}" in
     start)   cmd_start ;;
     stop)    cmd_stop ;;
@@ -359,5 +400,6 @@ case "${1:-status}" in
     status)  cmd_status ;;
     config)  write_config && echo "$INI" ;;
     adduser) shift; cmd_adduser "$@" ;;
-    *) echo "Usage: $0 {start|stop|restart|status|config|adduser <name> [pass]}" >&2; exit 2 ;;
+    import)  shift; cmd_import "$@" ;;
+    *) echo "Usage: $0 {start|stop|restart|status|config|adduser <name> [pass]|import [--bundles DIR]}" >&2; exit 2 ;;
 esac

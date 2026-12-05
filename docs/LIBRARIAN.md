@@ -605,6 +605,11 @@ from hints and how many were generated, and the run prints the totals.
 
 Anything without a picture gets a generated badge (initials or a modality glyph). Pictures are copied
 into `browse/thumbs/` (deduplicated, size-capped) so the catalog works without the repo next to it.
+Each page opens with a storybook scene about that section ([`docs/img/story/`](img/story/), drawn by
+`scripts/docs/story_art.py`): the voyage on the front page, a glasshouse for the models, a card catalogue for
+the library, a pegboard for the tools, the rescue kit for the installers, the parts sheet for the developer
+stack, a loading dock for software releases, a shelf of specimen jars for datasets and the rings of a log for
+source code. The run copies exactly those light/dark pairs into `browse/art/` and removes older ones.
 
 Only section directories are scanned (`state/`, `private/` and the repo's own code never appear);
 `*.part`, `*.tmp`, `.source.json` sidecars and dot files are skipped. Big trees stay cheap:

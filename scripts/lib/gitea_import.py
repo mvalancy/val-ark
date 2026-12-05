@@ -155,7 +155,7 @@ def check_bundle(bundle, scratch, timeout):
     p = subprocess.run(["git", "-C", str(scratch), "bundle", "verify", "--quiet", str(bundle)],
                        capture_output=True, text=True, timeout=timeout, env=git_env(scratch.parent))
     if p.returncode:
-        raise Skip("git bundle verify failed: " + (p.stderr or "").strip()[-160:])
+        raise Skip("git bundle verify failed: " + tail(p.stderr, 160))
     return meta
 
 
@@ -245,6 +245,11 @@ def git_env(home, extra=None):
     return env
 
 
+def tail(text, n=200):
+    """The end of git's stderr on one line (a summary line per bundle, never a multi-line dump)."""
+    return " ".join((text or "").split())[-n:]
+
+
 def run_git(args, cwd, timeout, env=None):
     return subprocess.run(["git", *GIT_SAFE, *args], cwd=str(cwd), env=git_env(cwd, env),
                           capture_output=True, text=True, timeout=max(1, timeout))
@@ -257,10 +262,10 @@ def load_bundle(bundle, work, timeout):
     repo = work / "repo.git"
     p = run_git(["init", "--quiet", "--bare", str(repo)], work, timeout)
     if p.returncode:
-        raise Fail("git init: " + p.stderr.strip()[-160:])
+        raise Fail("git init: " + tail(p.stderr, 160))
     p = run_git(["-C", str(repo), "fetch", "--quiet", "--no-tags", str(bundle), *REFSPECS], work, timeout)
     if p.returncode:
-        raise Skip("unreadable bundle (git fetch from it failed): " + p.stderr.strip()[-160:])
+        raise Skip("unreadable bundle (git fetch from it failed): " + tail(p.stderr, 160))
     heads = run_git(["-C", str(repo), "for-each-ref", "--format=%(refname:short)", "refs/heads/"], work, timeout)
     branches = [b for b in heads.stdout.split() if b]
     if not branches:
@@ -279,7 +284,7 @@ def push_repo(gitea, repo, target, work, timeout, prune=True):
     args = ["-C", str(repo), "push", "--quiet"] + (["--prune"] if prune else []) + [target, *REFSPECS]
     p = run_git(args, work, timeout, env)
     if p.returncode:
-        raise Fail("git push: " + gitea.scrub(p.stderr.strip()[-200:]))
+        raise Fail("git push: " + tail(gitea.scrub(p.stderr), 200))   # scrub first: a cut could split the token
 
 
 def pick_branch(meta, branches):
@@ -473,7 +478,8 @@ def cmd_run(a):
         prev = repos.get(src) or {}
         meta = read_provenance(b)
         fp = fingerprint(b, meta)
-        if prev.get("status") == "ok" and prev.get("name") == names[src] and all(prev.get(k) == v for k, v in fp.items()):
+        if prev.get("status") == "ok" and prev.get("org") == org and prev.get("name") == names[src] \
+                and all(prev.get(k) == v for k, v in fp.items()):
             counts["unchanged"] += 1
             continue
         if prev.get("skip_fp") == fp:   # still the same unverified/bad bundle: no second full read
@@ -523,11 +529,11 @@ def cmd_run(a):
                         continue
                     done += 1
                     holder = next((k for k, v in repos.items() if k != src and isinstance(v, dict) and v.get("status") == "ok"
-                                   and str(v.get("name", "")).lower() == name.lower()), None)
-                    created = prev.get("created") == name
+                                   and v.get("org") == org and str(v.get("name", "")).lower() == name.lower()), None)
+                    created = prev.get("created") == f"{org}/{name}"
 
                     def on_create(src=src, name=name):
-                        repos[src] = {**repos[src], "created": name}
+                        repos[src] = {**repos[src], "created": f"{org}/{name}"}
                         save_state(sp, state)
 
                     kind = import_one(gitea, org, src, name, meta, holder, created, loaded, work,
@@ -535,7 +541,7 @@ def cmd_run(a):
                 finally:
                     shutil.rmtree(work, ignore_errors=True)
                 counts[kind] += 1
-                repos[src] = dict(source=src, name=name, status="ok", created=name, **fingerprint(b, meta),
+                repos[src] = dict(source=src, org=org, name=name, status="ok", created=f"{org}/{name}", **fingerprint(b, meta),
                                   imported_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
                 lines.append(f"{kind.upper()} {src} -> {org}/{name}")
             except TokenRejected as e:

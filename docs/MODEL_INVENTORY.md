@@ -69,15 +69,21 @@ through the Librarian, which uses aria2 multi-connection (~3x faster, curl fallb
 |-------|-------|------|---------------|-------|
 | Qwen4-35B-A3B | UD-Q4_K_M (2 parts) + mmproj-F16 | 35.2 GB + 0.9 GB | 3B (MoE) | TOP PICK (2026-12): strong coding and agent work, reads images, Apache-2.0. Fits a 16-24 GB card with the experts in system RAM |
 
+It needs a llama.cpp build from 2026-08-27 or later, which added the `qwen4exp`
+architecture ([ggml-org/llama.cpp#27742](https://github.com/ggml-org/llama.cpp/pull/27742)).
+The fallback pin in `scripts/tools/llama-cpp.sh` (`b7824`) is older and cannot load it.
+
 Ollama users: `ollama run qwen4` pulls the same model (`qwen4:latest`, Q4_K_M, about 37 GB).
 To use it offline, copy Ollama's `models/` folder (`blobs/` and `manifests/`) from a machine
-that already pulled it into `~/.ollama/models` on the new one.
+that already pulled it into the models folder on the new one: `~/.ollama/models` for a
+per-user install, `/usr/share/ollama/.ollama/models` for the Linux service install, or
+wherever `OLLAMA_MODELS` points.
 
 ```bash
 llama-server \
     -m "$MODELS_DIR/llm/qwen4-35b-a3b/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf" \
     --mmproj "$MODELS_DIR/llm/qwen4-35b-a3b/mmproj-F16.gguf" \
-    -ngl 99 --n-cpu-moe 20 -c 32768
+    -ngl 99 --n-cpu-moe 20 -c 32768   # 24 GB card; raise --n-cpu-moe (up to 41) on 16 GB
 ```
 
 ### NVIDIA Nemotron Family

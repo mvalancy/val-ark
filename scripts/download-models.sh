@@ -509,7 +509,7 @@ download_llm_models() {
     # --- Qwen4 (2026-12): top pick for a gaming card ---
     # Qwen4-35B-A3B UD-Q4_K_M (~35 GB in 2 parts) + vision projector. MoE with 3B active params:
     # runs on a 16-24 GB card with the experts kept in system RAM (Ollama does this on its own;
-    # llama.cpp: --n-cpu-moe). Ollama's own package (qwen4:latest) is mirrored on the archive too.
+    # llama.cpp: --n-cpu-moe). Needs llama.cpp from 2026-08-27 or later (qwen4exp, ggml-org/llama.cpp#27742).
     hf_download_file "unsloth/Qwen4-35B-A3B-GGUF" \
         "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf" \
         "${LLM_DIR}/qwen4-35b-a3b"
@@ -1100,7 +1100,7 @@ download_tier2() {
     # Qwen4-35B-A3B first: the best model for a gaming card (2026-12).
     # Qwen4-35B-A3B UD-Q4_K_M (~35 GB in 2 parts) + vision projector. MoE with 3B active params:
     # runs on a 16-24 GB card with the experts kept in system RAM (Ollama does this on its own;
-    # llama.cpp: --n-cpu-moe). Ollama's own package (qwen4:latest) is mirrored on the archive too.
+    # llama.cpp: --n-cpu-moe). Needs llama.cpp from 2026-08-27 or later (qwen4exp, ggml-org/llama.cpp#27742).
     hf_download_file "unsloth/Qwen4-35B-A3B-GGUF" \
         "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf" \
         "${LLM_DIR}/qwen4-35b-a3b"

@@ -11,8 +11,8 @@ on the LAN can browse, search and clone the source from the web UI.
 
 Per bundle, in name order (a bundle that failed last time goes to the back of the queue):
   - skipped: no valid .source.json (UNVERIFIED: run git_bundle_mirror.py verify --adopt),
-    a size or sha256 that differs from it, or `git bundle verify` failing; .part files are
-    never looked at;
+    a size or sha256 that differs from it, `git bundle verify` failing, or a bundle git cannot
+    read in full (verify alone passes a truncated pack); .part files are never looked at;
   - unchanged: same size, mtime and sha256 as the last import -> no API call at all;
   - imported: create the repo in the org (POST /orgs/{org}/repos), tag it with the
     `valark-bundle-import` topic (PUT /repos/{o}/{r}/topics), push branches + tags from a bare
@@ -192,20 +192,27 @@ def run_git(args, cwd, env=None, timeout=6 * 3600):
                           cwd=str(cwd), env=base, capture_output=True, text=True, timeout=timeout)
 
 
-def push_bundle(gitea, bundle, target, work):
-    """Fetch the bundle's branches + tags into a bare temp repo (no checkout, hooks off) and
-    push them to target with --prune. Returns the bundle's branch names."""
+def load_bundle(bundle, work):
+    """Fetch the bundle's branches + tags into a bare temp repo (no checkout, hooks off).
+    This full read is the real integrity check: `git bundle verify` passes a truncated pack,
+    index-pack here does not. Raises Skip before any API call. Returns (repo, branches)."""
     repo = work / "repo.git"
     p = run_git(["init", "--quiet", "--bare", str(repo)], work)
     if p.returncode:
         raise Fail("git init: " + p.stderr.strip()[-160:])
     p = run_git(["-C", str(repo), "fetch", "--quiet", "--no-tags", str(bundle), *REFSPECS], work)
     if p.returncode:
-        raise Fail("git fetch from bundle: " + p.stderr.strip()[-160:])
+        raise Skip("unreadable bundle (git fetch from it failed): " + p.stderr.strip()[-160:])
     heads = run_git(["-C", str(repo), "for-each-ref", "--format=%(refname:short)", "refs/heads/"], work)
     branches = [b for b in heads.stdout.split() if b]
     if not branches:
-        raise Fail("the bundle has no branches")
+        raise Skip("the bundle has no branches")
+    return repo, branches
+
+
+def push_repo(gitea, repo, target, work):
+    """Push branches + tags with --prune (a branch gone from the bundle goes from Gitea too).
+    The credentials travel in GIT_CONFIG_* environment variables, never in argv."""
     env = {}
     if target.startswith(("http://", "https://")) and gitea.token:
         cred = base64.b64encode(f"{gitea.user}:{gitea.token}".encode()).decode()
@@ -214,7 +221,6 @@ def push_bundle(gitea, bundle, target, work):
     p = run_git(["-C", str(repo), "push", "--quiet", "--prune", target, *REFSPECS], work, env)
     if p.returncode:
         raise Fail("git push: " + gitea.scrub(p.stderr.strip()[-200:]))
-    return branches
 
 
 def pick_branch(meta, branches):
@@ -243,8 +249,9 @@ def push_target(gitea, org, name):
     return f"{gitea.url}/{org}/{name}.git"
 
 
-def import_one(gitea, org, source, name, bundle, meta, prev, work):
+def import_one(gitea, org, source, name, meta, prev, loaded, work):
     """Returns 'imported' or 'refreshed'; raises Fail."""
+    local, branches = loaded
     repo = gitea.call("GET", f"/repos/{org}/{name}", missing_ok=True)
     desc = ((meta.get("description") or f"Source of {source}")[:200] + DESC_SUFFIX)
     if repo is not None:
@@ -259,7 +266,7 @@ def import_one(gitea, org, source, name, bundle, meta, prev, work):
         kind = "imported"
         gitea.call("POST", f"/orgs/{org}/repos", dict(name=name, description=desc, private=False, auto_init=False))
         gitea.call("PUT", f"/repos/{org}/{name}/topics", dict(topics=[MARK_TOPIC]))
-    branches = push_bundle(gitea, bundle, push_target(gitea, org, name), work)
+    push_repo(gitea, local, push_target(gitea, org, name), work)
     gitea.call("PATCH", f"/repos/{org}/{name}", dict(
         default_branch=pick_branch(meta, branches), description=desc, website=meta.get("url") or "",
         has_issues=False, has_wiki=False, has_pull_requests=False, has_projects=False, archived=True))
@@ -356,6 +363,12 @@ def cmd_run(a):
             b, name, prev = bundles[src], names[src], repos.get(src) or {}
             try:
                 meta = check_bundle(b, scratch / "verify.git")
+                work = Path(tempfile.mkdtemp(prefix="push-", dir=scratch))
+                try:
+                    loaded = load_bundle(b, work)
+                except BaseException:
+                    shutil.rmtree(work, ignore_errors=True)
+                    raise
                 if org_ok is None:
                     try:
                         ensure_org(gitea, org)
@@ -365,12 +378,12 @@ def cmd_run(a):
                         lines.append(f"FAILED organisation {org}: {gitea.scrub(e)}")
                         counts["failed"] += 1
                 if not org_ok:
+                    shutil.rmtree(work, ignore_errors=True)
                     counts["deferred"] += 1
                     continue
                 done += 1
-                work = Path(tempfile.mkdtemp(prefix="push-", dir=scratch))
                 try:
-                    kind = import_one(gitea, org, src, name, b, meta, prev if prev.get("name") == name else None, work)
+                    kind = import_one(gitea, org, src, name, meta, prev if prev.get("name") == name else None, loaded, work)
                 finally:
                     shutil.rmtree(work, ignore_errors=True)
                 counts[kind] += 1

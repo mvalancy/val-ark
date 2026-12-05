@@ -16,6 +16,7 @@ later). See [README](README.md).
 
 | Date | Decision | Issue / Phase |
 |------|----------|---------------|
+| 2026‑12 | [Source bundles into Gitea: a bot-owned `mirror` organisation, archived repos, pushed from a bare temp repo](#202612--source-bundles-into-gitea-a-bot-owned-mirror-organisation-archived-repos-pushed-from-a-bare-temp-repo-387) | #387 |
 | 2026‑11 | [The rescue-boot pack: Rufus as a dev-stack row, the rescue ISOs as pinned `installers.tsv` rows](#202611--the-rescue-boot-pack-rufus-as-a-dev-stack-row-the-rescue-isos-as-pinned-installerstsv-rows-356) | #356 |
 | 2026‑11 | [arduino-cli + esptool as dev-stack rows; Arduino cores are not mirrored here](#202611--arduino-cli--esptool-as-dev-stack-rows-arduino-cores-are-not-mirrored-here-364) | #364 |
 | 2026‑11 | [pandoc + typst as dev-stack rows; typst @preview packages are not mirrored](#202611--pandoc--typst-as-dev-stack-rows-typst-preview-packages-are-not-mirrored-361) | #361 |
@@ -54,6 +55,71 @@ later). See [README](README.md).
 | — | [Earlier project facts (fleet, curation)](#earlier-project-facts-fleet-curation) | — |
 
 ---
+
+## 2026‑12 — Source bundles into Gitea: a bot-owned `mirror` organisation, archived repos, pushed from a bare temp repo (#387)
+
+- **Context:** `git_bundle_mirror.py` keeps hundreds of full-history bundles, and #346 put Gitea on
+  the box. A bundle can be cloned but not browsed or searched. Gitea's own "migrate" needs a URL
+  (and the network), and a Gitea pull mirror would try to reach upstream.
+- **Decision:** `scripts/lib/gitea_import.py`, run by `gitea.sh import` and the opt-in loop step
+  `7d` (`VALARK_GITEA_IMPORT=1`, `VALARK_GITEA_IMPORT_BUNDLES`). Per verified bundle: create the
+  repo through the API (`POST /orgs/{org}/repos`, `auto_init` false), tag it with the
+  `valark-bundle-import` topic (`PUT /repos/{o}/{r}/topics`), `git push --prune` branches + tags
+  from a bare temp repo fetched from the bundle, then one `PATCH /repos/{o}/{r}` with
+  `default_branch`, issues/wiki/PRs/projects off and `archived: true`. A newer bundle:
+  `PATCH archived:false`, push, `PATCH archived:true`. Endpoints and fields checked against the
+  v28.4.0 swagger (`templates/swagger/v1-swagger.generated.json`) and source (`routers/api/v1`).
+- **Why these choices:**
+  - **Explicit `refs/heads/*` + `refs/tags/*` with `--prune`, not `--mirror`:** the bundles
+    hold only branches and tags, and `--mirror` would also try `refs/pull/*`-style refs that
+    Gitea reserves. `--prune` keeps the refresh exact for branches and tags.
+  - **A bot account owns it** (`gitea admin user create --user-type bot`, no password, no web
+    sign-in; token from `admin user generate-access-token --raw` with only
+    `write:organization,write:repository`). #386 gave Gitea no API token; the CLI against the same
+    `app.ini` is what `adduser` already uses. The token lives in `import.token` (600), is sent as
+    a header (API) or via `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0`/`GIT_CONFIG_VALUE_0` (git), and is
+    scrubbed from any error text.
+  - **Ownership marks, checked before every write:** the topic on each repo and a phrase in the
+    organisation's description. A same-name repo without the topic, or an organisation without
+    the phrase, is never written to. The topic is set before archiving: Gitea refuses
+    `PUT …/topics` on an archived repo (423, `mustNotBeArchived`); `PATCH` is allowed on one.
+  - **Names:** `owner--repo` when both parts are plain and the result is a usable Gitea name
+    (`[-.\w]`, no `..`, not `.`/`..`/`-`, not `*.git|*.wiki|*.rss|*.atom`, ≤ 100); otherwise a
+    cleaned stem + `-<8 hex of sha1(owner/repo)>`. GitHub owners cannot contain `--`, so the
+    plain form splits at its first `--` and stays one-to-one; a case-only clash (Gitea names
+    ignore case) hashes all but the first in sorted order.
+  - **Idempotent and cheap:** a state file (`state/gitea-import.json`) keyed by size, mtime_ns
+    and the provenance sha256. Unchanged → no API call at all; a bundle that keeps failing its
+    checks is not re-read until it changes. Changed → full checks (provenance size + sha256,
+    `git bundle verify`, a full `git fetch`, since verify alone passes a truncated pack) before
+    any API write.
+  - **Bounded** by count (`VALARK_GITEA_IMPORT_MAX`, 20) and time (`_BUDGET_S`, 900 s), exit 3
+    when work is left; failures go to the back of the next run's queue so one bad bundle cannot
+    starve the rest.
+  - **After review (#428):** a refresh whose bundle lost Gitea's default branch (upstream
+    `master` → `main`) pushes without `--prune`, moves `default_branch`, then pushes with
+    `--prune` (Gitea's pre-receive refuses to delete the default, which failed the whole push
+    and left the repo un-archived); everything after un-archive / create sits in a `finally`
+    that archives again. SIGTERM becomes `SystemExit` so cleanup runs; scratch lives under
+    `STATE_DIR/gitea-import.tmp` (not `/tmp`) and is wiped at start; `attempt_started` is saved
+    before the fetch so a cut-off bundle goes to the back; every git call is held to the hard
+    limit. A bundle starts only with 2 × its size + the reserve free (`valark_reserve_bytes`,
+    passed in by `gitea.sh`). No redirects (urllib keeps `Authorization` on one), a plain-http
+    URL must be loopback, `http.followRedirects=false`, no user/system git config or credential
+    helper. Objects are checked by `git fsck --strict` (with the zeroPaddedFilemode / badTimezone /
+    missingSpaceBeforeDate ignores) on the fetched copy, before any API call: git < 2.46 ignores
+    `fetch.fsckObjects` for a bundle (a `.git` tree entry was accepted) and plain `fsck` only
+    warns about it. `fetch.fsckObjects` stays on for newer git. The fsck costs time and RAM on
+    very large repos and runs under the same deadline. The website guard applies only when the
+    state file has no record of the repo (state lost) and compares case-insensitively, so an
+    upstream rename or transfer does not block refreshes. A 401/403 on `/version` (REQUIRE_SIGNIN) counts as running.
+    The state file records `created` before the topics call, and the org per repo (a new org
+    re-imports). One run at a time (flock). Token: a fixed name, the account must be a bot
+    (`admin user list` Type column), a 401 → exit 77 → `gitea.sh` re-mints once; Gitea 28.4 has
+    no CLI to delete a token and its API needs a password a bot lacks, so a taken name gets a
+    dated one and the step prints the site-admin `DELETE /users/{u}/tokens/{name}` command.
+- **Not verified against a real Gitea yet:** tested with a stub that serves the API and git
+  over HTTP (`git http-backend`) with a Gitea-like pre-receive (`tests/test-gitea-import.sh`).
 
 ## 2026‑11 — The rescue-boot pack: Rufus as a dev-stack row, the rescue ISOs as pinned `installers.tsv` rows (#356)
 **Context:** the gap asked for USB writers on every platform plus SystemRescue, Clonezilla and

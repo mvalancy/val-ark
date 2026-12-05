@@ -242,7 +242,8 @@ flowchart TD
     FILL --> FUNC["7. Functional verification<br/>verify.sh: tools run, kiwix serves,<br/>tiny LLM infers, fleet reachable"]
     FUNC --> UISMOKE["7b. UI smoke<br/>dynamic controls + back-to-ark nav"]
     UISMOKE --> MOD["7c. Moderation sweep<br/>quarantine flagged uploads"]
-    MOD --> REPORT["8. Report + coordination<br/>librarian maintain"]
+    MOD --> GIMP["7d. Gitea bundle import (opt-in)<br/>source bundles as read-only repos"]
+    GIMP --> REPORT["8. Report + coordination<br/>librarian maintain"]
     REPORT --> SNAP["8b. Self-heal snapshot<br/>state/selfheal.json + heal-events.jsonl"]
     SNAP --> DONE([cycle complete])
 ```

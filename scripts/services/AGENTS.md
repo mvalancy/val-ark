@@ -14,7 +14,7 @@ community service won't start, misbehaves behind the proxy, or needs a new arch.
 | `mail.sh` | maddy + alps | alps webmail `1323` (proxied); maddy SMTP `587`, IMAP `143`, MX `25` | `/app/mail/` | Local-community email (no outbound relay/federation); auth mandatory |
 | `forum.sh` | NodeBB + Redis | NodeBB `4567` (proxied); Redis `6379` | `/app/forum/` | Message-board forum (ActivityPub disabled); Redis-backed, self-registration at `/app/forum/register` |
 | `paste.sh` | MicroBin (single Rust binary) | `8085` (proxied) | `/app/paste/` | Pastebin + file-upload + URL-shortener; HTTP Basic + admin password |
-| `gitea.sh` | Gitea (single Go binary, SQLite) | `3300` (proxied, `VALARK_GITEA_PORT`) | `/app/gitea/` | Git forge + package registries; registration off, `adduser` (first login = site admin); `config` writes `app.ini` only |
+| `gitea.sh` | Gitea (single Go binary, SQLite) | `3300` (proxied, `VALARK_GITEA_PORT`) | `/app/gitea/` | Git forge + package registries; registration off, `adduser` (first login = site admin); `config` writes `app.ini` only; `import` puts the source bundles in as read-only repos (bot token in `import.token`, #387) |
 | `seaweedfs.sh` | SeaweedFS `weed` (all-in-one) | master `9333`, volume `8085`, filer `8889`, s3 `8333` | *(not proxied — backend infra)* | Object/blob storage node (master+volume+filer+S3) for the mesh |
 
 ## How to work here

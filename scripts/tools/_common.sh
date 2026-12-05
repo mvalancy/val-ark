@@ -715,6 +715,38 @@ Online fallback: flatpak install flathub <app>, or the upstream download page."
 }
 
 # Create an install instructions file for package-managed tools
+# cuda_build_hint DIR NAME ARCH CUDA_FLAG BINARIES: the INSTALL.txt beside a source clone that must
+# be compiled on the box (no upstream CUDA build for arm64), naming the CMake + Ninja the Ark
+# mirrors in its developer stack (#353), so a box with no internet and no cmake can still build.
+# ARCH is aarch64 or x86_64 (the CMake / Ninja file names); CUDA_FLAG the project's own switch.
+cuda_build_hint() {
+    local dir="$1" name="$2" arch="$3" flag="$4" bins="$5" ninja_zip="ninja-linux.zip"
+    [ "$arch" = aarch64 ] && ninja_zip="ninja-linux-aarch64.zip"
+    write_install_hint "$dir" "$name" "${name} (Linux ${arch}): build it from the source in this folder.
+There is no upstream ${arch} CUDA build, so it is compiled on the box. Nothing below needs the internet.
+
+1. CMake and Ninja. Skip this if 'cmake --version' and 'ninja --version' already work.
+   Otherwise take them from the Ark: Library > Developer stack > CMake and Ninja, or on its disk:
+     <data root>/val-ark/dev-stack/toolchains/Kitware/CMake/<version>/cmake-<version>-linux-${arch}.tar.gz
+     <data root>/val-ark/dev-stack/toolchains/ninja-build/ninja/<version>/${ninja_zip}
+   Unpack them into your home folder and put them on the PATH:
+     mkdir -p ~/opt/bin
+     tar -xzf cmake-*-linux-${arch}.tar.gz -C ~/opt
+     unzip -o ${ninja_zip} -d ~/opt/bin
+     export PATH=\"\$(ls -d ~/opt/cmake-*/bin | tail -1):\$HOME/opt/bin:\$PATH\"
+   (On Ubuntu the Ark's offline 'dev-toolchain' APT set has cmake and ninja-build too.)
+
+2. Configure and build, from this folder:
+     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${flag} -DCMAKE_CUDA_ARCHITECTURES=<arch>
+     cmake --build build -j\$(nproc)
+   <arch>: 87 for Jetson Orin, 110 for Jetson Thor, 121 for GB10, native for the GPU in this box.
+   CUDA needs nvcc on the PATH
+   (JetPack / the CUDA toolkit: /usr/local/cuda/bin). For a CPU-only build leave out
+   ${flag} and -DCMAKE_CUDA_ARCHITECTURES.
+
+3. The programs land in build/bin/: ${bins}"
+}
+
 write_install_hint() {
     local dest_dir="$1"
     local tool_name="$2"

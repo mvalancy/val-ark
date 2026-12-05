@@ -42,6 +42,8 @@ download_sd_cpp() {
     # Linux arm64: clone source (build from source)
     clone_repo "https://github.com/leejet/stable-diffusion.cpp.git" "$TAG" \
         "$TOOLS_DIR/linux-arm64/sd-cpp" "sd.cpp source (linux-arm64)"
+    cuda_build_hint "$TOOLS_DIR/linux-arm64/sd-cpp" "stable-diffusion.cpp" aarch64 "-DSD_CUDA=ON" \
+        "sd-cli, sd-server"
 
     # Clone to sources dir
     clone_repo "https://github.com/leejet/stable-diffusion.cpp.git" "$TAG" \

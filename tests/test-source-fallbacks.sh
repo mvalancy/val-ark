@@ -104,5 +104,24 @@ for r in inkscape/inkscape blender/blender KDE/kdenlive KiCad/kicad-source-mirro
     grep -q "^[0-9]*|$r|" "$ROOT/data/source-repos.tsv" && pass || fail "data/source-repos.tsv lacks $r"
 done
 
+# 5. cuda_build_hint (#353): the arm64 source clones of llama.cpp / whisper.cpp / sd.cpp say how to
+# build with the CMake + Ninja the Ark mirrors in its developer stack, by their real file names.
+run 'cuda_build_hint "$TOOLS_DIR/linux-arm64/cbh" "Demo.cpp" aarch64 "-DDEMO_CUDA=ON" "demo-cli"' >/dev/null 2>&1
+H3="$(find "$T/data" -path '*linux-arm64/cbh/INSTALL.txt' | head -1)"
+for want in "Demo.cpp (Linux aarch64)" "Library > Developer stack > CMake and Ninja" \
+            "dev-stack/toolchains/Kitware/CMake/<version>/cmake-<version>-linux-aarch64.tar.gz" \
+            "dev-stack/toolchains/ninja-build/ninja/<version>/ninja-linux-aarch64.zip" \
+            "tar -xzf cmake-*-linux-aarch64.tar.gz -C ~/opt" "unzip -o ninja-linux-aarch64.zip -d ~/opt/bin" \
+            "-G Ninja" "-DDEMO_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=<arch>" "87 for Jetson Orin" "121 for GB10" "build/bin/: demo-cli"; do
+    grep -qF -- "$want" "$H3" 2>/dev/null && pass || fail "cuda hint must mention: $want"
+done
+run 'cuda_build_hint "$TOOLS_DIR/linux-x86_64/cbh" "Demo.cpp" x86_64 "-DDEMO_CUDA=ON" "demo-cli"' >/dev/null 2>&1
+grep -qF "ninja-linux.zip -d" "$(find "$T/data" -path '*linux-x86_64/cbh/INSTALL.txt' | head -1)" 2>/dev/null && pass || fail "x86_64 cuda hint must name ninja-linux.zip"
+for s in llama-cpp:aarch64:-DGGML_CUDA=ON whisper-cpp:aarch64:-DGGML_CUDA=ON whisper-cpp:x86_64:-DGGML_CUDA=ON sd-cpp:aarch64:-DSD_CUDA=ON; do
+    IFS=: read -r tool arch flag <<< "$s"
+    grep -qE "cuda_build_hint .*/linux-$([ "$arch" = aarch64 ] && echo arm64 || echo x86_64)/$tool\" .* $arch \"$flag\"" "$ROOT/scripts/tools/$tool.sh" \
+        && pass || fail "scripts/tools/$tool.sh must write the $arch CUDA build hint ($flag)"
+done
+
 echo "source-fallbacks: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

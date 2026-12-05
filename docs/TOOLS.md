@@ -482,17 +482,26 @@ hint says so and points at the x86_64 AppImage or OrcaSlicer (which ships arm64 
 
 ## Build From Source
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/story/recipe-dark.svg">
+  <img src="img/story/recipe-light.svg" width="100%" alt="Storybook scene: The recipe card. A recipe card for GPU llama.cpp, whisper.cpp and sd.cpp on an arm64 box with no internet: gather the source, CMake and Ninja from the Ark, configure with Ninja, build; the programs come out in build/bin/.">
+</picture>
+
 There is **no upstream prebuilt aarch64 CUDA binary** for llama.cpp, whisper.cpp, or
 stable-diffusion.cpp, so GPU acceleration on Jetson / GB10 requires a source build.
 `scripts/download-tools.sh` clones the source repos; you then compile with the right
 acceleration flag for your platform. A box with no CMake gets it, and Ninja, from
 **Library ▸ Developer stack** (`dev-stack/toolchains/Kitware/CMake/` and
-`dev-stack/toolchains/ninja-build/ninja/` on the disk; each has an `INSTALL.txt`):
+`dev-stack/toolchains/ninja-build/ninja/` on the disk; each has an `INSTALL.txt`). The
+`INSTALL.txt` beside each arm64 source clone (`tools/linux-arm64/{llama-cpp,whisper-cpp,sd-cpp}/`)
+walks through it: unpack those two, configure with Ninja, build. stable-diffusion.cpp spells the
+CUDA switch `-DSD_CUDA=ON`:
 
 | Platform | Flag | Notes |
 |----------|------|-------|
 | Jetson Orin | `-DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=87` | SM 8.7 |
-| Jetson Thor / GB10 | `-DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=110` | Blackwell |
+| Jetson Thor | `-DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=110` | Blackwell (SM 11.0) |
+| GB10 (DGX Spark) | `-DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=121` | Blackwell (SM 12.1) |
 | Linux x86_64 | `-DGGML_CUDA=ON` | CUDA auto-detect; CPU build also auto-tunes AVX2/AVX-512/FMA |
 | macOS | `-DGGML_METAL=ON` | Metal (llama.cpp / sd.cpp prebuilt already include it) |
 

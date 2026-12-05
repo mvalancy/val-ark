@@ -1830,6 +1830,104 @@ def metro(t, theme, h):
     return ''.join(p)
 
 
+RECIPE = {   # a kitchen wall: tiles, a pinned index card, a stove
+    'dark': dict(tile='#1b2430', tile2='#16202a', grout='#26323f', card='#f1e6cc', cardline='#b9c9de', pin='#ef4444',
+                 jar='#9cc7e8', lid='#8a6a3f', oven='#3a4654', oven2='#2b3541', glow='#fb923c', loaf='#d6a25a', crust='#a8702e'),
+    'light': dict(tile='#f3efe6', tile2='#ebe5d8', grout='#d9d1bf', card='#fffaf0', cardline='#a9c3e0', pin='#dc2626',
+                  jar='#bfe0f5', lid='#b08850', oven='#cfd6dd', oven2='#b6c0ca', glow='#f97316', loaf='#e3b06a', crust='#b7792f'),
+}
+RECIPE_STEPS = (
+    ('Gather', 'CMake + Ninja from Library > Developer stack (or the dev-toolchain APT set)'),
+    ('Mix', 'cmake -S . -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=<arch>'),
+    ('Bake', 'cmake --build build -j$(nproc): 87 Orin, 110 Thor, 121 GB10'),
+)
+RECIPE_LOAVES = ('llama-cli', 'whisper-cli', 'sd-cli')
+
+
+def recipe(t, theme, h):
+    """Building from source: a recipe card pinned to a kitchen wall. Ingredients in jars (the
+    source clone, CMake, Ninja, all from the Ark), three numbered steps, and a stove whose oven
+    turns the dough into the programs. No shop (internet) in the picture: everything is in the
+    pantry already."""
+    c = RECIPE[theme]
+    ink, line = t['ink'], t['line']
+    p = [f'<defs><pattern id="tiles" width="60" height="60" patternUnits="userSpaceOnUse">'
+         f'<rect width="60" height="60" fill="{c["tile"]}"/><rect x="2" y="2" width="56" height="56" fill="{c["tile2"]}"/>'
+         f'<path d="M0 0H60V60" fill="none" stroke="{c["grout"]}" stroke-width="2"/></pattern>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath>'
+         f'<radialGradient id="ovn"><stop offset="0" stop-color="{c["glow"]}" stop-opacity=".95"/>'
+         f'<stop offset="1" stop-color="{c["glow"]}" stop-opacity=".15"/></radialGradient></defs>',
+         '<style>.heat{animation:heat 2.6s ease-in-out infinite alternate}@keyframes heat{from{opacity:.55}to{opacity:1}}'
+         '.steam{animation:steam 4s ease-out infinite}@keyframes steam{0%{opacity:0;transform:translateY(8px)}40%{opacity:.7}100%{opacity:0;transform:translateY(-26px)}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#tiles)"/>',
+         f'<rect x="0" y="{h - 70}" width="{W}" height="70" fill="{t["wood2"]}"/><rect x="0" y="{h - 74}" width="{W}" height="8" fill="{t["wood"]}"/>']
+    # the card, pinned, slightly turned
+    cx0, cy0, cw, chh = 56, 112, 690, 330
+    lines = ''.join(f'<path d="M{cx0 + 20} {cy0 + 70 + k * 26}H{cx0 + cw - 20}" stroke="{c["cardline"]}" stroke-width="1"/>' for k in range(10))
+    card = [f'<rect x="{cx0 + 6}" y="{cy0 + 8}" width="{cw}" height="{chh}" rx="4" fill="#000" opacity=".18"/>',
+            f'<rect x="{cx0}" y="{cy0}" width="{cw}" height="{chh}" rx="4" fill="{c["card"]}" stroke="{ink}" stroke-width="1.5"/>',
+            f'<path d="M{cx0 + 20} {cy0 + 48}H{cx0 + cw - 20}" stroke="{c["pin"]}" stroke-width="1.5"/>', lines,
+            f'<text x="{cx0 + 24}" y="{cy0 + 36}" style="font:italic 700 22px Georgia,serif;fill:#1f2328">GPU llama.cpp, whisper.cpp, sd.cpp</text>',
+            f'<text x="{cx0 + cw - 22}" y="{cy0 + 36}" class="e" style="font:italic 13px Georgia,serif;fill:#4b5563">serves any arm64 box, no internet</text>']
+    for i, (verb, what) in enumerate(RECIPE_STEPS):
+        y = cy0 + 92 + i * 78
+        card.append(f'<circle cx="{cx0 + 40}" cy="{y}" r="17" fill="none" stroke="{ACCENTS[i]}" stroke-width="2.5"/>'
+                    f'<text x="{cx0 + 40}" y="{y + 6}" class="m" style="font:700 17px Georgia,serif;fill:#1f2328">{i + 1}</text>'
+                    f'<text x="{cx0 + 70}" y="{y + 6}" style="font:italic 700 19px Georgia,serif;fill:#1f2328">{esc(verb)}</text>'
+                    f'<text x="{cx0 + 70}" y="{y + 32}" style="font:12px ui-monospace,Menlo,monospace;fill:#374151">{esc(what)}</text>')
+    card.append(f'<text x="{cx0 + 24}" y="{cy0 + chh - 18}" style="font:italic 13px Georgia,serif;fill:#4b5563">'
+                f'Full recipe: the INSTALL.txt beside each arm64 source folder. sd.cpp says -DSD_CUDA=ON.</text>')
+    p.append(f'<g transform="rotate(-1.5 {cx0 + cw / 2} {cy0})">{"".join(card)}'
+             f'<circle cx="{cx0 + cw / 2}" cy="{cy0 + 6}" r="8" fill="{c["pin"]}" stroke="{ink}" stroke-width="1.5"/></g>')
+    # the pantry shelf: three jars of ingredients, all already on the Ark
+    sy = h - 96
+    p.append(f'<rect x="60" y="{sy}" width="660" height="12" rx="3" fill="{t["wood"]}" stroke="{ink}" stroke-width="1.5"/>')
+    for i, (lab, sub) in enumerate((('source', 'tools/linux-arm64/'), ('CMake', 'dev-stack/'), ('Ninja', 'dev-stack/'))):
+        jx = 140 + i * 220
+        fill = (f'<g stroke="{ink}" stroke-width="1"><rect x="{jx - 30}" y="{sy - 56}" width="22" height="14" fill="{ACCENTS[3]}"/>'
+                f'<rect x="{jx - 4}" y="{sy - 60}" width="22" height="18" fill="{ACCENTS[1]}"/><rect x="{jx + 20}" y="{sy - 52}" width="14" height="10" fill="{ACCENTS[5]}"/></g>'
+                if i == 0 else
+                f'<path d="M{jx - 26} {sy - 40}l14 -26l14 26z" fill="{ACCENTS[4]}" stroke="{ink}" stroke-width="1"/>'
+                f'<path d="M{jx + 2} {sy - 40}l14 -26l14 26z" fill="{ACCENTS[0]}" stroke="{ink}" stroke-width="1"/>'
+                if i == 1 else
+                ''.join(f'<path d="M{jx - 24 + k * 16} {sy - 42}l8 -18l8 18" fill="none" stroke="{ACCENTS[2]}" stroke-width="3"/>' for k in range(3)))
+        p.append(f'<rect x="{jx - 58}" y="{sy - 112}" width="116" height="112" rx="14" fill="{c["jar"]}" fill-opacity=".35" stroke="{ink}" stroke-width="2"/>'
+                 f'{fill}<rect x="{jx - 48}" y="{sy - 124}" width="96" height="16" rx="4" fill="{c["lid"]}" stroke="{ink}" stroke-width="1.5"/>'
+                 f'<rect x="{jx - 52}" y="{sy - 100}" width="104" height="34" rx="3" fill="{c["card"]}" stroke="{ink}" stroke-width="1"/>'
+                 f'<text x="{jx}" y="{sy - 86}" class="m" style="font:italic 700 13px Georgia,serif;fill:#1f2328">{lab}</text>'
+                 f'<text x="{jx}" y="{sy - 72}" class="m" style="font:9.5px ui-monospace,monospace;fill:#4b5563">{sub}</text>')
+    # the stove: an oven whose window glows, and the finished programs cooling on a rack
+    ox, oy = 800, 196
+    p.append(f'<rect x="{ox}" y="{oy}" width="330" height="290" rx="10" fill="{c["oven"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="{ox}" y="{oy}" width="330" height="46" rx="10" fill="{c["oven2"]}" stroke="{ink}" stroke-width="2.5"/>'
+             + ''.join(f'<g transform="translate({ox + 50 + k * 56} {oy + 23})"><circle r="12" fill="{t["halo"]}" stroke="{ink}" stroke-width="2"/>'
+                       f'<path d="M0 0V-9" stroke="{ink}" stroke-width="2.5" stroke-linecap="round" transform="rotate({40 + k * 50})"/></g>' for k in range(4))
+             + f'<rect x="{ox + 30}" y="{oy + 74}" width="270" height="150" rx="12" fill="{c["oven2"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="{ox + 48}" y="{oy + 92}" width="234" height="114" rx="8" fill="url(#ovn)" class="heat"/>'
+             f'<path d="M{ox + 48} {oy + 92}h234v114h-234z" fill="none" stroke="{ink}" stroke-width="1.5"/>'
+             f'<path d="M{ox + 80} {oy + 64}h170" stroke="{ink}" stroke-width="6" stroke-linecap="round"/>'
+             f'<ellipse cx="{ox + 165}" cy="{oy + 180}" rx="58" ry="20" fill="{c["loaf"]}" stroke="{c["crust"]}" stroke-width="3"/>'
+             f'<text x="{ox + 165}" y="{oy + 128}" class="m" style="font:12px ui-monospace,monospace;fill:#1f2328">build/</text>'
+             + ''.join(f'<path d="M{ox + 120 + k * 45} {oy - 6}q-8 -14 0 -28q8 -14 0 -28" fill="none" stroke="{t["muted"]}" stroke-width="2.5" '
+                       f'stroke-linecap="round" class="steam" style="animation-delay:{k * 1.3:.1f}s"/>' for k in range(3)))
+    # the rack: build/bin/, the loaves out of the oven
+    ry = h - 112
+    p.append(f'<path d="M{ox + 20} {ry}H{ox + 310}" stroke="{ink}" stroke-width="3"/>'
+             + ''.join(f'<path d="M{ox + 30 + k * 28} {ry}v8" stroke="{ink}" stroke-width="2"/>' for k in range(11))
+             + f'<text x="{ox + 165}" y="{ry + 24}" class="xs m h">build/bin/: the programs, ready to run</text>')
+    for k, name in enumerate(RECIPE_LOAVES):
+        lx = ox + 70 + k * 95
+        p.append(f'<g class="pop" style="animation-delay:{.6 + k * .5:.1f}s"><ellipse cx="{lx}" cy="{ry - 16}" rx="40" ry="16" fill="{c["loaf"]}" stroke="{c["crust"]}" stroke-width="2.5"/>'
+                 + ''.join(f'<path d="M{lx - 18 + j * 14} {ry - 26}l8 8" stroke="{c["crust"]}" stroke-width="2"/>' for j in range(3))
+                 + f'<text x="{lx}" y="{ry - 40}" class="sm m h">{name}</text></g>')
+    # a dough ball travelling from the shelf into the oven
+    p.append(f'<circle r="12" fill="{c["loaf"]}" stroke="{c["crust"]}" stroke-width="2" class="go" '
+             f'style="offset-path:path(\'M580 {sy - 130}C690 {sy - 200} 760 {oy + 330} {ox + 165} {oy + 180}\');animation-duration:7s"/>')
+    p.append(text(600, h - 30, 'lb h m', 'No upstream CUDA build for arm64: the Ark carries the source, the compiler kit and the recipe'))
+    p.append('</g>')
+    return ''.join(p)
+
+
 SCENES = {
     'voyage': dict(
         chapter='Chapter 1', title='One Ark, end to end', h=560, draw=voyage, site_chapter='The whole Ark',
@@ -1953,6 +2051,16 @@ SCENES = {
                'with Ventoy, copy several ISO files on and pick one when the PC starts. Below it, one vial per rescue '
                'image: ' + ' '.join(f'{name} ({size}): {" ".join(lines)}' for name, size, lines, _ in KIT_VIALS)
              + ' On the Ark they are in the installers/rescue/ folder, with the other OS installers.',
+        used=['docs/TOOLS.md']),
+    'recipe': dict(
+        chapter='Build from source', title='The recipe card', h=700, draw=recipe,
+        desc='A recipe card pinned to a kitchen wall, with a pantry shelf and a stove. The card is titled GPU llama.cpp, '
+             'whisper.cpp, sd.cpp, for any arm64 box with no internet. Three jars on the shelf hold the ingredients, all on the Ark: '
+             'the source (tools/linux-arm64/), CMake and Ninja (dev-stack/toolchains). The steps: '
+             + '; '.join(f'{i + 1}. {verb}: {what}' for i, (verb, what) in enumerate(RECIPE_STEPS))
+             + '. The full recipe is the INSTALL.txt beside each arm64 source folder; stable-diffusion.cpp spells its switch '
+               '-DSD_CUDA=ON. Dough travels from the shelf into the oven, whose window glows; out on the rack, build/bin/, '
+               'cool the programs: ' + ', '.join(RECIPE_LOAVES) + '.',
         used=['docs/TOOLS.md']),
     'metro': dict(
         chapter='OS installers', title='The line map', h=560, draw=metro,

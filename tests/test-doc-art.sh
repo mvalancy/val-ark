@@ -11,7 +11,8 @@
 #   3. none carries a <script>, an external href/url() or an event handler;
 #   4. each honours prefers-reduced-motion and stays under the size budget;
 #   5. every scene is embedded as a <picture> (dark <source> + light <img> with
-#      alt text, same scene) somewhere, and every popup/ reference resolves;
+#      alt text, same scene) somewhere, and every popup/ reference resolves; a story
+#      scene used only by the static browse site (used= 'site:<page>', #424) is exempt;
 #   6. every tracked human-facing doc is on DOC_TREE, the generated docs tree
 #      (checked by --check in step 1; nested AGENTS.md, .github/ and .agents/
 #      skills are exempt).
@@ -95,9 +96,14 @@ for md in mds:
             print(f'FAIL: {md}: a doc-art <picture> needs a dark <source> and a light <img alt="..."> of the same scene'); bad += 1
             continue
         paired.add(dark.group(1))
-for s in sorted(scenes - paired):
+# A storybook scene whose used= is only 'site:<page>' heads a page of the static browse site
+# instead of a doc (#424); story_art.py --check (step 1) holds static_site.py to that list.
+listed = subprocess.run([sys.executable, 'scripts/docs/story_art.py', '--list'], capture_output=True, text=True).stdout
+site_only = {'story/' + ln.split('\t')[0] for ln in listed.splitlines()
+             if '\t' in ln and all(u.strip().startswith('site:') for u in ln.split('\t', 1)[1].split(','))}
+for s in sorted(scenes - paired - site_only):
     print(f'FAIL: scene {s} is not used as a light+dark <picture> pair in any doc'); bad += 1
-print(f'{len(scenes)} scenes, {len(paired)} used as pairs across {len(mds)} docs' + ('' if bad else ' — all ok'))
+print(f'{len(scenes)} scenes, {len(paired)} used as pairs across {len(mds)} docs, {len(site_only)} on the browse site only' + ('' if bad else ' — all ok'))
 sys.exit(1 if bad else 0)
 PY
 

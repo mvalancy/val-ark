@@ -3,7 +3,7 @@
 
 Writes <out>/index.html, <out>/browse/<section>.html (a card grid per section) and
 <out>/browse/item/<id>.html (one detail page per entry), plus browse/thumbs/ (logos, model-card
-images, ZIM illustrations, generated badges), browse/art/ (pop-up art) and browse/summary.json.
+images, ZIM illustrations, generated badges), browse/art/ (header art) and browse/summary.json.
 Self-contained HTML: inline CSS, RELATIVE links only, no external URLs, no JavaScript requirement
 (the search box is progressive). Works over file://, an SMB share opened in a file explorer, a USB
 disk or `python3 -m http.server`.
@@ -12,7 +12,7 @@ Usage (stdlib only):
   static_site.py --root DIR [--out DIR] [--section NAME=PATH ...] [--listing TSV] [--pending TSV]
                  [--walk NAME ...] [--max-rows N] [--max-files N] [--meta-limit N] [--zim-limit N]
                  [--max-details N] [--walk-limit N] [--title TEXT] [--web-ui DIR] [--data-dir DIR]
-                 [--art-dir DIR] [--now EPOCH]
+                 [--art-dir DIR] [--story-dir DIR] [--now EPOCH]
 
   --root       the archive root; sections are its known sub-directories (models, content, tools,
                installers, dev-stack, software, datasets, sources). --section NAME=PATH moves one
@@ -30,6 +30,9 @@ Usage (stdlib only):
   --max-details detail pages per run (default 8000).
   --web-ui / --data-dir  where the curated descriptions come from (default: this checkout's
                web-ui/ and data/): tool, model-family and library entries, installers, dev stack.
+  --story-dir / --art-dir  where the header pictures come from (default: this checkout's
+               docs/img/story/ and docs/img/popup/); each page's light/dark pair is copied into
+               browse/art/, and older copies no page names are removed.
 
 What a card shows, by section: tools and library entries use the web UI's curated name, logo,
 description, features and screenshots; models and datasets use their model / dataset card (first
@@ -48,33 +51,37 @@ import argparse, fnmatch, hashlib, heapq, html, json, lzma, os, re, shutil, stru
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 
-# name, default dir, title, blurb, art scene, entry depth by path prefix: a key is matched (fnmatch)
+# name, default dir, title, blurb, header art, entry depth by path prefix: a key is matched (fnmatch)
 # against as many leading path components, the longest matching key wins, '*' is the default.
 # tools is special: an entry is one tool across every platform folder (tools/<platform>/<tool>).
 SECTIONS = [
     ('models', 'models', 'AI models',
      'Language, speech, vision and image models. GGUF files run in llama.cpp; safetensors folders load '
-     'in transformers, vLLM or similar.', 'models', {'huggingface': 3, 'scouted': 3, '*': 2}),
+     'in transformers, vLLM or similar.', 'story/glasshouse', {'huggingface': 3, 'scouted': 3, '*': 2}),
     ('content', 'content', 'Library',
      'Offline encyclopedias, manuals, Q&A sites and maps. ZIM files open in Kiwix (desktop, Android or '
-     'kiwix-serve).', 'knowledge', {'lastbook': 1, '*': 2}),
+     'kiwix-serve).', 'story/drawer', {'lastbook': 1, '*': 2}),
     ('tools', 'tools', 'Tools & apps',
-     'Portable programs for Linux (x86_64 + arm64), macOS and Windows.', 'tools', {'*': 2}),
+     'Portable programs for Linux (x86_64 + arm64), macOS and Windows.', 'story/pegboard', {'*': 2}),
     ('installers', 'installers', 'OS installers',
      'Operating-system images, netboot files, router firmware and board support packages.',
-     'platforms', {'*': 2}),
+     'story/metro', {'*': 2}),
     ('dev-stack', 'dev-stack', 'Developer stack',
      'Current releases of compilers, languages, databases, containers, cloud and security tools.',
-     'design', {'*': 3}),
+     'story/blueprint', {'*': 3}),
     ('software', 'software', 'Software releases',
-     'Upstream release assets and offline package sets.', 'architecture', {'releases': 3, '*': 2}),
+     'Upstream release assets and offline package sets.', 'story/crates', {'releases': 3, '*': 2}),
     ('datasets', 'datasets', 'Datasets',
      'Training and reference data: robotics, agriculture, weather, climate, earth observation.',
-     'nas', {'open-data/*/huggingface': 5, 'open-data': 4, '*': 3}),
+     'story/jars', {'open-data/*/huggingface': 5, 'open-data': 4, '*': 3}),
     ('sources', 'sources', 'Source code',
      'Source archives and full-history git bundles of the projects in the archive.',
-     'community', {'github': 3, '*': 1}),
+     'story/rings', {'github': 3, '*': 1}),
 ]
+# The front page's header. Header art is about its page (#424): 'story/<id>' is a storybook scene
+# (docs/img/story/, scripts/docs/story_art.py, whose used= lists 'site:<name>' for each one here);
+# a bare name is a pop-up header from --art-dir. Both are copied into browse/art/ as light/dark pairs.
+HOME_ART = 'story/voyage-site'   # voyage, labelled for the site (story_art.py site_chapter)
 SKIP = re.compile(r'(^\.)|(\.part$)|(\.tmp(-\d+)?$)|(\.oversize-\d+$)|(\.source\.json$)')
 README = ('README.md', 'readme.md', 'README.txt', 'README')
 LICENSE = re.compile(r'(?i)^(license|licence|copying|notice)(\.[a-z]+)?$')
@@ -139,6 +146,10 @@ def plain_url(u):
 
 def sha(s, n=12):
     return hashlib.sha1(s.encode('utf-8', 'replace')).hexdigest()[:n]
+
+
+def warn(msg):
+    print(f'static_site: warning: {msg}', file=sys.stderr)
 
 
 def write_atomic(path, data, known=None):
@@ -1083,6 +1094,10 @@ nav.sections{display:flex;flex-wrap:wrap;gap:6px}nav.sections a{padding:3px 10px
 text-decoration:none;color:var(--ink);font-size:14px}nav.sections a[aria-current]{background:var(--fill);color:#fff}
 .hero{background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow:hidden;margin:10px 0 22px}
 .hero img{display:block;width:100%;height:auto}.hero .txt{padding:14px 22px 20px}
+/* header scenes differ in height (#424): a hero is never taller than the screen, every card picture has one
+   shape, and nothing is cropped (contain, centred on the chip colour) */
+.hero picture img{max-height:min(90vh,900px);object-fit:contain}
+.scard picture img{aspect-ratio:1200/560;object-fit:contain;background:var(--chip)}
 h1{font:700 clamp(26px,4vw,38px)/1.15 Georgia,"Iowan Old Style",serif;margin:4px 0 6px}
 h2{font:700 22px/1.2 Georgia,serif;margin:28px 0 10px}h3{font:700 18px Georgia,serif;margin:18px 0 8px}.muted{color:var(--muted)}
 .stats{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 0}.stat{background:var(--chip);border-radius:12px;padding:8px 14px}
@@ -1128,10 +1143,26 @@ FILTER_JS = ("<script>(function(){var q=document.getElementById('q'),g=document.
 
 
 def picture(art, prefix, alt, have_art):
+    """A light/dark header picture; have_art maps each copied art name to its (width, height)."""
     if art not in have_art:
         return ''
+    w, h = have_art[art]
     return (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{prefix}art/{art}-dark.svg">'
-            f'<img src="{prefix}art/{art}-light.svg" width="1200" height="320" alt="{esc(alt)}"></picture>')
+            f'<img src="{prefix}art/{art}-light.svg" width="{w}" height="{h}" alt="{esc(alt)}"></picture>')
+
+
+def art_size(svg):
+    """(width, height) from an SVG's root viewBox (else width/height), default 1200 x 320."""
+    m = re.search(rb'<svg\b[^>]*>', svg[:4096])
+    tag = m.group(0) if m else b''
+    vb = re.search(rb'viewBox="\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)', tag)
+    try:
+        if vb:
+            return round(float(vb.group(1))), round(float(vb.group(2)))
+        w, h = re.search(rb'\bwidth="([\d.]+)', tag), re.search(rb'\bheight="([\d.]+)', tag)
+        return round(float(w.group(1))), round(float(h.group(1)))
+    except (AttributeError, ValueError):
+        return 1200, 320
 
 
 def page(title, body, nav):
@@ -1681,6 +1712,37 @@ class Builder:
         write_atomic(os.path.join(d, item_name), page(f'{info["title"]} · {s.title}', body, self.nav('../../', s.name, shown)),
                      known=self.items_have)
 
+    def art_dir_ok(self, d):
+        """browse/art or a folder under it that is a real directory (or not there yet), never a
+        symlink, and whose real path stays inside browse/art's real path."""
+        base = os.path.join(self.browse, 'art')
+        if os.path.islink(base) or os.path.islink(d):
+            return False
+        real_base = os.path.realpath(base)
+        return os.path.realpath(d) == real_base or os.path.realpath(d).startswith(real_base + os.sep)
+
+    def clean_art(self):
+        """Remove header SVGs an older run copied (e.g. the old pop-up ones), once the new pages
+        that no longer name them are written. Never follows a symlink: a symlinked folder is
+        skipped and only a plain file whose real path is inside browse/art is removed."""
+        base = os.path.join(self.browse, 'art')
+        if os.path.islink(base):
+            return
+        real_base = os.path.realpath(base)
+        for d in (base, os.path.join(base, 'story')):
+            if not self.art_dir_ok(d):
+                continue
+            for fn in listdir(d):
+                full = os.path.normpath(os.path.join(d, fn))
+                if not fn.endswith('.svg') or full in self.art_wanted or os.path.islink(full) or not os.path.isfile(full):
+                    continue
+                if not os.path.realpath(full).startswith(real_base + os.sep):
+                    continue
+                try:
+                    os.remove(full)
+                except OSError:
+                    pass
+
     def build(self):
         a = self.a
         os.makedirs(os.path.join(self.browse, 'art'), exist_ok=True)
@@ -1688,17 +1750,33 @@ class Builder:
         os.makedirs(self.thumbs_dir, exist_ok=True)
         self.thumbs_have = listdir(self.thumbs_dir)
         self.items_have = listdir(self.items_dir)
-        have_art = set()
-        for art in ['docs-map'] + [x[4] for x in SECTIONS]:
-            ok = True
+        # header art: exactly the light/dark pairs the written pages name, from the checkout (#424);
+        # 'story/<id>' comes from --story-dir into browse/art/story/, a bare name from --art-dir.
+        # Copied now; older copies are removed only after the pages are written (see the end).
+        have_art, self.art_wanted = {}, set()
+        for art in dict.fromkeys([HOME_ART] + [x.art for x in self.sections if x.entries]):
+            src_dir, base = (a.story_dir, art[6:]) if art.startswith('story/') else (a.art_dir, art)
+            pair = {}
             for mode in ('light', 'dark'):
+                src = os.path.join(src_dir, f'{base}-{mode}.svg')
                 try:
-                    with open(os.path.join(a.art_dir, f'{art}-{mode}.svg'), 'rb') as f:
-                        write_atomic(os.path.join(self.browse, 'art', f'{art}-{mode}.svg'), f.read())
-                except OSError:
-                    ok = False
-            if ok:
-                have_art.add(art)
+                    with open(src, 'rb') as f:
+                        pair[mode] = f.read()
+                except OSError as e:
+                    warn(f'header art {art}: cannot read {src} ({e.strerror or e}); the page has no header picture')
+                    break
+            if len(pair) != 2:
+                continue
+            dest_dir = os.path.dirname(os.path.join(self.browse, 'art', f'{art}-light.svg'))
+            if not self.art_dir_ok(dest_dir):
+                warn(f'header art {art}: {dest_dir} is a symlink or outside browse/art; not written through it')
+                continue
+            for mode, body in pair.items():
+                dest = os.path.join(dest_dir, os.path.basename(f'{art}-{mode}.svg'))
+                os.makedirs(dest_dir, exist_ok=True)
+                write_atomic(dest, body)
+                self.art_wanted.add(os.path.normpath(dest))
+            have_art[art] = art_size(pair['light'])
 
         now = a.now if a.now is not None else time.time()
         stamp = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(now))
@@ -1803,7 +1881,7 @@ class Builder:
         label = f'queued ({pf:,} files)' if tot['pending_bytes'] else 'queued files'
         queued = f'<div class="stat"><b>{big}</b><span>{label}</span></div>' if pf else ''
         empty = '' if scards else '<p class="more">Nothing has been downloaded into this archive yet.</p>'
-        body = (f'<section class="hero">{picture("docs-map", "browse/", "An open pop-up book of the archive", have_art)}'
+        body = (f'<section class="hero">{picture(HOME_ART, "browse/", "The whole archive, end to end", have_art)}'
                 f'<div class="txt"><h1>{esc(a.title)} offline archive</h1>'
                 '<p class="muted">Everything here is a plain file: browse it from any file explorer, USB disk or simple '
                 'file server. No server or internet connection is needed to read these pages.</p>'
@@ -1825,6 +1903,7 @@ class Builder:
         write_atomic(os.path.join(self.out, 'index.html'), page(f'{a.title} archive', body, self.nav('', None, shown)))
 
         # caches + stale cleanup (only files this tool owns)
+        self.clean_art()
         cache = dict(self.zim_seen)
         write_atomic(self.zim_cache_path, json.dumps(cache, indent=0, sort_keys=True) + '\n')
         if self.wheel_seen or os.path.exists(self.wheel_cache_path):
@@ -1877,6 +1956,7 @@ def main(argv=None):
     ap.add_argument('--web-ui', default=os.path.join(REPO, 'web-ui'))
     ap.add_argument('--data-dir', default=os.path.join(REPO, 'data'))
     ap.add_argument('--art-dir', default=os.path.join(REPO, 'docs', 'img', 'popup'))
+    ap.add_argument('--story-dir', default=os.path.join(REPO, 'docs', 'img', 'story'))
     ap.add_argument('--now', type=float)
     ap.add_argument('--hints', help='path<TAB>json descriptions a caller already knows (see load_hints)')
     ap.add_argument('--tools-dir', default=os.path.join(REPO, 'scripts', 'tools'))

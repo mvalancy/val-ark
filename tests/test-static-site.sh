@@ -122,12 +122,93 @@ if shutil.which('zstd'):
 PYEOF
 
 gen() { python3 -I "$PY" --web-ui "$W" --now 1700000000 "$@"; }
+# a header an older run copied (the old pop-up art) must go
+mkdir -p "$A/browse/art"; echo '<svg xmlns="http://www.w3.org/2000/svg"/>' > "$A/browse/art/design-light.svg"
 out=$(gen --root "$A" 2>&1); rc=$?
 check "build exits 0" '[ "$rc" -eq 0 ] || { echo "$out" >&2; false; }'
 check "index + section pages + detail pages written" '[ -f "$A/index.html" ] && [ -f "$A/browse/models.html" ] && [ -f "$A/browse/content.html" ] && [ -f "$A/browse/tools.html" ] && [ -f "$A/browse/summary.json" ] && [ "$(ls "$A/browse/item" | wc -l)" -ge 7 ]'
 check "empty section has no page" '[ ! -e "$A/browse/installers.html" ] && [ ! -e "$A/browse/datasets.html" ]'
 check "state/ and private/ never listed" '! grep -rqE "secret-stuff|keys.txt|manifest.tsv" "$A/index.html" "$A/browse"'
-check "art copied (light + dark)" '[ -f "$A/browse/art/models-light.svg" ] && [ -f "$A/browse/art/models-dark.svg" ]'
+# #424: every page's header is a picture about that page, never a docs chapter's pop-up header,
+# and the site carries its own copy of exactly the art its pages name (default --art-dir/--story-dir)
+check "every section + the front page name an existing light/dark header pair, none a docs-chapter pop-up" "python3 -I - '$ROOT' <<'PYEOF'
+import importlib.util, os, sys
+root = sys.argv[1]
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(root, path))
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); return mod
+site = load('static_site', 'scripts/lib/static_site.py')
+sys.path.insert(0, os.path.join(root, 'scripts', 'docs'))
+popup = load('popup_art', 'scripts/docs/popup_art.py')
+story = load('story_art', 'scripts/docs/story_art.py')
+bad = []
+pages = [('home', site.HOME_ART)] + [(sec[0], sec[4]) for sec in site.SECTIONS]
+if len(pages) != 9: bad.append(f'expected 8 sections + home, got {len(pages)}')
+for name, art in pages:
+    if art in popup.SCENES or not art.startswith('story/'):
+        bad.append(f'{name}: {art} is a docs pop-up header, not a scene about the page'); continue
+    sid = art[6:]
+    for mode in ('light', 'dark'):
+        if not os.path.isfile(os.path.join(root, 'docs/img/story', f'{sid}-{mode}.svg')): bad.append(f'{name}: {sid}-{mode}.svg missing')
+    spec = {story.site_id(k, v): v for k, v in story.SCENES.items()}.get(sid, {})
+    if f'site:{name}' not in spec.get('used', []): bad.append(f'{name}: scene {sid} does not list site:{name}')
+    if name == 'home' and 'chapter' in (spec.get('site_chapter') or 'chapter').lower(): bad.append('the front page header is labelled as a docs chapter')
+if len({a for _, a in pages}) != len(pages): bad.append('two pages share one header')
+print('\n'.join(bad)); sys.exit(1 if bad else 0)
+PYEOF"
+check "the site holds exactly the header art its pages name, byte for byte, older copies removed" "python3 -I - '$ROOT' '$A' <<'PYEOF'
+import glob, importlib.util, os, re, sys
+root, out = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location('static_site', os.path.join(root, 'scripts/lib/static_site.py'))
+site = importlib.util.module_from_spec(spec); spec.loader.exec_module(site)
+pages = {'index.html': site.HOME_ART}
+pages.update({f'browse/{sec[0]}.html': sec[4] for sec in site.SECTIONS if os.path.isfile(os.path.join(out, 'browse', sec[0] + '.html'))})
+bad, want = [], set()
+if len(pages) < 4: bad.append(f'only {len(pages)} pages built')
+for page, art in pages.items():
+    html = open(os.path.join(out, page), encoding='utf-8').read()
+    pre = '' if page.startswith('browse/') else 'browse/'
+    for mode in ('light', 'dark'):
+        rel = f'art/{art}-{mode}.svg'
+        if f'{pre}{rel}' not in html: bad.append(f'{page} does not show {rel}')
+        got = os.path.join(out, 'browse', rel); want.add(os.path.normpath(got))
+        src = os.path.join(root, 'docs/img/story', f'{art[6:]}-{mode}.svg')
+        if not os.path.isfile(got) or open(got, 'rb').read() != open(src, 'rb').read(): bad.append(f'{rel} not copied from {src}')
+    m = re.search(r'<img src=\"[^\"]*art/' + re.escape(art) + r'-light.svg\" width=\"(\d+)\" height=\"(\d+)\"', html)
+    vb = re.search(r'viewBox=\"0 0 (\d+) (\d+)\"', open(os.path.join(root, 'docs/img/story', art[6:] + '-light.svg')).read())
+    if not (m and vb and m.groups() == vb.groups()): bad.append(f'{page}: header size is not the scene size')
+extra = sorted(set(map(os.path.normpath, glob.glob(os.path.join(out, 'browse/art/**/*.svg'), recursive=True))) - want)
+bad += [f'not named by any page: {x}' for x in extra]
+print('\n'.join(bad)); sys.exit(1 if bad else 0)
+PYEOF"
+
+# #424 review: header-art cleanup never follows a symlink, waits until the pages are written,
+# and a pair it cannot read is named on stderr
+mk_art_tree() { mkdir -p "$1/models/huggingface/o/m" "$1/browse/art"; echo w > "$1/models/huggingface/o/m/w.safetensors"; }
+mk_art_tree "$T/sym1"; mkdir -p "$T/keep1"
+for i in $(seq 1 40); do echo "<svg xmlns=\"http://www.w3.org/2000/svg\"><title>$i</title></svg>" > "$T/keep1/s$i-light.svg"; done
+(cd "$T/keep1" && sha256sum ./* | sort) > "$T/keep1.sum"
+ln -s "$T/keep1" "$T/sym1/browse/art/story"
+gen --root "$T/sym1" >/dev/null 2>"$T/sym1.err"
+check "a symlinked browse/art/story is neither written through nor cleaned" '[ "$(cd "$T/keep1" && sha256sum ./* | sort)" = "$(cat "$T/keep1.sum")" ] && grep -q "symlink" "$T/sym1.err"'
+mk_art_tree "$T/sym2"; rm -rf "$T/sym2/browse/art"; mkdir -p "$T/keep2"; cp "$T/keep1"/*.svg "$T/keep2/"
+ln -s "$T/keep2" "$T/sym2/browse/art"
+gen --root "$T/sym2" >/dev/null 2>&1
+check "a symlinked browse/art is neither written through nor cleaned" '[ "$(cd "$T/keep2" && sha256sum ./* | sort)" = "$(cat "$T/keep1.sum")" ]'
+mk_art_tree "$T/noart"; mkdir -p "$T/empty-story"
+gen --root "$T/noart" --story-dir "$T/empty-story" >/dev/null 2>"$T/noart.err"
+check "an unreadable header pair is named on stderr" 'grep -q "warning: header art story/glasshouse: cannot read .*glasshouse-light.svg" "$T/noart.err" && ! grep -q "art/story/glasshouse" "$T/noart/browse/models.html"'
+if [ "$(id -u)" -ne 0 ]; then   # root writes into a mode-555 folder, so this proves nothing there
+    mk_art_tree "$T/fail"; gen --root "$T/fail" >/dev/null 2>&1
+    echo '<svg xmlns="http://www.w3.org/2000/svg"/>' > "$T/fail/browse/art/design-light.svg"
+    mkdir -p "$T/fail/models/huggingface/o/n"; echo n > "$T/fail/models/huggingface/o/n/n.safetensors"
+    chmod 555 "$T/fail/browse/item"
+    gen --root "$T/fail" >/dev/null 2>&1; frc=$?
+    chmod 755 "$T/fail/browse/item"
+    check "a run that dies before the pages are written keeps the old header art" '[ "$frc" -ne 0 ] && [ -f "$T/fail/browse/art/design-light.svg" ] && [ -f "$T/fail/browse/art/story/glasshouse-light.svg" ]'
+    gen --root "$T/fail" >/dev/null 2>&1
+    check "...and the next good run removes it" '[ ! -e "$T/fail/browse/art/design-light.svg" ]'
+fi
 
 linkcheck() {
 python3 -I - "$1" <<'PYEOF'

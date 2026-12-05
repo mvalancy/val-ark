@@ -13,10 +13,13 @@ only, no scripts or external references.
 
 Adding a scene: write a draw function that returns the SVG body for a theme, add it to
 SCENES with its title, description (the facts it shows, in words), height and used= docs,
-then embed it as a light/dark <picture>. Every scene must be complete at rest: with
+then embed it as a light/dark <picture>. A used= entry 'site:<section>' (or 'site:home')
+means the static browse site (scripts/lib/static_site.py) heads that page with the scene
+instead (#424); --check holds both sides to it, so a scene may serve the site alone. Every scene must be complete at rest: with
 animations off (prefers-reduced-motion) the whole picture still shows, and only the
 travellers (class "go") disappear. Check each new scene in a browser in both themes.
 """
+import math
 import pathlib
 import random
 import sys
@@ -1225,14 +1228,607 @@ def lock(t, theme, h):
     return ''.join(p)
 
 
+# ------------------------------------------------- the browse site's own sections (#424)
+MONO = "font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace"
+
+GLASS = {   # the glasshouse: pane tint, frame, bench, soil, leaves, and one pot colour per file format
+    'dark': dict(pane='#9cc7e8', frame='#9fb3c8', bench='#6e4722', soil='#3b2a1c', leaf='#4ade80', leaf2='#22a35a',
+                 pots=('#c2553a', '#2f8f88', '#7c6fd0'), tray='#4a3826', drop='#7dd3fc'),
+    'light': dict(pane='#ffffff', frame='#5f7186', bench='#9a6a3a', soil='#6b4a2e', leaf='#2f9e55', leaf2='#1f7a3f',
+                  pots=('#c2553a', '#2f7f79', '#6b5fb5'), tray='#b98a5a', drop='#3b82f6'),
+}
+GLASS_BEDS = (  # (format, how it runs, pots: (task, height))
+    ('GGUF', 'runs in llama.cpp', (('text', 70), ('vision', 54), ('text', 86))),
+    ('safetensors', 'transformers, vLLM', (('voice', 58), ('image gen', 76), ('speech', 64))),
+    ('ONNX', 'runs in ONNX Runtime', (('voice', 66), ('speech', 52), ('embeddings', 60))),
+)
+
+
+def plant(x, y, hgt, c, delay):
+    """A pot standing on (x, y) with a stem of hgt and paired leaves; it sways."""
+    leaves = ''.join(f'<ellipse cx="{x + s * 11}" cy="{y - 30 - k * 16}" rx="12" ry="5" fill="{c["leaf"] if s > 0 else c["leaf2"]}" '
+                     f'transform="rotate({s * -28} {x + s * 11} {y - 30 - k * 16})"/>'
+                     for k in range(int((hgt - 20) / 16)) for s in (-1, 1))
+    return (f'<g class="sway" style="transform-box:view-box;transform-origin:{x}px {y - 30}px;animation-delay:-{delay:.1f}s">'
+            f'<path d="M{x} {y - 30}V{y - hgt - 20}" stroke="{c["leaf2"]}" stroke-width="3" stroke-linecap="round"/>{leaves}'
+            f'<ellipse cx="{x}" cy="{y - hgt - 22}" rx="7" ry="10" fill="{c["leaf"]}"/></g>')
+
+
+def pot(x, y, colour, c, ink):
+    return (f'<path d="M{x - 22} {y - 34}H{x + 22}L{x + 16} {y}H{x - 16}Z" fill="{colour}" stroke="{ink}" stroke-width="2"/>'
+            f'<rect x="{x - 25}" y="{y - 40}" width="50" height="9" rx="2" fill="{colour}" stroke="{ink}" stroke-width="2"/>'
+            f'<ellipse cx="{x}" cy="{y - 40}" rx="21" ry="3" fill="{c["soil"]}"/>')
+
+
+def glasshouse(t, theme, h):
+    """AI models: a glasshouse in elevation. One pot per model repo, benched by file format
+    (which says what runs it), a task tag on each; the weekly scout's seedlings outside."""
+    c = GLASS[theme]
+    ink, line = t['ink'], t['line']
+    rnd = random.Random(31)
+    x0, x1, top, apex, floor = 100, 900, 236, 128, 492
+    mid = (x0 + x1) / 2
+    roof = lambda x: top - (top - apex) * (1 - abs(x - mid) / (mid - x0))
+    p = [sky(t, h, rnd, theme, (1104, 86, 24), stars=28, horizon=.4), '<g clip-path="url(#page)">',
+         f'<path d="M0 {floor}H{W}V{h}H0Z" fill="{t["ground"]}"/>',
+         f'<path d="M{x0} {floor}V{top}L{mid} {apex}L{x1} {top}V{floor}Z" fill="{c["pane"]}" fill-opacity=".16"/>']
+    bars = ''.join(f'M{x} {roof(x):.0f}V{floor}' for x in range(x0, x1 + 1, 80))
+    p.append(f'<path d="{bars}M{x0} 340H{x1}M{x0} {top}L{mid} {apex}L{x1} {top}" fill="none" stroke="{c["frame"]}" stroke-width="3"/>'
+             f'<path d="M{x0} {floor}V{top}M{x1} {floor}V{top}" stroke="{c["frame"]}" stroke-width="6"/>'
+             # a glint on the panes
+             + ''.join(f'<path d="M{x + 14} {roof(x) + 30:.0f}l22 -22M{x + 14} {roof(x) + 46:.0f}l10 -10" stroke="#fff" stroke-width="2" opacity=".35"/>'
+                       for x in range(x0, x1, 160)))
+    # the sprinkler along the ridge bar, misting the benches
+    p.append(f'<path d="M{x0 + 20} 262H{x1 - 20}" stroke="{c["frame"]}" stroke-width="4"/>')
+    bw = (x1 - x0 - 40) / 3
+    for i in range(8):   # the drops fall between the signs
+        x = x0 + 20 + (i // 2) * bw + (i % 2) * 16 - 8
+        p.append(f'<circle r="3" fill="{c["drop"]}" class="go" style="offset-path:path(\'M{x} 312V{floor - 60}\');'
+                 f'animation-duration:2.6s;animation-delay:{(i * .37) % 2.6:.2f}s"/>')
+    # the bench: one bed per file format
+    p.append(f'<rect x="{x0 + 16}" y="440" width="{x1 - x0 - 32}" height="12" fill="{c["bench"]}" stroke="{ink}" stroke-width="2"/>'
+             + ''.join(f'<path d="M{x} 452V{floor}" stroke="{c["bench"]}" stroke-width="7"/>' for x in (x0 + 34, mid, x1 - 34)))
+    for b, (fmt, how, pots) in enumerate(GLASS_BEDS):
+        bx = x0 + 20 + b * bw
+        col = c['pots'][b]
+        p.append(f'<rect x="{bx + bw / 2 - 86}" y="270" width="172" height="40" rx="6" fill="{t["cream"]}" stroke="{ink}" stroke-width="2"/>'
+                 f'<path d="M{bx + bw / 2 - 60} 270V262M{bx + bw / 2 + 60} 270V262" stroke="{line}" stroke-width="1.5"/>'
+                 f'<rect x="{bx + bw / 2 - 78}" y="276" width="12" height="12" rx="2" fill="{col}"/>'
+                 f'<text x="{bx + bw / 2 - 60}" y="287" class="sm" style="{MONO};font-size:13px;fill:#1f2328">{esc(fmt)}</text>'
+                 f'<text x="{bx + bw / 2 - 78}" y="303" class="xs" style="fill:#4b5563">{esc(how)}</text>')
+        for k, (task, hg) in enumerate(pots):
+            px = bx + 46 + k * (bw - 92) / 2
+            p.append(plant(px, 440, hg, c, rnd.uniform(0, 5)) + pot(px, 440, col, c, ink)
+                     + f'<rect x="{px - 38}" y="456" width="76" height="18" rx="9" fill="{t["halo"]}" stroke="{line}"/>'
+                     + text(px, 469, 'xs m', task))
+    p.append(text(mid, 514, 'lb h m', 'One pot per model: huggingface/<org>/<repo> is one card')
+             + text(mid, 534, 'cp h m', 'Its model card gives the description, the licence and the task (the tag on the pot).'))
+    # outside: the weekly scout's seedling tray on a potting table
+    tx = 940
+    p.append(f'<rect x="{tx}" y="388" width="226" height="12" fill="{c["bench"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<path d="M{tx + 18} 400V{floor}M{tx + 208} 400V{floor}" stroke="{c["bench"]}" stroke-width="7"/>'
+             f'<rect x="{tx + 14}" y="362" width="198" height="26" rx="3" fill="{c["tray"]}" stroke="{ink}" stroke-width="2"/>')
+    for k in range(5):
+        sx = tx + 32 + k * 32
+        p.append(f'<g class="pop" style="animation-delay:{k * .2:.1f}s"><path d="M{sx} 362v-16" stroke="{c["leaf2"]}" stroke-width="2.4"/>'
+                 f'<ellipse cx="{sx - 6}" cy="346" rx="7" ry="3.5" fill="{c["leaf"]}" transform="rotate(-25 {sx - 6} 346)"/>'
+                 f'<ellipse cx="{sx + 6}" cy="344" rx="7" ry="3.5" fill="{c["leaf"]}" transform="rotate(25 {sx + 6} 344)"/></g>')
+    p.append(f'<circle cx="{tx + 196}" cy="350" r="11" fill="{t["tab"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<path d="M{tx + 190} 350l4 4l7 -8" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
+             + text(tx + 113, 212, 'lb h m', 'The weekly scout')
+             + ''.join(text(tx + 113, 232 + i * 17, 'cp h m', s) for i, s in enumerate((
+                 'New models found on', 'Hugging Face each week', 'grow in models/scouted/', '<org>/<repo>. A stamp marks', 'a finished download.'))))
+    p.append('</g>')
+    return ''.join(p)
+
+
+DRAWER = {   # the card catalogue: oak cabinet, brass label holders, cream cards
+    'dark': dict(bg0='#141018', bg1='#221a16', oak='#7a5232', oak2='#5c3c22', brass='#d6a64a', card='#efe6d2',
+                 card2='#d9ccb0', hole='#0d0a08', rule='#c2553a'),
+    'light': dict(bg0='#f6efe2', bg1='#eadcc4', oak='#b07a45', oak2='#8a5a2e', brass='#c8962e', card='#fffdf6',
+                  card2='#efe5cf', hole='#3b2a1a', rule='#c2553a'),
+}
+DRAWER_LABELS = ('Wikipedia', 'Medicine', 'Stack Exchange', 'Drinking water', 'Food', 'Knots',
+                 'Survival', 'After a disaster', 'First aid', 'Lastbook', 'Maps', 'and more')
+
+
+def drawer(t, theme, h):
+    """Library: a card catalogue seen from the front, one drawer pulled out and drawn large.
+    Each card is one ZIM file; its title, description and icon come from the file itself."""
+    c = DRAWER[theme]
+    ink, line = t['ink'], t['line']
+    p = [f'<defs><linearGradient id="dbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["bg0"]}"/>'
+         f'<stop offset="1" stop-color="{c["bg1"]}"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<style>.lift{animation:lift 6s ease-in-out infinite}@keyframes lift{0%,100%{transform:none}40%,70%{transform:translateY(-10px)}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#dbg)"/>',
+         f'<path d="M0 494H{W}" stroke="{line}" stroke-width="2"/>']
+    # the cabinet: three columns of four drawers on short legs
+    cx0, cy0, dw, dh = 70, 132, 150, 82
+    p.append(f'<rect x="{cx0 - 14}" y="{cy0 - 18}" width="{3 * dw + 28}" height="{4 * dh + 32}" rx="6" fill="{c["oak2"]}" stroke="{ink}" stroke-width="3"/>'
+             f'<path d="M{cx0} {cy0 + 4 * dh + 14}v20M{cx0 + 3 * dw} {cy0 + 4 * dh + 14}v20" stroke="{c["oak2"]}" stroke-width="10"/>')
+    for i, lab in enumerate(DRAWER_LABELS):
+        x, y = cx0 + (i % 3) * dw, cy0 + (i // 3) * dh
+        if i == 0:   # the open drawer leaves a dark slot
+            p.append(f'<rect x="{x + 5}" y="{y + 5}" width="{dw - 10}" height="{dh - 10}" rx="4" fill="{c["hole"]}"/>')
+            continue
+        p.append(f'<rect x="{x + 5}" y="{y + 5}" width="{dw - 10}" height="{dh - 10}" rx="4" fill="{c["oak"]}" stroke="{ink}" stroke-width="1.5"/>'
+                 f'<rect x="{x + 22}" y="{y + 16}" width="{dw - 44}" height="24" rx="2" fill="{c["card"]}" stroke="{c["brass"]}" stroke-width="3"/>'
+                 f'<text x="{x + dw / 2}" y="{y + 32}" class="m" style="font:600 11px system-ui,sans-serif;fill:#1f2328">{esc(lab)}</text>'
+                 f'<circle cx="{x + dw / 2}" cy="{y + 58}" r="7" fill="{c["brass"]}" stroke="{ink}" stroke-width="1.5"/>')
+    p.append(text(cx0 + 1.5 * dw, 524, 'cp h m', 'The drawers: what the Librarian picks (ZIMs, Lastbook)'))
+    # the drawer, pulled out and drawn large: an open box seen from above the front, cards on edge
+    lead = f'M{cx0 + dw / 2} {cy0 + 6}C{cx0 + dw / 2} {cy0 - 40} {cx0 + 2 * dw} {cy0 - 34} 470 {cy0 - 34}S600 {cy0 - 20} 636 {cy0 + 30}'
+    p.append(f'<path d="{lead}" class="ld" style="stroke-width:2"/>')
+    bx, by, bw, bd = 600, 214, 520, 216
+    p.append(f'<path d="M{bx} {by + bd}L{bx + 60} {by}H{bx + bw - 60}L{bx + bw} {by + bd}Z" fill="{c["oak2"]}" stroke="{ink}" stroke-width="3"/>'
+             f'<path d="M{bx + 18} {by + bd}L{bx + 70} {by + 14}H{bx + bw - 70}L{bx + bw - 18} {by + bd}Z" fill="{c["hole"]}" opacity=".55"/>')
+    for k in range(7):   # cards standing on edge, back to front
+        f = k / 6
+        x, y, w = bx + 70 - 40 * f, by + 18 + 150 * f, bw - 140 + 80 * f
+        tab = x + 20 + ((k * 97) % int(w - 80))
+        p.append(f'<path d="M{x} {y + 34}V{y + 4}H{tab}v-12h52v12H{x + w}V{y + 34}Z" fill="{c["card"] if k % 2 else c["card2"]}" stroke="{line}" stroke-width="1.5"/>')
+    # the front card, lifted out: one ZIM file
+    p.append(f'<rect x="{bx - 4}" y="{by + bd - 4}" width="{bw + 8}" height="40" rx="4" fill="{c["oak"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="{bx + bw / 2 - 64}" y="{by + bd + 4}" width="128" height="24" rx="2" fill="{c["card"]}" stroke="{c["brass"]}" stroke-width="3"/>'
+             f'<text x="{bx + bw / 2}" y="{by + bd + 20}" class="m" style="font:600 12px system-ui,sans-serif;fill:#1f2328">Wikipedia</text>'
+             f'<circle cx="{bx + bw / 2 + 110}" cy="{by + bd + 16}" r="7" fill="{c["brass"]}" stroke="{ink}" stroke-width="1.5"/>')
+    fx, fy, fw, fh = bx + 40, 112, bw - 80, 188
+    p.append(f'<g class="lift"><rect x="{fx}" y="{fy}" width="{fw}" height="{fh}" rx="6" fill="{c["card"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<path d="M{fx + 16} {fy + 48}H{fx + fw - 16}" stroke="{c["rule"]}" stroke-width="1.5"/>'
+             + ''.join(f'<path d="M{fx + 16} {fy + 48 + 26 * j}H{fx + fw - 16}" stroke="#93c5fd" stroke-width="1"/>' for j in range(1, 6))
+             + f'<rect x="{fx + 16}" y="{fy + 12}" width="28" height="28" rx="6" fill="{ACCENTS[2]}"/>'
+             f'<text x="{fx + 30}" y="{fy + 32}" class="m" style="font:700 16px Georgia,serif;fill:#fff">W</text>'
+             f'<text x="{fx + 54}" y="{fy + 32}" style="{MONO};font-size:13px;font-weight:700;fill:#1f2328">wikipedia_en_all_maxi.zim</text>'
+             + ''.join(f'<text x="{fx + 18}" y="{fy + 68 + 26 * j}" style="font:13px system-ui,sans-serif;fill:#1f2328">{esc(s)}</text>'
+                       for j, s in enumerate(('One file holds a whole website, pictures and all.',
+                                              'Title, description and icon: read from the file itself.',
+                                              'Article and media counts: from the Kiwix catalog.',
+                                              'Open it in Kiwix (desktop or Android) or kiwix-serve.',
+                                              'No internet needed to read it.'))) + '</g>')
+    p.append(text(bx + bw / 2, 520, 'lb h m', 'Each card is one ZIM file, and one card on the page')
+             + text(bx + bw / 2, 540, 'cp h m', "Lastbook's library (packs, maps, app installers) in content/lastbook/ is one card too."))
+    p.append('</g>')
+    return ''.join(p)
+
+
+PEG = {   # the pegboard: board, holes, the painted shadows and the tags
+    'dark': dict(wall0='#161b22', wall1='#1f2630', board='#6b5338', hole='#2a2118', shadow='#e8d9b5', metal='#b8c2cc',
+                 handle=('#c2553a', '#2f8f88', '#d6a64a', '#7c6fd0'), bin='#2f4a63', bin2='#263d52'),
+    'light': dict(wall0='#eef2f5', wall1='#dde4ea', board='#d2b48a', hole='#8a6a44', shadow='#fff7e6', metal='#7d8a96',
+                  handle=('#c2553a', '#2f7f79', '#c8962e', '#6b5fb5'), bin='#9fc1de', bin2='#86add0'),
+}
+PEG_TOOLS = ('llama.cpp', 'ffmpeg', 'Blender', 'Kiwix', 'VLC', 'Syncthing', 'KiCad', 'Godot')
+PEG_BINS = ('linux-x86_64', 'linux-arm64', 'macos-arm64', 'windows-x64')
+
+
+def hand_tool(kind, c, col, ink):
+    """A hand tool hanging from (0, 0), about 120 tall."""
+    if kind == 0:   # spanner
+        return (f'<path d="M-7 18H7V108H-7Z" fill="{c["metal"]}" stroke="{ink}" stroke-width="2"/>'
+                f'<path d="M-16 0a16 16 0 1 0 32 0a16 16 0 1 0-32 0M-6-6h12v16h-12Z" fill="{c["metal"]}" stroke="{ink}" stroke-width="2" fill-rule="evenodd"/>'
+                f'<path d="M-15 104a15 15 0 1 0 30 0l-6 0v-10h-18v10Z" fill="{c["metal"]}" stroke="{ink}" stroke-width="2"/>')
+    if kind == 1:   # hammer
+        return (f'<rect x="-6" y="0" width="12" height="96" rx="5" fill="{col}" stroke="{ink}" stroke-width="2"/>'
+                f'<path d="M-34 96H30L36 104V122H-34Z" fill="{c["metal"]}" stroke="{ink}" stroke-width="2"/>')
+    if kind == 2:   # screwdriver
+        return (f'<rect x="-11" y="0" width="22" height="50" rx="9" fill="{col}" stroke="{ink}" stroke-width="2"/>'
+                f'<path d="M-3 50H3V112L0 120L-3 112Z" fill="{c["metal"]}" stroke="{ink}" stroke-width="2"/>')
+    if kind == 4:   # handsaw: a closed grip at the top, the toothed blade below
+        teeth = ''.join('l-5 -4l5 -4' for _ in range(10))
+        return (f'<path d="M-18 0H18V36H-18Z M-9 8H9V26H-9Z" fill="{col}" stroke="{ink}" stroke-width="2" fill-rule="evenodd"/>'
+                f'<path d="M-14 36H14L8 120H-6{teeth}V40Z" fill="{c["metal"]}" stroke="{ink}" stroke-width="2" stroke-linejoin="round"/>')
+    if kind == 5:   # chisel: a wooden handle, a wide flat blade with a bevel
+        return (f'<rect x="-10" y="0" width="20" height="54" rx="7" fill="{col}" stroke="{ink}" stroke-width="2"/>'
+                f'<rect x="-8" y="54" width="16" height="8" fill="{c["metal"]}" stroke="{ink}" stroke-width="2"/>'
+                f'<path d="M-6 62H6L11 112L0 120L-11 112Z" fill="{c["metal"]}" stroke="{ink}" stroke-width="2" stroke-linejoin="round"/>')
+    if kind == 6:   # tape measure: the case on its belt clip, the tape hanging out with marks
+        marks = ''.join(f'M-4 {60 + k * 10}h5' for k in range(6))
+        return (f'<path d="M-6 0V14" stroke="{c["metal"]}" stroke-width="5"/>'
+                f'<rect x="-26" y="12" width="52" height="50" rx="12" fill="{col}" stroke="{ink}" stroke-width="2"/>'
+                f'<circle cy="37" r="11" fill="{c["metal"]}" stroke="{ink}" stroke-width="2"/>'
+                f'<path d="M-6 58H6V118H-6Z" fill="{c.get('tape', '#facc15')}" stroke="{ink}" stroke-width="1.5"/>'
+                f'<path d="{marks}" stroke="{ink}" stroke-width="1.2"/><path d="M-8 118H8" stroke="{ink}" stroke-width="3"/>')
+    if kind == 7:   # paintbrush: a long handle with a hanging hole, a ferrule and the bristles
+        return (f'<path d="M-6 0H6V70H-6Z M-2 6h4v6h-4Z" fill="{col}" stroke="{ink}" stroke-width="2" fill-rule="evenodd"/>'
+                f'<path d="M-10 70H10V88H-10Z" fill="{c["metal"]}" stroke="{ink}" stroke-width="2"/>'
+                f'<path d="M-12 88H12L14 116Q0 124 -14 116Z" fill="{c.get('bristle', '#7a4a1c')}" stroke="{ink}" stroke-width="2"/>')
+    return (f'<path d="M-6 0L-1 40M6 0L1 40" stroke="{ink}" stroke-width="10" stroke-linecap="round"/>'   # pliers
+            f'<path d="M-6 0L-1 40M6 0L1 40" stroke="{c["metal"]}" stroke-width="6" stroke-linecap="round"/>'
+            f'<path d="M0 44L-16 118M0 44L16 118" stroke="{ink}" stroke-width="13" stroke-linecap="round"/>'
+            f'<path d="M0 44L-16 118M0 44L16 118" stroke="{col}" stroke-width="9" stroke-linecap="round"/>'
+            f'<circle cy="42" r="7" fill="{c["metal"]}" stroke="{ink}" stroke-width="2"/>')
+
+
+def pegboard(t, theme, h):
+    """Tools & apps: a pegboard shadow board on the workshop wall. Every tool hangs over its
+    painted outline with a name tag; one outline is empty (not downloaded yet). Beside it, one bin per
+    platform folder: a card covers the tool in all of them."""
+    c = PEG[theme]
+    ink, line = t['ink'], t['line']
+    p = [f'<defs><linearGradient id="pw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["wall0"]}"/>'
+         f'<stop offset="1" stop-color="{c["wall1"]}"/></linearGradient>'
+         f'<pattern id="ph" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="11" cy="11" r="2.6" fill="{c["hole"]}"/></pattern>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#pw)"/>']
+    bx, by, bw, bh = 50, 108, 724, 414
+    p.append(f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="8" fill="{c["board"]}" stroke="{ink}" stroke-width="3"/>'
+             f'<rect x="{bx + 6}" y="{by + 6}" width="{bw - 12}" height="{bh - 12}" fill="url(#ph)"/>')
+    sw = (bw - 20) / 4
+    for i, name in enumerate(PEG_TOOLS):
+        x, y = bx + 10 + sw * (i % 4) + sw / 2, by + 26 + (i // 4) * 196
+        kind, col, empty = i, c['handle'][(i * 3) % 4], i == len(PEG_TOOLS) - 1
+        shadow = hand_tool(kind, {**c, 'metal': c['shadow'], 'bristle': c['shadow'], 'tape': c['shadow']}, c['shadow'], c['shadow'])
+        p.append(f'<g transform="translate({x:.0f} {y + 6})" opacity=".85">{shadow}</g>'
+                 f'<path d="M{x - 7:.0f} {y - 4}h14" stroke="{c["metal"]}" stroke-width="5" stroke-linecap="round"/>')
+        if not empty:
+            p.append(f'<g class="sway" style="transform-box:view-box;transform-origin:{x:.0f}px {y}px;animation-delay:-{i * .7:.1f}s">'
+                     f'<g transform="translate({x:.0f} {y})">{hand_tool(kind, c, col, ink)}</g></g>')
+        p.append(f'<rect x="{x - 56:.0f}" y="{y + 132}" width="112" height="24" rx="4" fill="{t["halo"]}" stroke="{ink if not empty else c["hole"]}" stroke-width="1.5"'
+                 + ('' if not empty else ' stroke-dasharray="4 3"') + '/>'
+                 f'<text x="{x:.0f}" y="{y + 149}" class="m" style="{MONO};font-size:12px;font-weight:700;fill:{ink}">{esc(name)}</text>')
+        if empty:
+            p.append(text(x, y + 172, 'xs h m', 'not downloaded yet'))
+    # the bins: one per platform folder, and the card that covers them all
+    rx = 820
+    p.append(text(rx, 132, 'lb h', 'One card per tool, every platform')
+             + ''.join(text(rx, 152 + i * 17, 'cp h', s) for i, s in enumerate((
+                 'Each card links the copy in each platform', 'folder the tool was mirrored for:'))))
+    for i, plat in enumerate(PEG_BINS):
+        y = 196 + i * 62
+        p.append(f'<path d="M{rx} {y}H{rx + 330}L{rx + 318} {y + 52}H{rx + 12}Z" fill="{c["bin"]}" stroke="{ink}" stroke-width="2"/>'
+                 f'<path d="M{rx} {y}H{rx + 330}" stroke="{c["bin2"]}" stroke-width="6"/>'
+                 f'<rect x="{rx + 70}" y="{y + 16}" width="190" height="24" rx="3" fill="{t["halo"]}" stroke="{line}"/>'
+                 f'<text x="{rx + 165}" y="{y + 33}" class="m" style="{MONO};font-size:12px;fill:{ink}">tools/{esc(plat)}/</text>')
+        p.append(f'<path d="M{rx - 8} {y + 26}H{rx - 34}V{y + 26}" stroke="{line}" stroke-width="1.5"/>')
+    p.append(f'<path d="M{rx - 34} 222V{196 + 3 * 62 + 26}" stroke="{line}" stroke-width="1.5"/>'
+             + ''.join(text(rx, 466 + i * 18, 'cp h', s) for i, s in enumerate((
+                 'Portable builds: copy the folder and run it,', 'no installer, no internet. No build for your',
+                 'platform? INSTALL.txt says how to build it.'))))
+    p.append('</g>')
+    return ''.join(p)
+
+
+CRATES = {   # the loading dock: crate faces (top, left, right), stamps, pallet
+    'dark': dict(bg0='#0f1720', bg1='#1b2733', floor='#26323e', floor2='#1d2832', top='#c99a62', left='#a8783f', right='#86592b',
+                 ctop='#a9c7e8', cleft='#7fa5cf', cright='#5f86b3', stamp='#3b1d0a', pallet='#7a5a3a'),
+    'light': dict(bg0='#f3efe6', bg1='#e6dccb', floor='#d8cfbf', floor2='#cbc0ad', top='#e8c48f', left='#cf9e5c', right='#b07c3c',
+                  ctop='#dbe9f7', cleft='#b6d0ec', cright='#8fb3da', stamp='#5b2a0c', pallet='#9a7148'),
+}
+
+
+def crates(t, theme, h):
+    """Software releases: an isometric stack of shipping crates on a loading dock. Big crates
+    are upstream release assets (one per repo, every platform inside); a pallet of small
+    cartons is an offline APT package set."""
+    c = CRATES[theme]
+    ink = t['ink']
+    ox, oy = 700, 236
+
+    def P(x, y, z):
+        return ox + (x - y) * .866, oy + (x + y) * .5 - z
+
+    def poly(pts, fill, extra=''):
+        return (f'<path d="M' + 'L'.join(f'{a:.1f} {b:.1f}' for a, b in pts) + f'Z" fill="{fill}" stroke="{ink}" '
+                f'stroke-width="2" stroke-linejoin="round"{extra}/>')
+
+    def box(x, y, z, s, sz, tone, front='', side='', cls=''):
+        t_, l_, r_ = (c['top'], c['left'], c['right']) if tone == 'wood' else (c['ctop'], c['cleft'], c['cright'])
+        out = [poly([P(x, y, z + sz), P(x + s, y, z + sz), P(x + s, y + s, z + sz), P(x, y + s, z + sz)], t_),
+               poly([P(x, y + s, z), P(x + s, y + s, z), P(x + s, y + s, z + sz), P(x, y + s, z + sz)], l_),
+               poly([P(x + s, y, z), P(x + s, y + s, z), P(x + s, y + s, z + sz), P(x + s, y, z + sz)], r_)]
+        if tone == 'wood':   # planks and a cross brace on both faces
+            for k in (1, 2):
+                a, b = P(x, y + s, z + sz * k / 3), P(x + s, y + s, z + sz * k / 3)
+                d, e = P(x + s, y + s, z + sz * k / 3), P(x + s, y, z + sz * k / 3)
+                out.append(f'<path d="M{a[0]:.1f} {a[1]:.1f}L{b[0]:.1f} {b[1]:.1f}M{d[0]:.1f} {d[1]:.1f}L{e[0]:.1f} {e[1]:.1f}" stroke="{ink}" stroke-width="1" opacity=".35"/>')
+        if front:   # stamped along the left (x) face
+            a = P(x, y + s, z + sz)
+            out.append(f'<g transform="matrix(.866 .5 0 1 {a[0]:.1f} {a[1]:.1f})">{front}</g>')
+        if side:    # and along the right (y) face
+            a = P(x + s, y + s, z + sz)
+            out.append(f'<g transform="matrix(.866 -.5 0 1 {a[0]:.1f} {a[1]:.1f})">{side}</g>')
+        return f'<g class="{cls}">' + ''.join(out) + '</g>' if cls else ''.join(out)
+
+    stamp = lambda y, s, size=13, w=700: (f'<text x="12" y="{y}" style="{MONO};font-size:{size}px;font-weight:{w};'
+                                          f'fill:{c["stamp"]}">{esc(s)}</text>')
+    p = [f'<defs><linearGradient id="cbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["bg0"]}"/>'
+         f'<stop offset="1" stop-color="{c["bg1"]}"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#cbg)"/>']
+    # the dock floor, a diamond of boards
+    p.append(poly([P(-40, -40, 0), P(470, -40, 0), P(470, 300, 0), P(-40, 300, 0)], c['floor'], ' stroke-opacity=".4"'))
+    for k in range(0, 470, 46):
+        a, b = P(k, -40, 0), P(k, 300, 0)
+        p.append(f'<path d="M{a[0]:.1f} {a[1]:.1f}L{b[0]:.1f} {b[1]:.1f}" stroke="{c["floor2"]}" stroke-width="2"/>')
+    rel = lambda v: stamp(30, 'owner/repo', 12) + stamp(52, v, 12, 600) + stamp(80, 'THIS SIDE UP', 9, 700)
+    plats = stamp(30, 'linux', 11, 600) + stamp(46, 'macOS', 11, 600) + stamp(62, 'windows', 11, 600) + stamp(78, 'source', 11, 600)
+    # back to front: the release crates
+    p.append(box(0, 0, 0, 110, 100, 'wood', rel('release v2.1'), plats))
+    p.append(box(0, 0, 100, 110, 90, 'wood', rel('release v0.9'), plats, 'pop'))
+    p.append(box(130, 0, 0, 110, 100, 'wood', rel('release v1.4'), plats))
+    p.append(box(0, 130, 0, 110, 100, 'wood', rel('release v3.0'), plats))
+    # the pallet with an APT set: small cartons, each a .deb
+    px, py = 280, 20
+    p.append(box(px - 10, py - 10, 0, 150, 12, 'wood'))
+    for z in (12, 50):
+        for i in range(3):
+            for j in range(3):
+                if z == 50 and i + j > 2:
+                    continue
+                p.append(box(px + i * 44, py + j * 44, z, 40, 38, 'card',
+                             f'<text x="6" y="24" style="{MONO};font-size:11px;font-weight:700;fill:#1f2328">.deb</text>' if j == 2 or (z == 50 and i + j == 2) else '',
+                             cls='pop' if z == 50 else ''))
+    # the labels
+    p.append(text(56, 150, 'lb h', 'software/releases/<owner>/<repo>')
+             + ''.join(text(56, 170 + i * 18, 'cp h', s) for i, s in enumerate((
+                 'Upstream release assets, as the project', 'publishes them: the installers and archives',
+                 'for each platform. One crate per repo,', 'one card per crate.')))
+             + text(56, 330, 'lb h', 'software/linux/<set>')
+             + ''.join(text(56, 350 + i * 18, 'cp h', s) for i, s in enumerate((
+                 'An offline APT package set: a pallet of .deb', 'files with every dependency. Point apt at the',
+                 'folder and install with no internet:')))
+             + f'<text x="56" y="418" style="{MONO};font-size:13px;fill:{ink}" class="h">deb [trusted=yes] file:&lt;dir&gt; ./</text>')
+    p.append('</g>')
+    return ''.join(p)
+
+
+JARS = {   # the specimen shelf: wall, shelf, glass, lids, paper labels
+    'dark': dict(wall0='#121820', wall1='#1c2530', shelf='#7a5232', shelf2='#5c3c22', glass='#bcd7ee', lid='#9aa6b2',
+                 paper='#efe6d2', water='#3b82f6', cloud='#e2e8f0', soil='#6b4a2e', wheat='#eab308', sea='#1e5a8a',
+                 field=('#4d7c3a', '#8a9a3a', '#b4893a', '#2f6f4a'), arm='#f97316'),
+    'light': dict(wall0='#f4f1ea', wall1='#e7e0d2', shelf='#b07a45', shelf2='#8a5a2e', glass='#dbeaf7', lid='#7d8a96',
+                  paper='#fffdf6', water='#2563eb', cloud='#ffffff', soil='#7a5232', wheat='#ca8a04', sea='#3b82c4',
+                  field=('#65a30d', '#a3a635', '#d4a24c', '#3f8f5a'), arm='#ea580c'),
+}
+JAR_TOPICS = ('Weather', 'Climate', 'Earth observation', 'Agriculture', 'Robotics')
+
+
+def jars(t, theme, h):
+    """Datasets: a shelf of specimen jars, one per kind of data the archive keeps. Each jar
+    holds a small picture of its data; the paper label names the topic."""
+    c = JARS[theme]
+    ink, line = t['ink'], t['line']
+    p = [f'<defs><linearGradient id="jw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["wall0"]}"/>'
+         f'<stop offset="1" stop-color="{c["wall1"]}"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<style>.jb{animation:jb 7s ease-in-out infinite alternate}@keyframes jb{from{transform:translateX(-8px)}to{transform:translateX(8px)}}'
+         '.draw{stroke-dasharray:160;animation:draw 6s ease-out infinite}@keyframes draw{0%{stroke-dashoffset:160}55%,100%{stroke-dashoffset:0}}'
+         '.glint{opacity:.3;animation:glint 9s ease-in-out infinite}@keyframes glint{0%,70%,100%{opacity:0}80%{opacity:.5}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#jw)"/>']
+    sy, jw, jh = 396, 150, 286    # shelf top, jar size
+    p.append(f'<rect x="40" y="{sy}" width="1120" height="16" rx="3" fill="{c["shelf"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<path d="M110 {sy + 16}l26 34M1090 {sy + 16}l-26 34" stroke="{c["shelf2"]}" stroke-width="8" stroke-linecap="round"/>')
+    for i, topic in enumerate(JAR_TOPICS):
+        cx = 150 + i * 225
+        x0, y0 = cx - jw / 2, sy - 250 + 6   # the contents sit just above the label
+        yl = sy - jh                          # the lid
+        inner = []
+        if i == 0:   # weather: a cloud raining
+            inner.append(f'<g fill="{c["cloud"]}" stroke="{line}" stroke-width="1.5" class="jb"><ellipse cx="{cx - 22}" cy="{y0 + 92}" rx="26" ry="18"/>'
+                         f'<ellipse cx="{cx + 20}" cy="{y0 + 90}" rx="30" ry="20"/><ellipse cx="{cx}" cy="{y0 + 76}" rx="26" ry="22"/></g>')
+            inner += [f'<path d="M{cx + dx} {y0 + 118}l-4 12" stroke="{c["water"]}" stroke-width="3" stroke-linecap="round"/>' for dx in (-30, -10, 10, 30)]
+            inner += [f'<circle r="2.6" fill="{c["water"]}" class="go" style="offset-path:path(\'M{cx + dx} {y0 + 136}l-8 {64}\');'
+                      f'animation-duration:1.6s;animation-delay:{k * .4:.1f}s"/>' for k, dx in enumerate((-24, -4, 16, 34))]
+        elif i == 1:   # climate: a long temperature record, a thermometer beside it
+            pts = ' '.join(f'{x0 + 22 + k * 8:.0f},{y0 + 160 - k * 3.2 - (k * 37 % 11):.0f}' for k in range(12))
+            inner.append(f'<path d="M{x0 + 18} {y0 + 70}V{y0 + 172}H{x0 + 120}" fill="none" stroke="{line}" stroke-width="1.5"/>'
+                         f'<polyline points="{pts}" fill="none" stroke="{ACCENTS[4]}" stroke-width="2.6" stroke-linejoin="round" class="draw"/>'
+                         f'<rect x="{x0 + 122}" y="{y0 + 70}" width="10" height="84" rx="5" fill="{t["halo"]}" stroke="{ink}" stroke-width="1.5"/>'
+                         f'<rect x="{x0 + 124}" y="{y0 + 100}" width="6" height="56" rx="3" fill="{ACCENTS[4]}" class="rise"/>'
+                         f'<circle cx="{x0 + 127}" cy="{y0 + 164}" r="9" fill="{ACCENTS[4]}" stroke="{ink}" stroke-width="1.5"/>')
+        elif i == 2:   # earth observation: a satellite over tiles of fields and sea
+            tiles = ''.join(f'<rect x="{x0 + 25 + (k % 4) * 25}" y="{y0 + 102 + (k // 4) * 25}" width="25" height="25" '
+                            f'fill="{c["sea"] if (k in (3, 6, 7, 11)) else c["field"][(k * 5) % 4]}"/>' for k in range(12))
+            inner.append(f'<g stroke="{line}" stroke-width=".8">{tiles}</g>'
+                         f'<g class="drift"><rect x="{cx - 9}" y="{y0 + 58}" width="18" height="14" rx="2" fill="{c["lid"]}" stroke="{ink}" stroke-width="1.5"/>'
+                         f'<rect x="{cx - 39}" y="{y0 + 60}" width="26" height="10" fill="{ACCENTS[2]}" stroke="{ink}" stroke-width="1"/>'
+                         f'<rect x="{cx + 13}" y="{y0 + 60}" width="26" height="10" fill="{ACCENTS[2]}" stroke="{ink}" stroke-width="1"/>'
+                         f'<path d="M{cx} {y0 + 72}L{cx - 20} {y0 + 100}M{cx} {y0 + 72}L{cx + 20} {y0 + 100}" stroke="{t["lit"]}" stroke-width="1.5" stroke-dasharray="3 3"/></g>')
+        elif i == 3:   # agriculture: soil and wheat
+            inner.append(f'<rect x="{x0 + 8}" y="{y0 + 150}" width="{jw - 16}" height="40" fill="{c["soil"]}"/>')
+            for k in range(6):
+                wx = x0 + 28 + k * 19
+                inner.append(f'<g class="sway" style="transform-box:view-box;transform-origin:{wx}px {y0 + 150}px;animation-delay:-{k * .6:.1f}s">'
+                             f'<path d="M{wx} {y0 + 150}V{y0 + 84}" stroke="{c["wheat"]}" stroke-width="2.4"/>'
+                             + ''.join(f'<ellipse cx="{wx + s * 5}" cy="{y0 + 90 + j * 9}" rx="5" ry="3" fill="{c["wheat"]}" '
+                                       f'transform="rotate({s * 35} {wx + s * 5} {y0 + 90 + j * 9})"/>' for j in range(3) for s in (-1, 1))
+                             + '</g>')
+        else:   # robotics: a little arm and the block it picks up
+            inner.append(f'<rect x="{cx - 30}" y="{y0 + 172}" width="60" height="16" rx="3" fill="{c["lid"]}" stroke="{ink}" stroke-width="1.5"/>'
+                         f'<g class="sway" style="transform-box:view-box;transform-origin:{cx}px {y0 + 172}px">'
+                         f'<path d="M{cx} {y0 + 172}L{cx - 14} {y0 + 112}L{cx + 30} {y0 + 92}" fill="none" stroke="{c["arm"]}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>'
+                         f'<circle cx="{cx - 14}" cy="{y0 + 112}" r="6" fill="{t["halo"]}" stroke="{ink}" stroke-width="1.5"/>'
+                         f'<path d="M{cx + 30} {y0 + 92}v18m-8 -14v14m16 -14v14" stroke="{ink}" stroke-width="2.4" stroke-linecap="round"/></g>'
+                         f'<rect x="{cx + 20}" y="{y0 + 150}" width="20" height="20" fill="{ACCENTS[1]}" stroke="{ink}" stroke-width="1.5"/>')
+        # bubbles rising in the glass
+        bub = ''.join(f'<circle r="2.4" fill="none" stroke="{c["glass"]}" stroke-width="1.2" class="go" '
+                      f'style="offset-path:path(\'M{cx - 50 + k * 50} {sy - 50}V{y0 + 50}\');animation-duration:5s;animation-delay:{i * .9 + k * 1.7:.1f}s"/>'
+                      for k in range(3))
+        p.append(f'<rect x="{x0}" y="{yl + 34}" width="{jw}" height="{jh - 34}" rx="22" fill="{c["glass"]}" fill-opacity=".22" stroke="{ink}" stroke-width="2.5"/>'
+                 + ''.join(inner) + bub
+                 + f'<path d="M{x0 + 14} {yl + 60}V{sy - 60}" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".35"/>'
+                 f'<rect x="{x0 + 12}" y="{yl + 10}" width="{jw - 24}" height="28" rx="5" fill="{c["lid"]}" stroke="{ink}" stroke-width="2.5"/>'
+                 + ''.join(f'<path d="M{x0 + 22 + k * 12} {yl + 14}v20" stroke="{ink}" stroke-width="1" opacity=".3"/>' for k in range(9))
+                 + f'<path d="M{x0 + 24} {yl + 34}l14 -20" stroke="#fff" stroke-width="5" stroke-linecap="round" class="glint" style="animation-delay:{i * 1.4:.1f}s"/>'
+                 f'<rect x="{x0 + 16}" y="{sy - 44}" width="{jw - 32}" height="30" rx="3" fill="{c["paper"]}" stroke="{ink}" stroke-width="1.5"/>'
+                 f'<text x="{cx}" y="{sy - 24}" class="m" style="font:italic 700 {13 if len(topic) > 12 else 15}px Georgia,serif;fill:#1f2328">{esc(topic)}</text>')
+    p.append(text(600, 474, 'lb h m', 'One jar per kind of data, one card per dataset')
+             + text(600, 494, 'cp h m', 'Training and reference data, as each source publishes it: datasets/open-data/<topic>/<source>/<set>,')
+             + text(600, 512, 'cp h m', 'or …/huggingface/<org>/<repo>, whose dataset card gives the description and the licence.'))
+    p.append('</g>')
+    return ''.join(p)
+
+
+RINGS = {   # the log: bark, two ring tones, the heartwood, the parcel
+    'dark': dict(bg0='#10161d', bg1='#1b232c', bark='#4a3322', bark2='#33231a', ring0='#c99a62', ring1='#b0814b',
+                 heart='#8a5a2e', paper='#c9a77a', string='#efe6d2'),
+    'light': dict(bg0='#eef3ea', bg1='#dfe8d6', bark='#6b4a2e', bark2='#4e341f', ring0='#f0d4a8', ring1='#dfbb85',
+                  heart='#b07a45', paper='#d8b88a', string='#7a4a1c'),
+}
+
+
+def rings(t, theme, h):
+    """Source code: the cut end of a log. Its rings are a repository's history, from the first
+    commit at the heart to the newest under the bark, kept whole in one git bundle."""
+    c = RINGS[theme]
+    ink, line = t['ink'], t['line']
+    rnd = random.Random(47)
+    cx, cy, R = 380, 296, 172
+
+    def ring(r, wob):
+        pts = []
+        for k in range(36):
+            a = k / 36 * 6.2832
+            rr = r * (1 + wob[k])
+            pts.append((round(cx + rr * math.cos(a), 1), round(cy + rr * .94 * math.sin(a), 1)))
+        return smooth(pts + pts[:1]) + 'Z'
+
+    wob = [rnd.uniform(-.012, .012) for _ in range(36)]
+    p = [f'<defs><linearGradient id="rbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["bg0"]}"/>'
+         f'<stop offset="1" stop-color="{c["bg1"]}"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#rbg)"/>',
+         f'<ellipse cx="{cx + 10}" cy="{cy + R * .94 + 14}" rx="{R + 30}" ry="20" fill="{ink}" opacity=".12"/>']
+    p.append(f'<path d="{ring(R + 16, wob)}" fill="{c["bark"]}" stroke="{ink}" stroke-width="3"/>'
+             + ''.join(f'<path d="M{cx + (R + 4) * math.cos(a):.1f} {cy + (R + 4) * .94 * math.sin(a):.1f}l'
+                       f'{9 * math.cos(a):.1f} {9 * math.sin(a):.1f}" stroke="{c["bark2"]}" stroke-width="3"/>'
+                       for a in [k / 40 * 6.2832 for k in range(40)]))
+    n = 13
+    for k in range(n, 0, -1):
+        r = R * k / n
+        p.append(f'<path d="{ring(r, [w * k / n for w in wob])}" fill="{c["ring0"] if k % 2 else c["ring1"]}" stroke="{c["heart"]}" stroke-width="1.2"'
+                 + (' class="ring"' if k == n else '') + '/>')
+    p.append(f'<circle cx="{cx}" cy="{cy}" r="9" fill="{c["heart"]}"/>'
+             f'<path d="M{cx + 6} {cy + 4}L{cx + 60} {cy + 130}" stroke="{c["heart"]}" stroke-width="2" opacity=".6"/>')
+    # tags: little flags on the rings along one radius
+    for k, tag in ((3, 'v0.1'), (7, 'v1.0'), (10, 'v2.0'), (12, 'v2.3')):
+        r = R * k / n
+        x, y = cx - r * .62, cy - r * .74
+        p.append(f'<path d="M{x:.1f} {y:.1f}v-22" stroke="{ink}" stroke-width="1.6"/>'
+                 f'<path d="M{x:.1f} {y - 22:.1f}h30l-6 6l6 6h-30Z" fill="{t["tab"]}" stroke="{ink}" stroke-width="1.2"/>'
+                 f'<text x="{x + 3:.1f}" y="{y - 12:.1f}" style="font:700 9px system-ui,sans-serif;fill:#1f2328">{tag}</text>')
+    # call-outs
+    p.append(f'<path d="M{cx} {cy + 10}V{cy + R + 34}" class="ld"/>'
+             + text(cx, cy + R + 52, 'lb h m', 'The first commit, at the heart; every ring')
+             + text(cx, cy + R + 71, 'cp h m', 'after it is more history, branches and tags kept')
+             + f'<path d="M{cx + R * .7:.0f} {cy - R * .62:.0f}C{cx + 230} {cy - 170} {cx + 230} 150 {cx + 250} 150" class="ld"/>'
+             + text(cx + 256, 146, 'lb h', 'The newest commits, under the bark')
+             + text(cx + 256, 165, 'cp h', 'A refresh fetches only what is new: one more ring.')
+             + text(cx - R * 12 / 13 * .62 - 8, cy - R * 12 / 13 * .74 - 26, 'it h e', 'tags'))
+    # the parcel: one bundle file, and the clone that unpacks it with no internet
+    bx, by = 860, 212
+    p.append(f'<path d="M{cx + R + 20} {cy}C{cx + R + 120} {cy} {bx - 90} {by + 60} {bx - 4} {by + 60}" class="ld" style="stroke-width:2"/>')
+    for k in range(3):
+        p.append(f'<circle r="5" fill="{t["tab"]}" class="go" style="offset-path:path(\'M{cx + R + 20} {cy}C{cx + R + 120} {cy} {bx - 90} {by + 60} {bx - 4} {by + 60}\');'
+                 f'animation-duration:4s;animation-delay:{k * 1.3:.1f}s"/>')
+    p.append(f'<rect x="{bx}" y="{by}" width="200" height="120" rx="6" fill="{c["paper"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<path d="M{bx + 100} {by}V{by + 120}M{bx} {by + 60}H{bx + 200}" stroke="{c["string"]}" stroke-width="4"/>'
+             f'<path d="M{bx + 100} {by}c-20-24-44-8-20 0c24 8 44-24 20 0" fill="none" stroke="{c["string"]}" stroke-width="3"/>'
+             f'<rect x="{bx + 112}" y="{by + 70}" width="80" height="22" rx="3" fill="{t["halo"]}" stroke="{ink}" stroke-width="1.2"/>'
+             f'<text x="{bx + 152}" y="{by + 85}" class="m" style="{MONO};font-size:11px;font-weight:700;fill:{ink}">.bundle</text>')
+    p.append(f'<rect x="{bx - 60}" y="{by + 150}" width="320" height="64" rx="8" fill="#0b1220" stroke="{ink}" stroke-width="2"/>'
+             f'<text x="{bx - 46}" y="{by + 174}" style="{MONO};font-size:12px;fill:#e6edf3">$ git clone repo.bundle</text>'
+             f'<text x="{bx - 46}" y="{by + 196}" style="{MONO};font-size:12px;fill:#4ade80">Cloning into \'repo\'... done.</text>')
+    p.append(''.join(text(bx - 60, by + 244 + i * 18, 'cp h', s) for i, s in enumerate((
+        'sources/github/<owner>/<repo>.bundle: a repo\'s', 'whole history in one file, checked with git bundle',
+        'verify. The Ark\'s own source waits in sources/val-ark/', '(a bundle and a tarball) to set up another Ark.'))))
+    p.append('</g>')
+    return ''.join(p)
+
+
+METRO = {   # the line map: paper, river, station fill
+    'dark': dict(bg='#111922', grid='#1a2531', river='#1c3b5a', river2='#24496e', stop='#0f1720', hub='#eef2f6', hubink='#0f1720'),
+    'light': dict(bg='#fbf8f1', grid='#efe9dc', river='#cfe4f3', river2='#b9d7ee', stop='#ffffff', hub='#1f2328', hubink='#ffffff'),
+}
+# (category in data/installers.tsv, line name, accent, path from the hub, stations: (label, text the
+# category's names must contain)). Counts are read from the TSV when the scene is drawn.
+METRO_LINES = (
+    ('os-install', 'OS installers', 0, ((560, 300), (680, 180), (1030, 180)),
+     (('Ubuntu', 'Ubuntu'), ('Debian', 'Debian'), ('Fedora', 'Fedora'), ('Alpine', 'Alpine'), ('Arch Linux', 'Arch Linux'),
+      ('Raspberry Pi OS', 'Raspberry Pi OS'))),
+    ('jetson-bsp', 'Board support', 1, ((560, 300), (1030, 300)),
+     (('Jetson Orin', 'Orin'), ('Jetson Thor', 'Thor'), ('IGX', 'IGX'), ('L4T', 'L4T'), ('root filesystems', 'Root'))),
+    ('server-source', 'Server sources', 2, ((560, 300), (680, 420), (1030, 420)),
+     (('nginx', 'nginx'), ('PostgreSQL', 'PostgreSQL'), ('OpenSSH', 'OpenSSH'), ('Samba', 'Samba'), ('Gitea', 'Gitea'),
+      ('WordPress', 'WordPress'))),
+    ('router-firmware', 'Router firmware', 3, ((560, 300), (440, 180), (170, 180)),
+     (('OpenWRT x86/64', 'x86/64'), ('Archer C7', 'Archer C7'), ('GL-MT6000', 'MT6000'), ('Raspberry Pi 4', 'RPi4'))),
+    ('netboot', 'Netboot', 5, ((560, 300), (170, 300)),
+     (('netboot.xyz ISO', 'iPXE ISO'), ('EFI, x86_64', 'iPXE EFI'), ('EFI, arm64', 'EFI arm64'))),
+    ('rescue', 'Rescue', 4, ((560, 300), (440, 420), (170, 420)),
+     (('SystemRescue', 'SystemRescue'), ('Clonezilla', 'Clonezilla'), ('Memtest86+', 'Memtest86+'))),
+)
+
+
+def installer_rows():
+    """{category: [names]} from data/installers.tsv (value|id|name|category|...)."""
+    rows = {}
+    for ln in (ROOT / 'data' / 'installers.tsv').read_text().splitlines():
+        f = ln.split('|')
+        if ln.strip() and not ln.lstrip().startswith('#') and len(f) > 3:
+            rows.setdefault(f[3], []).append(f[2])
+    for cat, _, _, _, stops in METRO_LINES:   # every station must be a real row of its line
+        for label, needle in stops:
+            if not any(needle in n for n in rows.get(cat, [])):
+                raise SystemExit(f'story_art: metro: no {cat} row in data/installers.tsv matches {needle!r} ({label})')
+    if set(rows) != {x[0] for x in METRO_LINES}:
+        raise SystemExit(f'story_art: metro: installers.tsv categories {sorted(rows)} differ from the lines drawn')
+    return rows
+
+
+def metro(t, theme, h):
+    """OS installers: a schematic line map seen from above. One coloured line per category of
+    data/installers.tsv, out of one interchange (installers/), with real rows as stations."""
+    c = METRO[theme]
+    ink = t['ink']
+    rows = installer_rows()
+    total = sum(len(v) for v in rows.values())
+    p = [f'<defs><pattern id="mg" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="{c["grid"]}"/></pattern>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<style>.hp{animation:hp 3s ease-in-out infinite}@keyframes hp{50%{opacity:.2}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="{c["bg"]}"/><rect width="{W}" height="{h}" fill="url(#mg)"/>',
+         # a river under the map, as on any city line map
+         f'<path d="M820 -10C760 120 900 220 820 330S700 470 760 {h + 10}" fill="none" stroke="{c["river"]}" stroke-width="44"/>'
+         f'<path d="M820 -10C760 120 900 220 820 330S700 470 760 {h + 10}" fill="none" stroke="{c["river2"]}" stroke-width="2" stroke-dasharray="10 14" class="wave"/>']
+    for cat, name, a, pts, stops in METRO_LINES:
+        col = ACCENTS[a]
+        d = 'M' + 'L'.join(f'{x} {y}' for x, y in pts)
+        p.append(f'<path d="{d}" fill="none" stroke="{col}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>')
+    for cat, name, a, pts, stops in METRO_LINES:
+        col = ACCENTS[a]
+        (x0, y), (x1, _) = pts[-2], pts[-1]
+        if len(pts) == 2:   # straight out of the hub: start clear of the interchange
+            x0 += 140 if x1 > x0 else -140
+        n = len(stops)
+        x1 += -56 if x1 > x0 else 56   # the last stop stays clear of the line's name board
+        for k, (label, _) in enumerate(stops):
+            x = x0 + (x1 - x0) * (k + (1 if len(pts) > 2 else 0)) / (n - (0 if len(pts) > 2 else 1))
+            p.append(f'<circle cx="{x:.0f}" cy="{y}" r="7" fill="{c["stop"]}" stroke="{col}" stroke-width="3.5"/>'
+                     + text(x, y - 15 if k % 2 == 0 else y + 26, 'sm h m', label))
+        bx = pts[-1][0] + 16 if pts[-1][0] > 560 else pts[-1][0] - 156
+        p.append(f'<rect x="{bx}" y="{y - 22}" width="140" height="44" rx="10" fill="{col}" stroke="{ink}" stroke-width="1.5"/>'
+                 f'<text x="{bx + 70}" y="{y - 3}" class="m" style="font:700 13px system-ui,sans-serif;fill:#fff">{esc(name)}</text>'
+                 f'<text x="{bx + 70}" y="{y + 13}" class="m" style="font:11px system-ui,sans-serif;fill:#fff">{len(rows[cat])} · {esc(cat)}/</text>')
+    # the interchange, with a slow pulse around it
+    p.append(f'<rect x="482" y="266" width="156" height="68" rx="20" fill="none" stroke="{t["tab"]}" stroke-width="3" class="hp"/>'
+             f'<rect x="490" y="274" width="140" height="52" rx="14" fill="{c["hub"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<text x="560" y="297" class="m" style="{MONO};font-size:14px;font-weight:700;fill:{c["hubink"]}">installers/</text>'
+             f'<text x="560" y="314" class="m" style="font:11px system-ui,sans-serif;fill:{c["hubink"]}">&lt;category&gt;/&lt;file&gt;</text>')
+    p.append(text(600, 500, 'lb h m', f'Every line of data/installers.tsv: {total} images and archives in {len(rows)} lines')
+             + text(600, 520, 'cp h m', 'Each image or archive is one card. The Librarian fetches what fits; a file lands in installers/<category>/, the folder on its line.'))
+    p.append('</g>')
+    return ''.join(p)
+
+
 SCENES = {
     'voyage': dict(
-        chapter='Chapter 1', title='One Ark, end to end', h=560, draw=voyage,
+        chapter='Chapter 1', title='One Ark, end to end', h=560, draw=voyage, site_chapter='The whole Ark',
         desc='A landscape. On the left a cloud, the internet while it lasts, rains books (Wikipedia and more), AI models, '
              'and apps and installers into an ark on a hill. On the Ark the Librarian picks what fits, one disk holds it '
              'all, and the loop mends it every 30 minutes. A road leads down to a village, your network, which gets the '
              'web UI in any browser and plain pages on a file share, with no internet needed.',
-        used=['docs/HOW-IT-WORKS.md']),
+        used=['docs/HOW-IT-WORKS.md', 'site:home']),
     'hold': dict(
         chapter='Chapter 2', title='Filling the hold', h=560, draw=hold,
         desc="A ship's hold in cutaway, filling from the keel up. 1: grid-down essentials (water, medicine, a pocket "
@@ -1311,7 +1907,7 @@ SCENES = {
                'this box is unpacked on the bench, run with a time limit, then thrown away; nothing is installed; a pass '
                'is remembered for a week and a failure shows on the Health page. The title block in the corner names the '
                'sheet, data/dev-stack.tsv, one line per project: add a line and its card appears; none is hand-made.',
-        used=['docs/LIBRARIAN.md']),
+        used=['docs/LIBRARIAN.md', 'site:dev-stack']),
     'press': dict(
         chapter='The document toolchain', title='The print shop', h=560, draw=press,
         desc='The inside of a print shop, cut open like a doll\'s house: one room with a panelled back wall, a window, '
@@ -1349,6 +1945,68 @@ SCENES = {
                'image: ' + ' '.join(f'{name} ({size}): {" ".join(lines)}' for name, size, lines, _ in KIT_VIALS)
              + ' On the Ark they are in the installers/rescue/ folder, with the other OS installers.',
         used=['docs/TOOLS.md']),
+    'metro': dict(
+        chapter='OS installers', title='The line map', h=560, draw=metro,
+        desc='A city line map seen from above: one coloured line per category of data/installers.tsv, all running out of '
+             'one interchange, installers/, with real rows as stops, and a count and folder on each line: '
+             + '; '.join(f'{name} ({len(installer_rows()[cat])}, installers/{cat}/: {", ".join(l for l, _ in stops)})'
+                         for cat, name, _, _, stops in METRO_LINES)
+             + '. Each image or archive is one card on the page; the Librarian fetches what fits.',
+        used=['site:installers']),
+    'glasshouse': dict(
+        chapter='AI models', title='The glasshouse', h=560, draw=glasshouse,
+        desc='A glasshouse seen from the side, with one potted plant per model. The bench is split into three beds by '
+             'file format, and each bed\'s sign says what runs it: GGUF runs in llama.cpp; safetensors loads in '
+             'transformers, vLLM or a similar runtime; ONNX runs in ONNX Runtime. A tag on each pot names the model\'s task '
+             '(text, vision, speech, voice, image generation, embeddings). One pot is one card: huggingface/<org>/<repo>, '
+             'with the description, licence and task from its model card. Outside, on a potting table, a tray of '
+             'seedlings: new models the weekly scout found on Hugging Face, in models/scouted/<org>/<repo>; a stamp '
+             'marks a finished download.',
+        used=['site:models']),
+    'drawer': dict(
+        chapter='The library', title='The card catalogue', h=560, draw=drawer,
+        desc='A library card catalogue seen from the front: drawers for what the Librarian picks (Wikipedia, medicine, '
+             'Stack Exchange, drinking water, food, knots, survival, after a disaster, first aid, Lastbook, maps and more). '
+             'One drawer is pulled out and drawn large, its cards standing on edge, and the front card lifted out: one ZIM '
+             'file, a whole website, pictures and all, in one file. Its title, description and icon are read from the file '
+             'itself, and the article and media counts come from the Kiwix catalog. Open it in Kiwix (desktop or Android) '
+             'or kiwix-serve, with no internet. Each ZIM is one card on the page; Lastbook\'s library (packs, maps and app '
+             'installers, in content/lastbook/) is one card too.',
+        used=['site:content']),
+    'pegboard': dict(
+        chapter='Tools and apps', title='The pegboard', h=560, draw=pegboard,
+        desc='A pegboard shadow board on a workshop wall. Each tool hangs over its painted outline with a name tag ('
+             + ', '.join(PEG_TOOLS[:-1]) + '); the last outline, ' + PEG_TOOLS[-1] + ', is empty: a tool not downloaded '
+             'yet, as its card says. Beside the board, one bin per platform folder (' + ', '.join(f'tools/{b}/' for b in PEG_BINS)
+             + '): one card covers a tool in every platform folder it was mirrored for, and links each copy. They are '
+             'portable builds: copy the folder and run it, with no installer and no internet. Where there is no build for '
+             'a platform, an INSTALL.txt says how to build it from source.',
+        used=['site:tools']),
+    'crates': dict(
+        chapter='Software releases', title='The loading dock', h=560, draw=crates,
+        desc='An isometric stack of shipping crates on a loading dock. Each big crate is one repository\'s upstream '
+             'release, in software/releases/<owner>/<repo>: the installers and archives for each platform, as the '
+             'project publishes them, and one card per repository. On a pallet beside them, small cartons each '
+             'stamped .deb: an offline APT package set in software/linux/<set>, with every dependency, so apt installs '
+             'from the folder with no internet (deb [trusted=yes] file:<dir> ./).',
+        used=['site:software']),
+    'jars': dict(
+        chapter='Datasets', title='The specimen shelf', h=560, draw=jars,
+        desc='A shelf of specimen jars, one per kind of data: weather (a cloud raining), climate (a long temperature '
+             'record beside a thermometer), earth observation (a satellite over tiles of fields and sea), agriculture '
+             '(wheat in soil) and robotics (a small arm and a block). Each dataset is one card, kept as its source '
+             'publishes it: datasets/open-data/<topic>/<source>/<set>, or .../huggingface/<org>/<repo>, whose dataset '
+             'card gives the description and the licence.',
+        used=['site:datasets']),
+    'rings': dict(
+        chapter='Source code', title='The rings of a log', h=560, draw=rings,
+        desc='The cut end of a log. Its rings are a repository\'s history: the first commit at the heart, the newest '
+             'commits under the bark, and flags on the rings for its tags. A git bundle keeps the whole history, '
+             'branches and tags, in one file, sources/github/<owner>/<repo>.bundle, checked with git bundle verify; a '
+             'refresh fetches only what is new, one more ring. A parcel tied with string is the bundle, and a terminal '
+             'clones it with no internet: git clone repo.bundle. The Ark\'s own source waits in sources/val-ark/ (a '
+             'bundle and a tarball), to set up another Ark.',
+        used=['site:sources']),
     'lock': dict(
         chapter='Source bundles in Gitea', title='The lock to the harbour', h=600, draw=lock,
         desc='A canal lock seen from the side. On the left, low water: the shelf, where sealed barges wait, one per '
@@ -1365,19 +2023,37 @@ SCENES = {
 }
 
 
-def render(sid, spec, theme):
+def render(sid, spec, theme, chapter=None):
     t = THEMES[theme]
     h = spec['h']
     title = f"Val Ark: {spec['title']}"
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" role="img" '
             f'aria-label="{esc(title)}"><title>{esc(title)}</title><desc>{esc(spec["desc"])}</desc>'
             f'<style>{css(t)}</style>{spec["draw"](t, theme, h)}'
-            f'<text x="56" y="46" class="ch h">{esc(spec["chapter"])}</text>'
+            f'<text x="56" y="46" class="ch h">{esc(chapter or spec["chapter"])}</text>'
             f'<text x="56" y="82" class="tt h">{esc(spec["title"])}</text></svg>\n')
 
 
+def site_art():
+    """{section name or 'home': art name} from the static browse site (scripts/lib/static_site.py)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('static_site', ROOT / 'scripts' / 'lib' / 'static_site.py')
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return {'home': mod.HOME_ART, **{sec[0]: sec[4] for sec in mod.SECTIONS}}
+
+
+def site_id(sid, spec):
+    """The file the browse site uses: a scene that is also a docs chapter gets its own label there
+    (site_chapter), written as <id>-site-{light,dark}.svg, so the docs keep theirs."""
+    return f'{sid}-site' if spec.get('site_chapter') else sid
+
+
 def build():
-    return {f'{s}-{th}.svg': render(s, spec, th) for s, spec in SCENES.items() for th in THEMES}
+    out = {f'{s}-{th}.svg': render(s, spec, th) for s, spec in SCENES.items() for th in THEMES}
+    out.update({f'{site_id(s, spec)}-{th}.svg': render(s, spec, th, spec['site_chapter'])
+                for s, spec in SCENES.items() if spec.get('site_chapter') for th in THEMES})
+    return out
 
 
 def main(argv):
@@ -1385,6 +2061,8 @@ def main(argv):
     if '--list' in argv:
         for s, spec in SCENES.items():
             print(f"{s}\t{', '.join(spec['used'])}")
+            if spec.get('site_chapter'):
+                print(f"{site_id(s, spec)}\t{', '.join(u for u in spec['used'] if u.startswith('site:'))}")
         return 0
     if '--check' in argv:
         bad = [n for n, body in files.items() if not (OUT / n).is_file() or (OUT / n).read_bytes() != body.encode()]
@@ -1393,10 +2071,21 @@ def main(argv):
             print(f'stale or missing: docs/img/story/{n}')
         for n in extra:
             print(f'not produced by the generator: docs/img/story/{n}')
-        unused = [(s, md) for s, spec in SCENES.items() for md in spec['used']
+        unused = [(s, md) for s, spec in SCENES.items() for md in spec['used'] if not md.startswith('site:')
                   if f'story/{s}-light.svg' not in ((ROOT / md).read_text(errors='replace') if (ROOT / md).is_file() else '')]
         for s, md in unused:
             print(f'{md} is listed in used= for {s} but does not embed it')
+        site = site_art()
+        for s, spec in SCENES.items():
+            for u in spec['used']:
+                if u.startswith('site:') and site.get(u[5:]) != f'story/{site_id(s, spec)}':
+                    print(f'{u} is listed in used= for {s} but static_site.py gives it {site.get(u[5:]) or "nothing"}')
+                    unused.append((s, u))
+        by_file = {f'story/{site_id(s, spec)}': spec for s, spec in SCENES.items()}
+        for name, art in site.items():
+            if art.startswith('story/') and f'site:{name}' not in by_file.get(art, {}).get('used', ()):
+                print(f'static_site.py gives {name} the scene {art}, which does not list site:{name} in used=')
+                unused.append((art, name))
         if bad or extra:
             print('run: python3 scripts/docs/story_art.py')
         if bad or extra or unused:

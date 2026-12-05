@@ -90,12 +90,20 @@ def base_name(source):
     return _hashed(source, plain)
 
 
-def map_names(sources):
+def map_names(sources, sticky=None):
     """{source: gitea name} for the whole set. Gitea names are unique ignoring case, so when
     two sources land on the same lower-cased name, the first in sorted order keeps it and the
-    others get the hash suffix. Deterministic for a given set."""
+    others get the hash suffix. Deterministic for a given set. `sticky` ({source: name} from the
+    state file) keeps a name already in use, so a bundle added later never takes over the name
+    of a repo that holds another source."""
     out, taken = {}, {}
+    for s, n in sorted((sticky or {}).items()):
+        if s in sources and _usable(n) and n.lower() not in taken:
+            taken[n.lower()] = s
+            out[s] = n
     for s in sorted(sources):
+        if s in out:
+            continue
         n = base_name(s)
         if n.lower() in taken:
             n = _hashed(s, f"{s.split('/')[0]}--{s.split('/', 1)[1]}")
@@ -249,7 +257,7 @@ def push_target(gitea, org, name):
     return f"{gitea.url}/{org}/{name}.git"
 
 
-def import_one(gitea, org, source, name, meta, prev, loaded, work):
+def import_one(gitea, org, source, name, meta, holder, loaded, work):
     """Returns 'imported' or 'refreshed'; raises Fail."""
     local, branches = loaded
     repo = gitea.call("GET", f"/repos/{org}/{name}", missing_ok=True)
@@ -257,8 +265,8 @@ def import_one(gitea, org, source, name, meta, prev, loaded, work):
     if repo is not None:
         if MARK_TOPIC not in (repo.get("topics") or []):
             raise Fail(f"{org}/{name} exists and was not made by the importer (no '{MARK_TOPIC}' topic); left alone")
-        if (prev or {}).get("source") not in (None, source):
-            raise Fail(f"{org}/{name} belongs to {prev['source']}; name collision")
+        if holder:
+            raise Fail(f"{org}/{name} holds {holder}; name collision, left alone")
         kind = "refreshed"
         if repo.get("archived"):
             gitea.call("PATCH", f"/repos/{org}/{name}", dict(archived=False))
@@ -333,7 +341,11 @@ def cmd_run(a):
     state = load_state(sp)
     repos = state["repos"]
     bundles = find_bundles(root)
-    names = map_names(bundles)
+    for k in list(repos):   # a bundle that left the folder: forget it (its Gitea repo stays)
+        if k not in bundles:
+            del repos[k]
+    names = map_names(bundles, {k: v["name"] for k, v in repos.items()
+                                if isinstance(v, dict) and v.get("status") == "ok" and isinstance(v.get("name"), str)})
     counts = dict(imported=0, refreshed=0, unchanged=0, skipped=0, failed=0, deferred=0)
     lines = []
     todo = []
@@ -357,7 +369,7 @@ def cmd_run(a):
                        capture_output=True)
         org_ok = None
         for _, src in todo:
-            if done >= a.max or time.monotonic() - start > a.time_budget:
+            if org_ok is False or done >= a.max or time.monotonic() - start > a.time_budget:
                 counts["deferred"] += 1
                 continue
             b, name, prev = bundles[src], names[src], repos.get(src) or {}
@@ -383,7 +395,9 @@ def cmd_run(a):
                     continue
                 done += 1
                 try:
-                    kind = import_one(gitea, org, src, name, meta, prev if prev.get("name") == name else None, loaded, work)
+                    holder = next((k for k, v in repos.items() if k != src and isinstance(v, dict) and v.get("status") == "ok"
+                                   and str(v.get("name", "")).lower() == name.lower()), None)
+                    kind = import_one(gitea, org, src, name, meta, holder, loaded, work)
                 finally:
                     shutil.rmtree(work, ignore_errors=True)
                 counts[kind] += 1
@@ -411,9 +425,6 @@ def cmd_run(a):
             write_atomic(sp, json.dumps(state, indent=1, sort_keys=True))
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
-    for k in list(repos):   # a bundle that left the folder: forget it (the Gitea repo stays)
-        if k not in bundles:
-            del repos[k]
     state["org"] = org
     state["browsable"] = sum(1 for v in repos.values() if v.get("status") == "ok")
     state["last_run"] = counts

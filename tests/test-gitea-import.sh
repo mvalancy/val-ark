@@ -67,6 +67,8 @@ assert m["acme/widget"].startswith("acme--widget-")
 assert m["a/b--c"] == "a--b--c" and m["a--b/c"] != "a--b--c"
 sh = srcs[:]; random.Random(4).shuffle(sh)
 assert g.map_names(sh) == m                                # order-independent
+st = g.map_names(["a/x", "A/x"], sticky={"a/x": "a--x", "gone/y": "gone--y"})
+assert st["a/x"] == "a--x" and st["A/x"].startswith("A--x-") and "gone/y" not in st, st   # a name in use sticks
 EOF
 
 # --- bundles -----------------------------------------------------------------------------
@@ -245,6 +247,12 @@ imp --time-budget 0; rc=$?
 imp; rc=$?
 [ "$rc" = 0 ] && grep -q 'imported 2,' "$T/out" && pass || fail "the next run must resume the deferred ones (rc=$rc $(grep summary "$T/out"))"
 python3 "$IMP" status | grep -qx '6 source repos browsable in Gitea (organisation mirror)' && pass || fail "status line ($(python3 "$IMP" status))"
+# A later bundle whose plain name clashes (case) with a repo already in use never takes it over.
+before=$(git -C "$T/pushed/mirror/ACME--widget.git" rev-parse main)
+mkdir -p "$T/r2"; mkrepo "$T/r2"; mkbundle "$T/r2" Acme/widget
+imp; rc=$?
+grep -q '^IMPORTED Acme/widget -> mirror/Acme--widget-[0-9a-f]\{8\}$' "$T/out" && pass || fail "a new case-clashing bundle must get a hashed name ($(grep Acme/ "$T/out"))"
+[ "$(git -C "$T/pushed/mirror/ACME--widget.git" rev-parse main)" = "$before" ] && pass || fail "a repo in use must not be taken over by a later bundle"
 
 # --- 7. an organisation the importer did not make ----------------------------------------
 : > "$T/api.log"

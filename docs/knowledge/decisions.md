@@ -96,7 +96,24 @@ later). See [README](README.md).
   - **Bounded** by count (`VALARK_GITEA_IMPORT_MAX`, 20) and time (`_BUDGET_S`, 900 s), exit 3
     when work is left; failures go to the back of the next run's queue so one bad bundle cannot
     starve the rest.
-- **Not verified against a real Gitea yet:** tested with a stub API (`tests/test-gitea-import.sh`).
+  - **After review (#428):** a refresh whose bundle lost Gitea's default branch (upstream
+    `master` → `main`) pushes without `--prune`, moves `default_branch`, then pushes with
+    `--prune` (Gitea's pre-receive refuses to delete the default, which failed the whole push
+    and left the repo un-archived); everything after un-archive / create sits in a `finally`
+    that archives again. SIGTERM becomes `SystemExit` so cleanup runs; scratch lives under
+    `STATE_DIR/gitea-import.tmp` (not `/tmp`) and is wiped at start; `attempt_started` is saved
+    before the fetch so a cut-off bundle goes to the back; every git call is held to the hard
+    limit. A bundle starts only with 2 × its size + the reserve free (`valark_reserve_bytes`,
+    passed in by `gitea.sh`). No redirects (urllib keeps `Authorization` on one), a plain-http
+    URL must be loopback, `http.followRedirects=false`, `fetch.fsckObjects`, no user/system git
+    config or credential helper. A 401/403 on `/version` (REQUIRE_SIGNIN) counts as running.
+    The state file records `created` before the topics call, and the org per repo (a new org
+    re-imports). One run at a time (flock). Token: a fixed name, the account must be a bot
+    (`admin user list` Type column), a 401 → exit 77 → `gitea.sh` re-mints once; Gitea 28.4 has
+    no CLI to delete a token and its API needs a password a bot lacks, so a taken name gets a
+    dated one and the step prints the site-admin `DELETE /users/{u}/tokens/{name}` command.
+- **Not verified against a real Gitea yet:** tested with a stub that serves the API and git
+  over HTTP (`git http-backend`) with a Gitea-like pre-receive (`tests/test-gitea-import.sh`).
 
 ## 2026‑11 — The rescue-boot pack: Rufus as a dev-stack row, the rescue ISOs as pinned `installers.tsv` rows (#356)
 **Context:** the gap asked for USB writers on every platform plus SystemRescue, Clonezilla and

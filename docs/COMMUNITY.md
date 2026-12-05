@@ -233,14 +233,14 @@ Cargo, Go, Debian, OCI, generic), all from **Gitea**, one static Go binary with 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/story/lock-dark.svg">
-  <img src="img/story/lock-light.svg" width="100%" alt="Storybook scene: The lock to the harbour. A canal lock seen from the side. On the left, low water: the shelf, where sealed barges wait, one per git bundle that git_bundle_mirror.py wrote. A check house on the lock wall stamps each one; a barge with no valid .source.json, a size or sha256 that differs from it, or a bundle git cannot read in full is turned away and stays on the shelf. In the lock the water rises and lifts the next barge: at most 20 per cycle, each repo is made in the mirror organisation, its branches and tags are pushed, and it is archived, so it is read-only. On the right, high water: the harbour, Gitea, where each repo is moored open with a padlock. Browse it at /app/gitea/mirror and clone it from a laptop on the LAN with git clone http://&lt;ark&gt;:3000/app/gitea/mirror/owner--repo.git. A boat the importer did not make is never touched; a newer bundle comes back through the lock; an unchanged one costs one look and no changes. It is switched on with VALARK_GITEA_IMPORT=1.">
+  <img src="img/story/lock-light.svg" width="100%" alt="Storybook scene: The lock to the harbour. A canal lock seen from the side. On the left, low water: the shelf, where sealed barges wait, one per git bundle that git_bundle_mirror.py wrote. A check house beside the lock, on stone piers, stamps each one; a barge with no valid .source.json, a size or sha256 that differs from it, or a bundle git cannot read in full is turned away and stays on the shelf. In the lock the water rises and lifts the next barge: at most 20 per cycle, each repo is made in the mirror organisation, its branches and tags are pushed, and it is archived, so it is read-only. On the right, high water: the harbour, Gitea, where each repo is moored open with a padlock. Browse it at /app/gitea/mirror. In Open mode a laptop on the LAN clones it with git clone http://&lt;ark&gt;:3000/app/gitea/mirror/owner--repo.git; in Passworded or Accounts mode you browse it signed in to the Ark and clone it on the box itself. A boat the importer did not make is never touched; a newer bundle comes back through the lock; an unchanged one costs one look and no changes. A bundle that would leave less than twice its size plus the reserve free waits. It is switched on with VALARK_GITEA_IMPORT=1.">
 </picture>
 
 `scripts/lib/git_bundle_mirror.py` keeps full-history git bundles of the upstream repos in
 `data/source-repos.tsv` (see [TOOLS.md](TOOLS.md#content-mirrors)). A bundle is one sealed
 file: you can clone it, but you cannot browse or search it. The importer puts each bundle into
-Gitea as a normal repo, so anyone on the LAN can read the code, search it and clone it from
-the web UI.
+Gitea as a normal repo, so people on the LAN can read the code and search it in the web UI,
+and clone it (see "Clone one" below for what each Use Mode allows).
 
 **What it does.** For each `<owner>/<repo>.bundle` in the bundle folder:
 
@@ -248,14 +248,15 @@ the web UI.
    that file says, a passing `git bundle verify`, and a full read by `git fetch`. A bundle
    that fails any of these is skipped, with the reason in the summary. Bundles with no
    `.source.json` are **UNVERIFIED**: run `git_bundle_mirror.py verify --dest DIR --adopt`
-   first. `.part` files are ignored.
+   first. `.part` files are ignored. The fetch checks every object (`fetch.fsckObjects`).
 2. It makes the repo `<owner>--<repo>` in the `mirror` organisation (it creates the
    organisation the first time). A name Gitea would not accept (odd characters, a name ending
    in `.git`, too long, or one that only differs in upper/lower case from another) gets a short
    hash on the end instead, for example `odd--my.repo.git-1a2b3c4d`.
 3. It pushes the bundle's branches and tags, sets the default branch, turns issues, wiki,
    pull requests and projects off, and **archives** the repo. An archived repo is read-only:
-   nobody can push to it, open issues or change it.
+   nobody can push to it, open issues or change it. If anything fails after the importer
+   opened a repo, it archives it again before it moves on.
 
 **Switch it on.**
 
@@ -273,16 +274,33 @@ the web UI.
    scripts/services/gitea.sh import --bundles /path/to/the/bundle/folder
    ```
 
-The first run makes a Gitea bot account, `valark-import`, and an API token for it with
-Gitea's own command line. The token is kept in `state/services/gitea/import.token` (mode 600).
-It is never printed and never put on a command line; git gets it through environment
-variables. The bot owns the `mirror` organisation and its repos. It cannot sign in to the web
-pages.
+The first run makes a Gitea bot account, `valark-import`, and an API token for it, named
+`valark-bundle-import`, with Gitea's own command line. The token can only write organisations
+and repos. It is kept in `state/services/gitea/import.token` (mode 600), never printed, never
+put on a command line (git gets it through environment variables) and only sent to Gitea on
+the box: the importer follows no redirects and refuses a plain-http `VALARK_GITEA_URL` that
+is not `127.0.0.1`. The bot owns the `mirror` organisation and its repos. It cannot sign in to
+the web pages.
+
+- If an account named `valark-import` already exists and is **not** a bot (someone's login),
+  no token is made: set `VALARK_GITEA_IMPORT_USER` to another name.
+- If Gitea rejects the token (revoked, or Gitea's database was reset), `gitea.sh import` makes
+  a new one and runs again. Gitea 28.4 has no command to delete a token, and its API needs a
+  password to do it, which a bot does not have. So the new token gets a dated name, and the
+  step prints how a site admin removes the old one:
+  `curl -u <admin> -X DELETE http://127.0.0.1:3300/api/v1/users/valark-import/tokens/valark-bundle-import`.
 
 **Where the repos appear.** In Gitea under the `mirror` organisation: open Git in the web UI
 (`/app/gitea/`), then `/app/gitea/mirror`. Search finds them like any other repo.
 
-**Clone one from a laptop on the LAN.** Use the Ark's address and web port, the same one you
+**Clone one.** What works depends on the Ark's Use Mode and on `VALARK_GITEA_REQUIRE_SIGNIN`:
+
+| Use Mode | `VALARK_GITEA_REQUIRE_SIGNIN=0` (default) | `VALARK_GITEA_REQUIRE_SIGNIN=1` |
+|----------|-------------------------------------------|---------------------------------|
+| **Open** | Browse in any browser on the LAN; `git clone` from any laptop on the LAN. | Browse after signing in to Gitea; clone with a Gitea login (`http://<login>@…`, git asks for the password). |
+| **Passworded / Accounts** | Browse in a browser that is signed in to the Ark. `git clone` from a laptop does **not** work: the Ark's read-wall guards `/app/`, and git has no Ark session. Clone on the box itself. | As on the left, plus a Gitea login. |
+
+From a laptop on the LAN (Open mode), use the Ark's address and web port, the same one you
 open the web UI with:
 
 ```bash
@@ -291,36 +309,56 @@ cd git--git
 git log --oneline -5
 ```
 
+On the box itself (any mode; the box counts as the Admin):
+
+```bash
+git clone http://127.0.0.1:3000/app/gitea/mirror/git--git.git
+```
+
 The copy is read-only on the Ark. To work on it, push your clone to a repo of your own (in
-Gitea or elsewhere).
+Gitea or elsewhere). The bundle itself is another way in, in any mode: copy
+`<owner>/<repo>.bundle` and `git clone repo.bundle`.
 
 **Refresh.** Each run looks at every bundle's size, modified time and the sha256 in its
 `.source.json`. An unchanged bundle costs one look and makes no changes in Gitea. When
 `git_bundle_mirror.py` writes a newer bundle, the next run un-archives the repo, pushes the new
 branches and tags (a branch that is gone from the bundle is deleted in Gitea too), and archives
 it again. A bundle that leaves the folder is forgotten, but its repo stays in Gitea.
+When upstream renamed its default branch (`master` to `main`), Gitea will not delete the old
+default, so the importer pushes the new branches first, moves the default, then removes the old
+branch.
 
 **Safety.** No code from a bundle runs: it is only fetched into a bare temporary repo, with
-git hooks off and nothing checked out. The importer only touches repos it made. Each one
+git hooks off, nothing checked out, and no user or system git config or credential helper. The importer only touches repos it made. Each one
 carries the `valark-bundle-import` topic, and a repo of the same name without it is left
 alone and reported. The organisation must carry the importer's mark in its description too:
 if someone else already made a `mirror` organisation, nothing is written. Pick another name
-with `VALARK_GITEA_IMPORT_ORG`.
+with `VALARK_GITEA_IMPORT_ORG`. After a lost state file, a repo whose website is another
+source's URL is also left alone. A repo the importer created but could not mark yet (the
+topic call failed) is recorded in the state file and finished on the next run.
 
 **Limits.**
 
 - At most `VALARK_GITEA_IMPORT_MAX` (default 20) imports or refreshes per run, and no new one
   starts after `VALARK_GITEA_IMPORT_BUDGET_S` (default 900 s). The rest wait for the next
-  cycle. `VALARK_GITEA_IMPORT_TIMEOUT` (default 1800 s) stops a run that hangs.
-- Each repo takes about as much space in Gitea as its bundle, on the same data disk.
+  cycle. `VALARK_GITEA_IMPORT_TIMEOUT` (default 1800 s) is a hard limit: every git command is
+  held to it, and a run that is stopped anyway cleans up and re-archives the repo it was on.
+  A bundle that was cut off goes to the back of the next run's queue, after the others.
+- **Disk:** each repo takes about as much space in Gitea as its bundle, on the same data disk.
+  While it imports, a temporary copy of about the same size sits in
+  `state/gitea-import.tmp/` (removed after each bundle, and at the next start if a run was
+  killed). So a bundle is only started when the disk has at least **2 x its size + the Ark's
+  reserve** free; otherwise it waits (deferred, with the reason).
 - A big bundle can take minutes to push. The first import of the full catalog takes many cycles.
 - Gitea not running: the step says so in one line and does nothing.
 - One bad bundle never stops the others. The run ends with a summary: imported, refreshed,
   unchanged, skipped, failed and deferred, with a reason for each skipped or failed bundle.
-  Exit codes: `0` done, `2` some bundle failed, `3` work left for the next run.
+  Exit codes: `0` done, `2` some bundle failed, `3` work left for the next run, `77` Gitea
+  rejected the token. One import runs at a time (`state/gitea-import.lock`).
 - `python3 scripts/lib/gitea_import.py status` prints "N source repos browsable in Gitea";
   `python3 scripts/lib/gitea_import.py names --bundles DIR` shows the name each bundle gets.
-- The log of each loop run is `state/logs/gitea-import.log`; the state is `state/gitea-import.json`.
+- The log of each loop run is `state/logs/gitea-import.log` (past 1 MiB it moves to
+  `gitea-import.log.1`, replacing the older one); the state is `state/gitea-import.json`.
 
 ## Security Model
 

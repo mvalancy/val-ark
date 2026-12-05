@@ -654,7 +654,7 @@ SHEET = (
                     ('flask', 'Temurin JDK', False), ('board', 'arduino-cli', True), ('spark', 'esptool', True))),
     ('storage', (('disk', 'rclone', True), ('shield', 'restic', True), ('paste', 'croc', True))),
     ('databases', (('magnifier', 'DuckDB', True),)),
-    ('dev-tools', (('book', 'KeePassXC', False), ('board', 'Ventoy', False), ('disk', 'Rufus', False), ('play', 'balenaEtcher', False),
+    ('dev-tools', (('book', 'KeePassXC', True), ('board', 'Ventoy', False), ('disk', 'Rufus', False), ('play', 'balenaEtcher', False),
                    ('chat', 'pandoc', True), ('leaf', 'typst', True))),
 )
 BAY = 91   # the width of one part's bay on the sheet
@@ -1911,7 +1911,7 @@ SCENES = {
              'under the group name the page filters by: '
              + '; '.join(f'{group} ({", ".join(name for _, name, _ in tools)})' for group, tools in SHEET)
              + '. A dimension line under each group counts its guides. A lit lamp beside a part means it has a run '
-               'check; a dashed ring means guide only (Temurin JDK, Git for Windows, KeePassXC, Ventoy, Rufus and balenaEtcher: a window app, '
+               'check; a dashed ring means guide only (Temurin JDK, Git for Windows, Ventoy, Rufus and balenaEtcher: a window app, '
                'another system, or too big to try). Detail A is the test bench, "does it run?": the newest copy for '
                'this box is unpacked on the bench, run with a time limit, then thrown away; nothing is installed; a pass '
                'is remembered for a week and a failure shows on the Health page. The title block in the corner names the '

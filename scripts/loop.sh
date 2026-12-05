@@ -369,8 +369,11 @@ devstack_mirror() {
 # mirror --dest wrote>. `gitea.sh import` skips quietly while Gitea is not running, makes its
 # bot token once, then scripts/lib/gitea_import.py imports or refreshes at most
 # VALARK_GITEA_IMPORT_MAX bundles (20) and starts none after VALARK_GITEA_IMPORT_BUDGET_S (900 s);
-# the rest waits for the next cycle. A hard VALARK_GITEA_IMPORT_TIMEOUT (1800 s) caps one push
-# that hangs. Unchanged bundles cost one stat each. Fail-soft: never stops the cycle.
+# the rest waits for the next cycle. A hard VALARK_GITEA_IMPORT_TIMEOUT (1800 s) caps the run:
+# the importer holds every git command to it (stopping 60 s short) and, if `timeout` still has
+# to TERM it, cleans its temp copy up and re-archives the repo it was on. It skips a bundle
+# that would leave less than 2 x its size + the reserve free. Unchanged bundles cost one stat
+# each. The log keeps one older generation past 1 MiB. Fail-soft: never stops the cycle.
 gitea_import() {
     [ "${VALARK_GITEA_IMPORT:-0}" = "1" ] || { log "gitea bundle import off (VALARK_GITEA_IMPORT=1 turns it on)"; return 0; }
     [ -n "${VALARK_GITEA_IMPORT_BUNDLES:-}" ] || { log "${YELLOW}gitea bundle import skipped${NC}: set VALARK_GITEA_IMPORT_BUNDLES to the bundle folder"; return 0; }
@@ -379,7 +382,11 @@ gitea_import() {
     # 8>&- : nothing here should outlive the cycle, but never hand loop.lock to a child.
     out=$(timeout "${VALARK_GITEA_IMPORT_TIMEOUT:-1800}" bash "${_DIR}/services/gitea.sh" import \
             --bundles "$VALARK_GITEA_IMPORT_BUNDLES" 2>&1 8>&-) || rc=$?
-    mkdir -p "$LOG_DIR" 2>/dev/null; printf '%s\n' "$out" >> "${LOG_DIR}/gitea-import.log" 2>/dev/null
+    # One kept generation: past 1 MiB the log moves to .1 (the older .1 goes), so it never grows unbounded.
+    local glog="${LOG_DIR}/gitea-import.log"
+    mkdir -p "$LOG_DIR" 2>/dev/null
+    [ "$(stat -c %s "$glog" 2>/dev/null || echo 0)" -gt 1048576 ] && mv -f "$glog" "${glog}.1" 2>/dev/null
+    printf '[%s]\n%s\n' "$(date '+%F %T')" "$out" >> "$glog" 2>/dev/null
     printf '%s\n' "$out" | grep -E '^(summary:|\[gitea\]|gitea import skipped)' | tail -2 | sed 's/^/    /'
     case "$rc" in
         0) ;;

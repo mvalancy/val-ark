@@ -1174,7 +1174,11 @@ def lock(t, theme, h):
          f'@keyframes lw{{0%,18%{{transform:scaleY({(floor - lo) / (floor - hi):.3f})}}62%,100%{{transform:none}}}}'
          f'.lift{{animation:lift 10s ease-in-out infinite}}@keyframes lift{{0%,18%{{transform:translateY({rise}px)}}62%,100%{{transform:none}}}}'
          '.stamp{transform-box:fill-box;transform-origin:50% 0;animation:stamp 10s ease-in-out infinite}'
-         '@keyframes stamp{0%,4%,12%,100%{transform:none}8%{transform:translateY(10px)}}</style>',
+         '@keyframes stamp{0%,4%,12%,100%{transform:none}8%{transform:translateY(10px)}}'
+         # the upper gate: shut while the water is low, open once it is level. At rest (no
+         # animation) the shut gate is hidden and the open one shows: the finished picture.
+         '.gs{opacity:0;animation:gs 10s linear infinite}@keyframes gs{0%,60%{opacity:1}64%,100%{opacity:0}}'
+         '.gp{animation:gp 10s linear infinite}@keyframes gp{0%,60%{opacity:0}64%,100%{opacity:1}}</style>',
          '<g clip-path="url(#page)">']
     # the ground: low on the left, a raised bank on the right; stone lock walls between
     p.append(f'<path d="M0 {floor}H430V{h}H0Z" fill="{t["ground"]}"/>'
@@ -1191,20 +1195,25 @@ def lock(t, theme, h):
     # gates: the lower one shut behind the barge, the upper one open (swung back, drawn thin)
     p.append(f'<rect x="424" y="{hi - 30}" width="10" height="{floor - hi + 30}" fill="{c["gate"]}" stroke="{ink}" stroke-width="1.5"/>'
              f'<path d="M429 {hi - 30}l-24 -18" stroke="{ink}" stroke-width="3" stroke-linecap="round"/>'
-             f'<rect x="636" y="{hi - 30}" width="10" height="{420 - hi + 30}" fill="{c["gate"]}" stroke="{ink}" stroke-width="1.5" opacity=".55"/>')
-    # the check house on the lock wall, its stamp coming down on each set of papers
-    p.append(f'<rect x="300" y="{hi - 76}" width="96" height="60" fill="{t["wall"]}" stroke="{line}" stroke-width="1.5"/>'
-             f'<path d="M292 {hi - 76}L348 {hi - 104}L404 {hi - 76}Z" fill="{t["roof"]}"/>'
-             f'<rect x="312" y="{hi - 62}" width="22" height="18" rx="2" fill="{t["lit"]}" class="tw"/>'
-             f'<g class="stamp"><rect x="354" y="{hi - 64}" width="14" height="22" fill="{t["wood2"]}"/>'
-             f'<rect x="346" y="{hi - 44}" width="30" height="10" rx="2" fill="{c["seal"]}" stroke="{ink}" stroke-width="1.2"/></g>'
-             f'<rect x="300" y="{hi - 16}" width="104" height="16" fill="{c["stone2"]}"/>')
+             f'<rect x="630" y="{hi - 30}" width="10" height="{420 - hi + 30}" fill="{c["gate"]}" stroke="{ink}" stroke-width="1.5" class="gs"/>'
+             f'<g class="gp"><rect x="630" y="{hi - 30}" width="10" height="26" fill="{c["gate"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<path d="M635 {hi - 30}l24 -18" stroke="{ink}" stroke-width="3" stroke-linecap="round"/></g>')
+    # the check house, on a stone slab carried by two piers down to the basin floor; its stamp
+    # comes down on each set of papers
+    p.append(''.join(f'<rect x="{x}" y="{hi}" width="10" height="{floor - hi}" fill="{c["stone2"]}" stroke="{c["mortar"]}" stroke-width="1.2"/>'
+                     for x in (336, 392))
+             + f'<rect x="328" y="{hi - 16}" width="76" height="16" fill="{c["stone2"]}" stroke="{c["mortar"]}" stroke-width="1.2"/>'
+             f'<rect x="334" y="{hi - 72}" width="64" height="56" fill="{t["wall"]}" stroke="{line}" stroke-width="1.5"/>'
+             f'<path d="M326 {hi - 72}L366 {hi - 98}L406 {hi - 72}Z" fill="{t["roof"]}"/>'
+             f'<rect x="342" y="{hi - 60}" width="18" height="16" rx="2" fill="{t["lit"]}" class="tw"/>'
+             f'<g class="stamp"><rect x="374" y="{hi - 62}" width="10" height="20" fill="{t["wood2"]}"/>'
+             f'<rect x="366" y="{hi - 44}" width="26" height="9" rx="2" fill="{c["seal"]}" stroke="{ink}" stroke-width="1.2"/></g>')
     # the shelf: sealed bundles waiting low; one turned away to the side, with its reason
-    for x, lab in ((180, 'owner/repo.bundle'), (325, 'owner/tool.bundle')):
-        p.append(barge(x, lo, 130, t, c, 'sealed', lab))
-    p.append(f'<g opacity=".85">{barge(56, lo, 76, t, c, "sealed", "")}</g>'
-             f'<path d="M40 {lo - 50}l32 -26m0 26l-32 -26" stroke="{c["warn"]}" stroke-width="4" stroke-linecap="round"/>'
-             f'<text x="56" y="{lo + 28}" class="xs m h" style="fill:{c["warn"]}">turned away</text>')
+    for x, lab in ((152, 'owner/repo.bundle'), (270, 'owner/tool.bundle')):
+        p.append(barge(x, lo, 112, t, c, 'sealed', lab))
+    p.append(f'<g opacity=".85">{barge(48, lo, 70, t, c, "sealed", "")}</g>'
+             f'<path d="M32 {lo - 50}l32 -26m0 26l-32 -26" stroke="{c["warn"]}" stroke-width="4" stroke-linecap="round"/>'
+             f'<text x="48" y="{lo + 28}" class="xs m h" style="fill:{c["warn"]}">turned away</text>')
     # the harbour: repos moored open and padlocked (archived), and one boat that is not ours
     for x, lab in ((740, 'mirror/owner--repo'), (900, 'mirror/owner--tool')):
         p.append(barge(x, hi, 140, t, c, 'open', lab))
@@ -1213,7 +1222,7 @@ def lock(t, theme, h):
     cards = (
         (40, 100, 330, 'THE SHELF', ('Sealed git bundles, one per repo:', 'git_bundle_mirror.py wrote them.', 'Any without good papers stays:', 'no .source.json, a size or sha256', 'that differs, or one git cannot read.')),
         (390, 100, 380, 'THE LOCK', ('At most 20 per cycle, in turn:', '1 make the repo in the mirror organisation', '2 push its branches and tags', '3 archive it: read-only', 'A newer bundle comes back through.')),
-        (790, 100, 370, 'THE HARBOUR: GITEA', ('Browse at /app/gitea/mirror.', 'Clone from any laptop on the LAN.', 'A repo the importer did not make', 'is never touched. Unchanged bundles', 'cost one look and no changes.')),
+        (790, 100, 370, 'THE HARBOUR: GITEA', ('Browse at /app/gitea/mirror. Open mode:', 'clone from any laptop on the LAN.', 'Passworded or Accounts: browse signed in,', 'clone on the box itself.', 'Repos it did not make: never touched.')),
     )
     for x, y, w, head, lines in cards:
         p.append(f'<rect x="{x}" y="{y}" width="{w}" height="118" rx="10" fill="{t["halo"]}" stroke="{line}" stroke-width="1.5" opacity=".94"/>'
@@ -1222,7 +1231,7 @@ def lock(t, theme, h):
     # the clone command, painted on the harbour wall
     p.append(f'<text x="926" y="{h - 70}" class="sm m h" style="font-family:ui-monospace,Menlo,Consolas,monospace">'
              f'git clone http://&lt;ark&gt;:3000/app/gitea/mirror/owner--repo.git</text>'
-             f'<text x="926" y="{h - 48}" class="xs m h" style="fill:{ink}">a read-only copy: clone it, then push your work somewhere else</text>'
+             f'<text x="926" y="{h - 48}" class="xs m h" style="fill:{ink}">Open mode, from a laptop: a read-only copy, so push your work somewhere else</text>'
              f'<text x="215" y="{h - 30}" class="xs m h" style="fill:{ink}">switched on with VALARK_GITEA_IMPORT=1</text>')
     p.append('</g>')
     return ''.join(p)
@@ -2010,15 +2019,17 @@ SCENES = {
     'lock': dict(
         chapter='Source bundles in Gitea', title='The lock to the harbour', h=600, draw=lock,
         desc='A canal lock seen from the side. On the left, low water: the shelf, where sealed barges wait, one per '
-             'git bundle that git_bundle_mirror.py wrote. A check house on the lock wall stamps each one; a barge with no '
+             'git bundle that git_bundle_mirror.py wrote. A check house beside the lock, on stone piers, stamps each one; a barge with no '
              'valid .source.json, a size or sha256 that differs from it, or a bundle git cannot read in full is turned '
              'away and stays on the shelf. In the lock the water rises and lifts the next barge: at most 20 per cycle, '
              'each repo is made in the mirror organisation, its branches and tags are pushed, and it is archived, so it '
              'is read-only. On the right, high water: the harbour, Gitea, where each repo is moored open with a padlock. '
-             'Browse it at /app/gitea/mirror and clone it from a laptop on the LAN with git clone '
-             'http://<ark>:3000/app/gitea/mirror/owner--repo.git. A boat the importer did not make is never touched; '
-             'a newer bundle comes back through the lock; an unchanged one costs one look and no changes. It is '
-             'switched on with VALARK_GITEA_IMPORT=1.',
+             'Browse it at /app/gitea/mirror. In Open mode a laptop on the LAN clones it with git clone '
+             'http://<ark>:3000/app/gitea/mirror/owner--repo.git; in Passworded or Accounts mode you browse it signed '
+             'in to the Ark and clone it on the box itself. A boat the importer did not make is never touched; '
+             'a newer bundle comes back through the lock; an unchanged one costs one look and no changes. A bundle '
+             'that would leave less than twice its size plus the reserve free waits. It is switched on with '
+             'VALARK_GITEA_IMPORT=1.',
         used=['docs/COMMUNITY.md']),
 }
 

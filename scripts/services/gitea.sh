@@ -359,38 +359,87 @@ cmd_adduser() {
 # (mode 600, never printed, never on a command line); scripts/lib/gitea_import.py reads it.
 IMPORT_USER="${VALARK_GITEA_IMPORT_USER:-valark-import}"
 IMPORT_TOKEN="${DATA_DIR}/import.token"
+IMPORT_TOKEN_NAME="valark-bundle-import"
 
+# _import_user_type: 0 the account exists and is a bot, 1 no such account, 2 it exists and is
+# NOT a bot (a person's login: never mint a token for it), 3 Gitea could not list accounts.
+_import_user_type() {
+    local out line
+    out=$("$BIN" admin user list --config "$INI" --work-path "$DATA_DIR" 2>>"$LOG_FILE") || return 3
+    # Columns (tabwriter, space padded): ID Username Email IsActive IsAdmin 2FA Type
+    line=$(printf '%s\n' "$out" | awk -v u="$IMPORT_USER" 'NR > 1 && tolower($2) == tolower(u)')
+    [ -n "$line" ] || return 1
+    [ "$(printf '%s' "$line" | awk '{print $NF}')" = "Bot" ] && return 0
+    return 2
+}
+
+# _mint NAME: print a new token for the import account (stdout only; nothing logged).
+_mint() {
+    "$BIN" admin user generate-access-token --config "$INI" --work-path "$DATA_DIR" \
+        --username "$IMPORT_USER" --token-name "$1" \
+        --scopes "write:organization,write:repository" --raw 2>"$2" | tail -1 | tr -d '[:space:]'
+}
+
+# _import_token [force]: make import.token once (force: again, after Gitea rejected it).
 _import_token() {
-    [ -s "$IMPORT_TOKEN" ] && return 0
+    [ "${1:-}" != force ] && [ -s "$IMPORT_TOKEN" ] && return 0
     _need_bin || return 1
     write_config || return 1
     printf '%s' "$IMPORT_USER" | grep -qE '^[A-Za-z0-9._-]{1,32}$' || { _err "invalid VALARK_GITEA_IMPORT_USER"; return 1; }
-    local out tok
-    if ! out=$("$BIN" admin user create --config "$INI" --work-path "$DATA_DIR" \
-            --username "$IMPORT_USER" --user-type bot \
-            --email "${IMPORT_USER}@${VALARK_GITEA_EMAIL_DOMAIN:-valark.lan}" 2>&1); then
-        case "$out" in
-            *"already exists"*) ;;
-            *) printf '%s\n' "$out" >> "$LOG_FILE"; _err "could not create the import account '${IMPORT_USER}' (see $LOG_FILE)"; return 1 ;;
-        esac
-    fi
+    local out tok name="$IMPORT_TOKEN_NAME" errf="${DATA_DIR}/.mint.err" rc=0
+    _import_user_type || rc=$?
+    case "$rc" in
+        0) ;;
+        1) if ! out=$("$BIN" admin user create --config "$INI" --work-path "$DATA_DIR" \
+                    --username "$IMPORT_USER" --user-type bot \
+                    --email "${IMPORT_USER}@${VALARK_GITEA_EMAIL_DOMAIN:-valark.lan}" 2>&1); then
+               printf '%s\n' "$out" >> "$LOG_FILE"
+               _err "could not create the import account '${IMPORT_USER}' (see $LOG_FILE)"; return 1
+           fi ;;
+        2) _err "the Gitea account '${IMPORT_USER}' exists and is not a bot account; no token is made for it."
+           _err "Set VALARK_GITEA_IMPORT_USER to another name in .env."; return 1 ;;
+        *) _err "could not list the Gitea accounts (see $LOG_FILE)"; return 1 ;;
+    esac
+    rm -f "$IMPORT_TOKEN"
     # --raw prints only the token: it goes straight into the file, never to the terminal or log.
-    tok=$("$BIN" admin user generate-access-token --config "$INI" --work-path "$DATA_DIR" \
-            --username "$IMPORT_USER" --token-name "bundle-import-$(date +%s)" \
-            --scopes "write:organization,write:repository" --raw 2>>"$LOG_FILE" | tail -1 | tr -d '[:space:]')
+    tok=$(_mint "$name" "$errf")
+    if [ -z "$tok" ] && grep -q 'has been used already' "$errf" 2>/dev/null; then
+        # Gitea 28.4 has no command to delete a token, and its API wants a password for that,
+        # which a bot does not have: keep the old one, use a dated name, and say how to remove it.
+        _log "WARNING: an older token '${name}' of '${IMPORT_USER}' still exists. A site admin can delete it:"
+        _log "  curl -u <admin> -X DELETE http://127.0.0.1:${GITEA_PORT}/api/v1/users/${IMPORT_USER}/tokens/${name}"
+        name="${IMPORT_TOKEN_NAME}-$(date +%s)"
+        tok=$(_mint "$name" "$errf")
+    fi
+    grep -v '[0-9a-f]\{40\}' "$errf" >> "$LOG_FILE" 2>/dev/null; rm -f "$errf"
     printf '%s' "$tok" | grep -qE '^[0-9a-f]{40}$' || { _err "could not make the import token (see $LOG_FILE)"; return 1; }
     ( umask 077; printf '%s\n' "$tok" > "${IMPORT_TOKEN}.tmp" ) && mv -f "${IMPORT_TOKEN}.tmp" "$IMPORT_TOKEN" \
         && chmod 600 "$IMPORT_TOKEN" 2>/dev/null
-    _log "made the import token for '${IMPORT_USER}' (kept in ${IMPORT_TOKEN}, mode 600)"
+    _log "made the import token '${name}' for '${IMPORT_USER}' (kept in ${IMPORT_TOKEN}, mode 600)"
 }
 
 # import [--bundles DIR] [--org NAME] [--max N] [--time-budget S]: see scripts/lib/gitea_import.py.
+# The Ark's reserve (valark_reserve_bytes) goes along, so an import never eats into it.
+_run_import() {
+    VALARK_STATE_DIR="$STATE_DIR" VALARK_GITEA_PORT="$GITEA_PORT" VALARK_GITEA_IMPORT_TOKEN_FILE="$IMPORT_TOKEN" \
+        VALARK_GITEA_IMPORT_USER="$IMPORT_USER" VALARK_GITEA_IMPORT_RESERVE_BYTES="${_RESERVE:-0}" \
+        VALARK_GITEA_IMPORT_TIMEOUT="${VALARK_GITEA_IMPORT_TIMEOUT:-1800}" \
+        python3 "${PROJECT_ROOT}/scripts/lib/gitea_import.py" run "$@"
+}
 cmd_import() {
     if ! _is_running; then _log "import skipped: Gitea is not running ($0 start)"; return 0; fi
     command -v python3 >/dev/null 2>&1 || { _log "import skipped: python3 not found"; return 0; }
     _import_token || return 1
-    VALARK_STATE_DIR="$STATE_DIR" VALARK_GITEA_PORT="$GITEA_PORT" VALARK_GITEA_IMPORT_TOKEN_FILE="$IMPORT_TOKEN" \
-        VALARK_GITEA_IMPORT_USER="$IMPORT_USER" python3 "${PROJECT_ROOT}/scripts/lib/gitea_import.py" run "$@"
+    _RESERVE="${VALARK_GITEA_IMPORT_RESERVE_BYTES:-}"
+    if [ -z "$_RESERVE" ] && command -v valark_reserve_bytes >/dev/null 2>&1; then _RESERVE=$(valark_reserve_bytes 2>/dev/null); fi
+    local rc=0
+    _run_import "$@" || rc=$?
+    if [ "$rc" = 77 ]; then   # Gitea rejected the token (revoked, or the database was reset)
+        _log "Gitea rejected the import token; making a new one"
+        _import_token force || return 1
+        rc=0; _run_import "$@" || rc=$?
+    fi
+    return "$rc"
 }
 
 case "${1:-status}" in

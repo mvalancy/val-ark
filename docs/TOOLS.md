@@ -484,7 +484,7 @@ hint says so and points at the x86_64 AppImage or OrcaSlicer (which ships arm64 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/story/recipe-dark.svg">
-  <img src="img/story/recipe-light.svg" width="100%" alt="Storybook scene: The recipe card. A recipe card for GPU llama.cpp, whisper.cpp and sd.cpp on an arm64 box with no internet: gather the source, CMake and Ninja from the Ark, configure with Ninja, build; the programs come out in build/bin/.">
+  <img src="img/story/recipe-light.svg" width="100%" alt="Storybook scene: The recipe card. A recipe card pinned to a kitchen wall, with a pantry shelf and a stove. The card is titled GPU llama.cpp, whisper.cpp, sd.cpp, for any arm64 box with no internet. Three jars on the shelf hold the ingredients, all on the Ark: the source (tools/linux-arm64/), CMake and Ninja (dev-stack/toolchains). The steps: 1. Gather: CMake + Ninja from Library &gt; Developer stack (or the dev-toolchain APT set); 2. Mix: cmake -S . -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=&lt;arch&gt; (&lt;arch&gt;: 87 Jetson Orin, 110 Jetson Thor, 121 GB10); 3. Bake: cmake --build build -j$(nproc). The full recipe is the INSTALL.txt beside each arm64 source folder; stable-diffusion.cpp spells its switch -DSD_CUDA=ON. Dough travels from the shelf into the oven, whose window glows; out on the rack, build/bin/, cool the programs: llama-cli, whisper-cli, sd-cli.">
 </picture>
 
 There is **no upstream prebuilt aarch64 CUDA binary** for llama.cpp, whisper.cpp, or

@@ -41,13 +41,15 @@ download_sd_cpp() {
 
     # Linux arm64: clone source (build from source)
     clone_repo "https://github.com/leejet/stable-diffusion.cpp.git" "$TAG" \
-        "$TOOLS_DIR/linux-arm64/sd-cpp" "sd.cpp source (linux-arm64)"
+        "$TOOLS_DIR/linux-arm64/sd-cpp" "sd.cpp source (linux-arm64)" submodules
+    # The server's web frontend is built with pnpm (needs the internet) and SD_OPENSSL wants
+    # OpenSSL headers: both off, so the build works on a bare offline box.
     cuda_build_hint "$TOOLS_DIR/linux-arm64/sd-cpp" "stable-diffusion.cpp" aarch64 "-DSD_CUDA=ON" \
-        "sd-cli, sd-server"
+        "sd-cli, sd-server" "-DSD_SERVER_BUILD_FRONTEND=OFF -DSD_OPENSSL=OFF"
 
     # Clone to sources dir
     clone_repo "https://github.com/leejet/stable-diffusion.cpp.git" "$TAG" \
-        "$PROJECT_ROOT/sources/stable-diffusion.cpp" "stable-diffusion.cpp source"
+        "$PROJECT_ROOT/sources/stable-diffusion.cpp" "stable-diffusion.cpp source" submodules
 
     log_success "stable-diffusion.cpp download complete"
 }

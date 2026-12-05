@@ -21,9 +21,11 @@
 #     version_stamp DIR VERSION        record VERSION in DIR/.version (never downgrades)
 #     _version_newer A B               true only if both version-shaped and A > B
 #   Source builds / hints
-#     clone_repo URL REF DEST          shallow clone (then create_source_tarball)
+#     clone_repo URL REF DEST [LABEL] [submodules]  shallow clone (then create_source_tarball)
 #     create_source_tarball SRC LABEL VER  pack a checkout (excludes .git)
 #     write_install_hint DIR TOOL TEXT     INSTALL.txt for no-binary platforms
+#     cuda_build_hint DIR NAME ARCH FLAG BINS [EXTRA]  INSTALL.txt to build a source clone with
+#                                      the mirrored CMake + Ninja (llama.cpp / whisper.cpp / sd.cpp)
 ###############################################################################
 
 # Don't re-source if already loaded
@@ -515,9 +517,25 @@ clone_repo() {
     local ref="$2"
     local dest="$3"
     local label="${4:-$(basename "$url" .git)}"
+    # 5th arg "submodules": also fetch the git submodules (shallow). A project whose build needs
+    # them (stable-diffusion.cpp: ggml, CUTLASS) cannot be built offline from a bare clone.
+    local subs=()
+    [ "${5:-}" = submodules ] && subs=(--recurse-submodules --shallow-submodules)
 
     if [ -d "$dest/.git" ]; then
         log_info "Already cloned: ${label} - skipping"
+        # an older clone made without its submodules: fetch them now (the folder is kept)
+        if [ ${#subs[@]} -gt 0 ] && git -C "$dest" submodule status 2>/dev/null | grep -q '^-'; then
+            local sout
+            if sout=$(GIT_TERMINAL_PROMPT=0 git -C "$dest" submodule update --init --recursive --depth 1 2>&1); then
+                log_success "Fetched submodules: ${label}"
+                rm -f "${dest}.tar.gz"   # the old tarball lacks them
+            else
+                log_error "Submodules failed: ${label}: $(printf '%s' "$sout" | grep -iE 'fatal|error' | tail -1)"
+                DOWNLOAD_FAILED=$((DOWNLOAD_FAILED + 1))
+                return 1
+            fi
+        fi
         DOWNLOAD_SKIPPED=$((DOWNLOAD_SKIPPED + 1))
         # Ensure tarball exists even if clone was skipped
         create_source_tarball "$dest" "$label" "$ref"
@@ -532,13 +550,13 @@ clone_repo() {
     # stderr is captured so the failure reason (auth required / not found / network) reaches
     # the log, and so the web UI, instead of being thrown away.
     local gout
-    if gout=$(GIT_TERMINAL_PROMPT=0 git clone --depth 1 --branch "$ref" "$url" "$dest" 2>&1); then
+    if gout=$(GIT_TERMINAL_PROMPT=0 git clone --depth 1 "${subs[@]}" --branch "$ref" "$url" "$dest" 2>&1); then
         log_success "Cloned: ${label}"
         DOWNLOAD_SUCCESS=$((DOWNLOAD_SUCCESS + 1))
         create_source_tarball "$dest" "$label" "$ref"
     else
         # Try without --branch for default branch
-        if gout=$(GIT_TERMINAL_PROMPT=0 git clone --depth 1 "$url" "$dest" 2>&1); then
+        if gout=$(GIT_TERMINAL_PROMPT=0 git clone --depth 1 "${subs[@]}" "$url" "$dest" 2>&1); then
             log_success "Cloned: ${label} (default branch)"
             DOWNLOAD_SUCCESS=$((DOWNLOAD_SUCCESS + 1))
             create_source_tarball "$dest" "$label" "$ref"
@@ -714,39 +732,46 @@ Online fallback: flatpak install flathub <app>, or the upstream download page."
     write_install_hint "${TOOLS_DIR}/${plat}/${tool}" "${tool} (${plat})" "$text"
 }
 
-# Create an install instructions file for package-managed tools
-# cuda_build_hint DIR NAME ARCH CUDA_FLAG BINARIES: the INSTALL.txt beside a source clone that must
-# be compiled on the box (no upstream CUDA build for arm64), naming the CMake + Ninja the Ark
-# mirrors in its developer stack (#353), so a box with no internet and no cmake can still build.
-# ARCH is aarch64 or x86_64 (the CMake / Ninja file names); CUDA_FLAG the project's own switch.
+# cuda_build_hint DIR NAME ARCH CUDA_FLAG BINARIES [EXTRA_FLAGS]: the INSTALL.txt beside a source
+# clone that must be compiled on the box (no upstream CUDA build for arm64), naming the CMake +
+# Ninja the Ark mirrors in its developer stack (#353), so a box with no internet and no cmake can
+# still build. ARCH is aarch64 or x86_64 (the CMake / Ninja file names); CUDA_FLAG the project's
+# own switch; EXTRA_FLAGS what an offline build of it always needs. Written only once DIR holds a
+# clone: a hint alone in an empty folder would block the next clone and read as "Install guide".
 cuda_build_hint() {
-    local dir="$1" name="$2" arch="$3" flag="$4" bins="$5" ninja_zip="ninja-linux.zip"
+    local dir="$1" name="$2" arch="$3" flag="$4" bins="$5" extra="${6:+ $6}" ninja_zip="ninja-linux.zip"
+    [ -d "$dir/.git" ] || { log_warn "${name}: no source clone in ${dir}, so no build guide written"; return 0; }
     [ "$arch" = aarch64 ] && ninja_zip="ninja-linux-aarch64.zip"
     write_install_hint "$dir" "$name" "${name} (Linux ${arch}): build it from the source in this folder.
 There is no upstream ${arch} CUDA build, so it is compiled on the box. Nothing below needs the internet.
 
 1. CMake and Ninja. Skip this if 'cmake --version' and 'ninja --version' already work.
-   Otherwise take them from the Ark: Library > Developer stack > CMake and Ninja, or on its disk:
-     <data root>/val-ark/dev-stack/toolchains/Kitware/CMake/<version>/cmake-<version>-linux-${arch}.tar.gz
-     <data root>/val-ark/dev-stack/toolchains/ninja-build/ninja/<version>/${ninja_zip}
-   Unpack them into your home folder and put them on the PATH:
-     mkdir -p ~/opt/bin
+   Otherwise take them from the Ark: Library > Developer stack > CMake and Ninja, or on its disk
+   (the version folders are release tags such as v4.5.1):
+     <data root>/val-ark/dev-stack/toolchains/Kitware/CMake/<tag>/cmake-<version>-linux-${arch}.tar.gz
+     <data root>/val-ark/dev-stack/toolchains/ninja-build/ninja/<tag>/${ninja_zip}
+   Copy those two files into your home folder, then unpack them and put them on the PATH:
+     cd ~ && mkdir -p ~/opt/bin
      tar -xzf cmake-*-linux-${arch}.tar.gz -C ~/opt
      unzip -o ${ninja_zip} -d ~/opt/bin
-     export PATH=\"\$(ls -d ~/opt/cmake-*/bin | tail -1):\$HOME/opt/bin:\$PATH\"
+     export PATH=\"\$(ls -d ~/opt/cmake-*/bin | sort -V | tail -1):\$HOME/opt/bin:\$PATH\"
    (On Ubuntu the Ark's offline 'dev-toolchain' APT set has cmake and ninja-build too.)
 
 2. Configure and build, from this folder:
-     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${flag} -DCMAKE_CUDA_ARCHITECTURES=<arch>
+     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${flag} -DCMAKE_CUDA_ARCHITECTURES=<arch>${extra}
      cmake --build build -j\$(nproc)
    <arch>: 87 for Jetson Orin, 110 for Jetson Thor, 121 for GB10, native for the GPU in this box.
-   CUDA needs nvcc on the PATH
-   (JetPack / the CUDA toolkit: /usr/local/cuda/bin). For a CPU-only build leave out
-   ${flag} and -DCMAKE_CUDA_ARCHITECTURES.
+   CUDA needs nvcc on the PATH (JetPack / the CUDA toolkit: /usr/local/cuda/bin). For a
+   CPU-only build leave out ${flag} and -DCMAKE_CUDA_ARCHITECTURES.
 
 3. The programs land in build/bin/: ${bins}"
+    # the clone's tarball was packed before this guide existed: pack it again so it carries it
+    if [ -f "${dir}.tar.gz" ] && [ "${dir}/INSTALL.txt" -nt "${dir}.tar.gz" ]; then
+        rm -f "${dir}.tar.gz"; create_source_tarball "$dir" "$name" source
+    fi
 }
 
+# Create an install instructions file for package-managed tools
 write_install_hint() {
     local dest_dir="$1"
     local tool_name="$2"

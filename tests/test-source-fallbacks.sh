@@ -106,17 +106,45 @@ done
 
 # 5. cuda_build_hint (#353): the arm64 source clones of llama.cpp / whisper.cpp / sd.cpp say how to
 # build with the CMake + Ninja the Ark mirrors in its developer stack, by their real file names.
+# no clone yet: no guide, and no folder made (a lone INSTALL.txt would block the next clone)
 run 'cuda_build_hint "$TOOLS_DIR/linux-arm64/cbh" "Demo.cpp" aarch64 "-DDEMO_CUDA=ON" "demo-cli"' >/dev/null 2>&1
+[ -z "$(find "$T/data" -path '*linux-arm64/cbh*' | head -1)" ] && pass || fail "cuda_build_hint must write nothing where there is no clone"
+# a clone (and its tarball, packed before the guide existed)
+run 'mkdir -p "$TOOLS_DIR/linux-arm64/cbh/.git" "$TOOLS_DIR/linux-x86_64/cbh/.git"; echo src > "$TOOLS_DIR/linux-arm64/cbh/main.c"; tar -czf "$TOOLS_DIR/linux-arm64/cbh.tar.gz" -C "$TOOLS_DIR/linux-arm64" --exclude=.git cbh; touch -d "2 days ago" "$TOOLS_DIR/linux-arm64/cbh.tar.gz"' >/dev/null 2>&1
+run 'cuda_build_hint "$TOOLS_DIR/linux-arm64/cbh" "Demo.cpp" aarch64 "-DDEMO_CUDA=ON" "demo-cli" "-DDEMO_WEB=OFF"' >/dev/null 2>&1
 H3="$(find "$T/data" -path '*linux-arm64/cbh/INSTALL.txt' | head -1)"
+tar -tzf "${H3%/INSTALL.txt}.tar.gz" 2>/dev/null | grep -q "cbh/INSTALL.txt" && pass || fail "the clone's tarball must be packed again with the guide in it"
 for want in "Demo.cpp (Linux aarch64)" "Library > Developer stack > CMake and Ninja" \
-            "dev-stack/toolchains/Kitware/CMake/<version>/cmake-<version>-linux-aarch64.tar.gz" \
-            "dev-stack/toolchains/ninja-build/ninja/<version>/ninja-linux-aarch64.zip" \
+            "dev-stack/toolchains/Kitware/CMake/<tag>/cmake-<version>-linux-aarch64.tar.gz" \
+            "dev-stack/toolchains/ninja-build/ninja/<tag>/ninja-linux-aarch64.zip" \
             "tar -xzf cmake-*-linux-aarch64.tar.gz -C ~/opt" "unzip -o ninja-linux-aarch64.zip -d ~/opt/bin" \
-            "-G Ninja" "-DDEMO_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=<arch>" "87 for Jetson Orin" "121 for GB10" "build/bin/: demo-cli"; do
+            "-G Ninja" "-DDEMO_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=<arch> -DDEMO_WEB=OFF" "87 for Jetson Orin" "121 for GB10" "build/bin/: demo-cli" \
+            "ninja/<tag>/" "cd ~ && mkdir -p ~/opt/bin" "sort -V | tail -1"; do
     grep -qF -- "$want" "$H3" 2>/dev/null && pass || fail "cuda hint must mention: $want"
 done
 run 'cuda_build_hint "$TOOLS_DIR/linux-x86_64/cbh" "Demo.cpp" x86_64 "-DDEMO_CUDA=ON" "demo-cli"' >/dev/null 2>&1
 grep -qF "ninja-linux.zip -d" "$(find "$T/data" -path '*linux-x86_64/cbh/INSTALL.txt' | head -1)" 2>/dev/null && pass || fail "x86_64 cuda hint must name ninja-linux.zip"
+# clone_repo ... submodules: a fresh clone brings the submodule; an older clone made without it
+# gets it on the next run (and its stale tarball is repacked). Local repos only: no network.
+G="$T/git"; mkdir -p "$G"
+export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always \
+       GIT_CONFIG_KEY_1=user.email GIT_CONFIG_VALUE_1=t@example GIT_CONFIG_KEY_2=user.name GIT_CONFIG_VALUE_2=t
+( cd "$G" && git init -q sub && echo lib > sub/lib.c && git -C sub add . && git -C sub commit -qm s \
+  && git init -q top && echo top > top/main.c && git -C top add . && git -C top commit -qm t \
+  && git -C top submodule -q add "file://$G/sub" ggml && git -C top commit -qm sub && git -C top tag v1 ) >/dev/null 2>&1
+run 'clone_repo "file://'"$G"'/top" v1 "$TOOLS_DIR/linux-arm64/subdemo" subdemo submodules' >/dev/null 2>&1
+SD="$(find "$T/data" -maxdepth 5 -type d -path '*linux-arm64/subdemo' | head -1)"
+[ -f "$SD/ggml/lib.c" ] && pass || fail "clone_repo ... submodules must bring the submodule"
+run 'clone_repo "file://'"$G"'/top" v1 "$TOOLS_DIR/linux-arm64/plain" plain' >/dev/null 2>&1
+PL="$(find "$T/data" -maxdepth 5 -type d -path '*linux-arm64/plain' | head -1)"
+[ -d "$PL/.git" ] && [ ! -f "$PL/ggml/lib.c" ] && pass || fail "without the flag clone_repo stays a plain clone"
+run 'clone_repo "file://'"$G"'/top" v1 "$TOOLS_DIR/linux-arm64/plain" plain submodules' >/dev/null 2>&1
+[ -f "$PL/ggml/lib.c" ] && tar -tzf "$PL.tar.gz" 2>/dev/null | grep -q "plain/ggml/lib.c" && pass || fail "an older clone gets its submodules on the next run, and a tarball that has them"
+unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1 GIT_CONFIG_KEY_2 GIT_CONFIG_VALUE_2
+
+# sd.cpp needs its submodules (ggml, CUTLASS) to build at all, and its offline-only switches
+grep -qE 'linux-arm64/sd-cpp" "[^"]*" submodules$' "$ROOT/scripts/tools/sd-cpp.sh" && pass || fail "sd-cpp.sh must clone the arm64 source with its submodules"
+grep -qF -- '"-DSD_SERVER_BUILD_FRONTEND=OFF -DSD_OPENSSL=OFF"' "$ROOT/scripts/tools/sd-cpp.sh" && pass || fail "sd-cpp.sh's hint must turn off the pnpm frontend and OpenSSL"
 for s in llama-cpp:aarch64:-DGGML_CUDA=ON whisper-cpp:aarch64:-DGGML_CUDA=ON whisper-cpp:x86_64:-DGGML_CUDA=ON sd-cpp:aarch64:-DSD_CUDA=ON; do
     IFS=: read -r tool arch flag <<< "$s"
     grep -qE "cuda_build_hint .*/linux-$([ "$arch" = aarch64 ] && echo arm64 || echo x86_64)/$tool\" .* $arch \"$flag\"" "$ROOT/scripts/tools/$tool.sh" \

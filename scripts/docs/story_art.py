@@ -1837,9 +1837,10 @@ RECIPE = {   # a kitchen wall: tiles, a pinned index card, a stove
                   jar='#bfe0f5', lid='#b08850', oven='#cfd6dd', oven2='#b6c0ca', glow='#f97316', loaf='#e3b06a', crust='#b7792f'),
 }
 RECIPE_STEPS = (
-    ('Gather', 'CMake + Ninja from Library > Developer stack (or the dev-toolchain APT set)'),
-    ('Mix', 'cmake -S . -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=<arch>'),
-    ('Bake', 'cmake --build build -j$(nproc): 87 Orin, 110 Thor, 121 GB10'),
+    ('Gather', 'CMake + Ninja from Library > Developer stack (or the dev-toolchain APT set)', ''),
+    ('Mix', 'cmake -S . -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=<arch>',
+     '<arch>: 87 Jetson Orin, 110 Jetson Thor, 121 GB10'),
+    ('Bake', 'cmake --build build -j$(nproc)', ''),
 )
 RECIPE_LOAVES = ('llama-cli', 'whisper-cli', 'sd-cli')
 
@@ -1869,12 +1870,13 @@ def recipe(t, theme, h):
             f'<path d="M{cx0 + 20} {cy0 + 48}H{cx0 + cw - 20}" stroke="{c["pin"]}" stroke-width="1.5"/>', lines,
             f'<text x="{cx0 + 24}" y="{cy0 + 36}" style="font:italic 700 22px Georgia,serif;fill:#1f2328">GPU llama.cpp, whisper.cpp, sd.cpp</text>',
             f'<text x="{cx0 + cw - 22}" y="{cy0 + 36}" class="e" style="font:italic 13px Georgia,serif;fill:#4b5563">serves any arm64 box, no internet</text>']
-    for i, (verb, what) in enumerate(RECIPE_STEPS):
+    for i, (verb, what, note) in enumerate(RECIPE_STEPS):
         y = cy0 + 92 + i * 78
         card.append(f'<circle cx="{cx0 + 40}" cy="{y}" r="17" fill="none" stroke="{ACCENTS[i]}" stroke-width="2.5"/>'
                     f'<text x="{cx0 + 40}" y="{y + 6}" class="m" style="font:700 17px Georgia,serif;fill:#1f2328">{i + 1}</text>'
                     f'<text x="{cx0 + 70}" y="{y + 6}" style="font:italic 700 19px Georgia,serif;fill:#1f2328">{esc(verb)}</text>'
-                    f'<text x="{cx0 + 70}" y="{y + 32}" style="font:12px ui-monospace,Menlo,monospace;fill:#374151">{esc(what)}</text>')
+                    f'<text x="{cx0 + 70}" y="{y + 32}" style="font:12px ui-monospace,Menlo,monospace;fill:#374151">{esc(what)}</text>'
+                    + (f'<text x="{cx0 + 70}" y="{y + 50}" style="font:italic 12px Georgia,serif;fill:#4b5563">{esc(note)}</text>' if note else ''))
     card.append(f'<text x="{cx0 + 24}" y="{cy0 + chh - 18}" style="font:italic 13px Georgia,serif;fill:#4b5563">'
                 f'Full recipe: the INSTALL.txt beside each arm64 source folder. sd.cpp says -DSD_CUDA=ON.</text>')
     p.append(f'<g transform="rotate(-1.5 {cx0 + cw / 2} {cy0})">{"".join(card)}'
@@ -2057,7 +2059,7 @@ SCENES = {
         desc='A recipe card pinned to a kitchen wall, with a pantry shelf and a stove. The card is titled GPU llama.cpp, '
              'whisper.cpp, sd.cpp, for any arm64 box with no internet. Three jars on the shelf hold the ingredients, all on the Ark: '
              'the source (tools/linux-arm64/), CMake and Ninja (dev-stack/toolchains). The steps: '
-             + '; '.join(f'{i + 1}. {verb}: {what}' for i, (verb, what) in enumerate(RECIPE_STEPS))
+             + '; '.join(f'{i + 1}. {verb}: {what}' + (f' ({note})' if note else '') for i, (verb, what, note) in enumerate(RECIPE_STEPS))
              + '. The full recipe is the INSTALL.txt beside each arm64 source folder; stable-diffusion.cpp spells its switch '
                '-DSD_CUDA=ON. Dough travels from the shelf into the oven, whose window glows; out on the rack, build/bin/, '
                'cool the programs: ' + ', '.join(RECIPE_LOAVES) + '.',

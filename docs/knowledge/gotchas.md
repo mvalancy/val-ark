@@ -546,6 +546,13 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   to a LAN client. Its `APP_SERVICES` entry sets `preserveHost`: the browser's Host (already
   passed `hostAllowed()`) goes through, and `X-Forwarded-Proto` comes from the listener, never
   the client. Gitea's user-content routes are covered in `tests/test-gitea.sh`.
+- **Gitea refuses `PUT /repos/{o}/{r}/topics` and every push on an archived repo, but allows
+  `PATCH` (#387).** The topics route carries `mustNotBeArchived` (HTTP 423); a push is refused
+  by the archived check. So the bundle importer sets its marker topic right after creating a
+  repo, before the first archive, and a refresh is `PATCH archived:false` → push →
+  `PATCH archived:true`. `git bundle verify` also passes a truncated pack, so the importer does a
+  full `git fetch` from the bundle into a bare temp repo before any API write and skips the
+  bundle if that fails (`tests/test-gitea-import.sh`).
 - **Minting a login is an admin action → `POST /api/service/adduser` is admin‑gated.** LAN
   users self‑register on the forum, join chat with just a nickname, or ask the host; only the
   operator (localhost/admin) provisions **mail** logins. The UI hides the create form off‑admin

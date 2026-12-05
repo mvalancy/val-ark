@@ -300,7 +300,7 @@ sets and the source bundles are still run by hand (or from your own cron).
 |--------|------|-------|
 | Developer + security stack (**loop step 5d**, `VALARK_DEVSTACK=0` turns it off) | `data/dev-stack.tsv` | The kit to build, run and secure software offline: every supported Python (python.org installers + relocatable builds + a top-1000 PyPI wheelhouse), compilers (LLVM, GCC/GNU sources, MinGW, Go, Rust, JDK, CMake…), decompilers/RE (Ghidra, radare2/rizin/Cutter, x64dbg, jadx, ILSpy, Frida…), security tools (Nmap, Wireshark, ZAP, Metasploit, nuclei, Trivy, Zeek, Suricata, Kali ISOs…), containers + Kubernetes (Docker static, Podman, kubeadm/kubectl, MicroK8s snaps, k3s, Helm…), cloud/IaC, S3-compatible storage (MinIO source, SeaweedFS, RustFS, versitygw, rclone) and databases (Neo4j + Relate, Milvus, Qdrant, DuckDB, ClickHouse, Valkey, OpenSearch…). Current release of each, resolved live by `scripts/lib/release_mirror.py` (see below). |
 | Offline .deb sets (by hand) | `data/apt-sets.tsv` | Server + developer/security package sets resolved with all dependencies per Ubuntu suite+arch by `scripts/lib/apt_offline.py build --suite noble --arch arm64 --set lamp --dest <dir>` → a flat local APT repo for a LAN with no internet. |
-| Upstream source repos (by hand) | `data/source-repos.tsv` | Full-history git bundles of 200+ upstream repos via `scripts/lib/git_bundle_mirror.py plan\|mirror\|verify` (see [TOOLS.md](TOOLS.md#content-mirrors)). |
+| Upstream source repos (by hand) | `data/source-repos.tsv` | Full-history git bundles of 200+ upstream repos via `scripts/lib/git_bundle_mirror.py plan\|mirror\|verify` (see [TOOLS.md](TOOLS.md#content-mirrors)). With Gitea running, loop step `7d` (opt-in, `VALARK_GITEA_IMPORT=1`) imports each verified bundle as a read-only repo people can browse and clone ([COMMUNITY.md](COMMUNITY.md#source-bundles-in-the-forge-387)). |
 
 ### Developer + security stack (`release_mirror.py`)
 
@@ -693,10 +693,14 @@ shows a hint linking to the static catalog, since the dynamic UI needs its serve
 18. **UI smoke** — a Playwright pass over the dynamic controls (when installed),
 19. **moderation sweep** — screen plain-file community uploads on-device and
     quarantine anything not cleanly allowed (`scripts/lib/mod-sweep.sh`, fail-closed),
-20. **report + coordination** — the librarian's `maintain` (writes
+20. **Gitea bundle import** (opt-in, step `7d`, `VALARK_GITEA_IMPORT=1` and
+    `VALARK_GITEA_IMPORT_BUNDLES`) — `scripts/services/gitea.sh import` puts each verified
+    source bundle into Gitea as a read-only repo, bounded per cycle, quiet while Gitea is
+    stopped (see [COMMUNITY.md](COMMUNITY.md#source-bundles-in-the-forge-387)),
+21. **report + coordination** — the librarian's `maintain` (writes
     `state/health.json`: disk + per-category coverage) and a fleet coordination drop
     (`state/coordination/`),
-21. **self-heal snapshot** — write `state/selfheal.json` (the loop's own cycle
+22. **self-heal snapshot** — write `state/selfheal.json` (the loop's own cycle
     snapshot) and append any genuine repairs to `state/heal-events.jsonl` (the feed
     behind the Health page). This is **distinct from `state/health.json`**.
 

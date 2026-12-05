@@ -65,7 +65,7 @@ SECTIONS = [
      'Portable programs for Linux (x86_64 + arm64), macOS and Windows.', 'story/pegboard', {'*': 2}),
     ('installers', 'installers', 'OS installers',
      'Operating-system images, netboot files, router firmware and board support packages.',
-     'story/kit', {'*': 2}),
+     'story/metro', {'*': 2}),
     ('dev-stack', 'dev-stack', 'Developer stack',
      'Current releases of compilers, languages, databases, containers, cloud and security tools.',
      'story/blueprint', {'*': 3}),
@@ -81,7 +81,7 @@ SECTIONS = [
 # The front page's header. Header art is about its page (#424): 'story/<id>' is a storybook scene
 # (docs/img/story/, scripts/docs/story_art.py, whose used= lists 'site:<name>' for each one here);
 # a bare name is a pop-up header from --art-dir. Both are copied into browse/art/ as light/dark pairs.
-HOME_ART = 'story/voyage'
+HOME_ART = 'story/voyage-site'   # voyage, labelled for the site (story_art.py site_chapter)
 SKIP = re.compile(r'(^\.)|(\.part$)|(\.tmp(-\d+)?$)|(\.oversize-\d+$)|(\.source\.json$)')
 README = ('README.md', 'readme.md', 'README.txt', 'README')
 LICENSE = re.compile(r'(?i)^(license|licence|copying|notice)(\.[a-z]+)?$')
@@ -146,6 +146,10 @@ def plain_url(u):
 
 def sha(s, n=12):
     return hashlib.sha1(s.encode('utf-8', 'replace')).hexdigest()[:n]
+
+
+def warn(msg):
+    print(f'static_site: warning: {msg}', file=sys.stderr)
 
 
 def write_atomic(path, data, known=None):
@@ -1092,7 +1096,7 @@ text-decoration:none;color:var(--ink);font-size:14px}nav.sections a[aria-current
 .hero img{display:block;width:100%;height:auto}.hero .txt{padding:14px 22px 20px}
 /* header scenes differ in height (#424): a hero is never taller than the screen, every card picture has one
    shape, and nothing is cropped (contain, centred on the chip colour) */
-.hero picture img{max-height:min(72vh,600px);object-fit:contain}
+.hero picture img{max-height:min(90vh,900px);object-fit:contain}
 .scard picture img{aspect-ratio:1200/560;object-fit:contain;background:var(--chip)}
 h1{font:700 clamp(26px,4vw,38px)/1.15 Georgia,"Iowan Old Style",serif;margin:4px 0 6px}
 h2{font:700 22px/1.2 Georgia,serif;margin:28px 0 10px}h3{font:700 18px Georgia,serif;margin:18px 0 8px}.muted{color:var(--muted)}
@@ -1708,6 +1712,37 @@ class Builder:
         write_atomic(os.path.join(d, item_name), page(f'{info["title"]} · {s.title}', body, self.nav('../../', s.name, shown)),
                      known=self.items_have)
 
+    def art_dir_ok(self, d):
+        """browse/art or a folder under it that is a real directory (or not there yet), never a
+        symlink, and whose real path stays inside browse/art's real path."""
+        base = os.path.join(self.browse, 'art')
+        if os.path.islink(base) or os.path.islink(d):
+            return False
+        real_base = os.path.realpath(base)
+        return os.path.realpath(d) == real_base or os.path.realpath(d).startswith(real_base + os.sep)
+
+    def clean_art(self):
+        """Remove header SVGs an older run copied (e.g. the old pop-up ones), once the new pages
+        that no longer name them are written. Never follows a symlink: a symlinked folder is
+        skipped and only a plain file whose real path is inside browse/art is removed."""
+        base = os.path.join(self.browse, 'art')
+        if os.path.islink(base):
+            return
+        real_base = os.path.realpath(base)
+        for d in (base, os.path.join(base, 'story')):
+            if not self.art_dir_ok(d):
+                continue
+            for fn in listdir(d):
+                full = os.path.normpath(os.path.join(d, fn))
+                if not fn.endswith('.svg') or full in self.art_wanted or os.path.islink(full) or not os.path.isfile(full):
+                    continue
+                if not os.path.realpath(full).startswith(real_base + os.sep):
+                    continue
+                try:
+                    os.remove(full)
+                except OSError:
+                    pass
+
     def build(self):
         a = self.a
         os.makedirs(os.path.join(self.browse, 'art'), exist_ok=True)
@@ -1716,31 +1751,32 @@ class Builder:
         self.thumbs_have = listdir(self.thumbs_dir)
         self.items_have = listdir(self.items_dir)
         # header art: exactly the light/dark pairs the written pages name, from the checkout (#424);
-        # 'story/<id>' comes from --story-dir into browse/art/story/, a bare name from --art-dir
-        have_art, wanted = {}, set()
+        # 'story/<id>' comes from --story-dir into browse/art/story/, a bare name from --art-dir.
+        # Copied now; older copies are removed only after the pages are written (see the end).
+        have_art, self.art_wanted = {}, set()
         for art in dict.fromkeys([HOME_ART] + [x.art for x in self.sections if x.entries]):
             src_dir, base = (a.story_dir, art[6:]) if art.startswith('story/') else (a.art_dir, art)
-            try:
-                pair = {}
-                for mode in ('light', 'dark'):
-                    with open(os.path.join(src_dir, f'{base}-{mode}.svg'), 'rb') as f:
+            pair = {}
+            for mode in ('light', 'dark'):
+                src = os.path.join(src_dir, f'{base}-{mode}.svg')
+                try:
+                    with open(src, 'rb') as f:
                         pair[mode] = f.read()
-            except OSError:
+                except OSError as e:
+                    warn(f'header art {art}: cannot read {src} ({e.strerror or e}); the page has no header picture')
+                    break
+            if len(pair) != 2:
+                continue
+            dest_dir = os.path.dirname(os.path.join(self.browse, 'art', f'{art}-light.svg'))
+            if not self.art_dir_ok(dest_dir):
+                warn(f'header art {art}: {dest_dir} is a symlink or outside browse/art; not written through it')
                 continue
             for mode, body in pair.items():
-                dest = os.path.join(self.browse, 'art', f'{art}-{mode}.svg')
-                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                dest = os.path.join(dest_dir, os.path.basename(f'{art}-{mode}.svg'))
+                os.makedirs(dest_dir, exist_ok=True)
                 write_atomic(dest, body)
-                wanted.add(os.path.normpath(dest))
+                self.art_wanted.add(os.path.normpath(dest))
             have_art[art] = art_size(pair['light'])
-        for d in (os.path.join(self.browse, 'art'), os.path.join(self.browse, 'art', 'story')):
-            for fn in listdir(d):   # headers an older run copied (e.g. the old pop-up ones)
-                full = os.path.normpath(os.path.join(d, fn))
-                if fn.endswith('.svg') and full not in wanted:
-                    try:
-                        os.remove(full)
-                    except OSError:
-                        pass
 
         now = a.now if a.now is not None else time.time()
         stamp = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(now))
@@ -1867,6 +1903,7 @@ class Builder:
         write_atomic(os.path.join(self.out, 'index.html'), page(f'{a.title} archive', body, self.nav('', None, shown)))
 
         # caches + stale cleanup (only files this tool owns)
+        self.clean_art()
         cache = dict(self.zim_seen)
         write_atomic(self.zim_cache_path, json.dumps(cache, indent=0, sort_keys=True) + '\n')
         if self.wheel_seen or os.path.exists(self.wheel_cache_path):

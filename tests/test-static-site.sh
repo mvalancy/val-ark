@@ -150,7 +150,9 @@ for name, art in pages:
     sid = art[6:]
     for mode in ('light', 'dark'):
         if not os.path.isfile(os.path.join(root, 'docs/img/story', f'{sid}-{mode}.svg')): bad.append(f'{name}: {sid}-{mode}.svg missing')
-    if f'site:{name}' not in story.SCENES.get(sid, {}).get('used', []): bad.append(f'{name}: scene {sid} does not list site:{name}')
+    spec = {story.site_id(k, v): v for k, v in story.SCENES.items()}.get(sid, {})
+    if f'site:{name}' not in spec.get('used', []): bad.append(f'{name}: scene {sid} does not list site:{name}')
+    if name == 'home' and 'chapter' in (spec.get('site_chapter') or 'chapter').lower(): bad.append('the front page header is labelled as a docs chapter')
 if len({a for _, a in pages}) != len(pages): bad.append('two pages share one header')
 print('\n'.join(bad)); sys.exit(1 if bad else 0)
 PYEOF"
@@ -179,6 +181,34 @@ extra = sorted(set(map(os.path.normpath, glob.glob(os.path.join(out, 'browse/art
 bad += [f'not named by any page: {x}' for x in extra]
 print('\n'.join(bad)); sys.exit(1 if bad else 0)
 PYEOF"
+
+# #424 review: header-art cleanup never follows a symlink, waits until the pages are written,
+# and a pair it cannot read is named on stderr
+mk_art_tree() { mkdir -p "$1/models/huggingface/o/m" "$1/browse/art"; echo w > "$1/models/huggingface/o/m/w.safetensors"; }
+mk_art_tree "$T/sym1"; mkdir -p "$T/keep1"
+for i in $(seq 1 40); do echo "<svg xmlns=\"http://www.w3.org/2000/svg\"><title>$i</title></svg>" > "$T/keep1/s$i-light.svg"; done
+(cd "$T/keep1" && sha256sum ./* | sort) > "$T/keep1.sum"
+ln -s "$T/keep1" "$T/sym1/browse/art/story"
+gen --root "$T/sym1" >/dev/null 2>"$T/sym1.err"
+check "a symlinked browse/art/story is neither written through nor cleaned" '[ "$(cd "$T/keep1" && sha256sum ./* | sort)" = "$(cat "$T/keep1.sum")" ] && grep -q "symlink" "$T/sym1.err"'
+mk_art_tree "$T/sym2"; rm -rf "$T/sym2/browse/art"; mkdir -p "$T/keep2"; cp "$T/keep1"/*.svg "$T/keep2/"
+ln -s "$T/keep2" "$T/sym2/browse/art"
+gen --root "$T/sym2" >/dev/null 2>&1
+check "a symlinked browse/art is neither written through nor cleaned" '[ "$(cd "$T/keep2" && sha256sum ./* | sort)" = "$(cat "$T/keep1.sum")" ]'
+mk_art_tree "$T/noart"; mkdir -p "$T/empty-story"
+gen --root "$T/noart" --story-dir "$T/empty-story" >/dev/null 2>"$T/noart.err"
+check "an unreadable header pair is named on stderr" 'grep -q "warning: header art story/glasshouse: cannot read .*glasshouse-light.svg" "$T/noart.err" && ! grep -q "art/story/glasshouse" "$T/noart/browse/models.html"'
+if [ "$(id -u)" -ne 0 ]; then   # root writes into a mode-555 folder, so this proves nothing there
+    mk_art_tree "$T/fail"; gen --root "$T/fail" >/dev/null 2>&1
+    echo '<svg xmlns="http://www.w3.org/2000/svg"/>' > "$T/fail/browse/art/design-light.svg"
+    mkdir -p "$T/fail/models/huggingface/o/n"; echo n > "$T/fail/models/huggingface/o/n/n.safetensors"
+    chmod 555 "$T/fail/browse/item"
+    gen --root "$T/fail" >/dev/null 2>&1; frc=$?
+    chmod 755 "$T/fail/browse/item"
+    check "a run that dies before the pages are written keeps the old header art" '[ "$frc" -ne 0 ] && [ -f "$T/fail/browse/art/design-light.svg" ] && [ -f "$T/fail/browse/art/story/glasshouse-light.svg" ]'
+    gen --root "$T/fail" >/dev/null 2>&1
+    check "...and the next good run removes it" '[ ! -e "$T/fail/browse/art/design-light.svg" ]'
+fi
 
 linkcheck() {
 python3 -I - "$1" <<'PYEOF'

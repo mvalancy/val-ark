@@ -1367,7 +1367,7 @@ def pegboard(t, theme, h):
                  + ('' if not empty else ' stroke-dasharray="4 3"') + '/>'
                  f'<text x="{x:.0f}" y="{y + 149}" class="m" style="{MONO};font-size:12px;font-weight:700;fill:{ink}">{esc(name)}</text>')
         if empty:
-            p.append(text(x, y + 172, 'xs h m', 'not downloaded yet, as its card says'))
+            p.append(text(x, y + 172, 'xs h m', 'not downloaded yet'))
     # the bins: one per platform folder, and the card that covers them all
     rx = 820
     p.append(text(rx, 132, 'lb h', 'One card per tool, every platform')
@@ -1685,6 +1685,7 @@ def metro(t, theme, h):
     total = sum(len(v) for v in rows.values())
     p = [f'<defs><pattern id="mg" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="{c["grid"]}"/></pattern>'
          f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<style>.hp{animation:hp 3s ease-in-out infinite}@keyframes hp{50%{opacity:.2}}</style>',
          '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="{c["bg"]}"/><rect width="{W}" height="{h}" fill="url(#mg)"/>',
          # a river under the map, as on any city line map
          f'<path d="M820 -10C760 120 900 220 820 330S700 470 760 {h + 10}" fill="none" stroke="{c["river"]}" stroke-width="44"/>'
@@ -1693,14 +1694,11 @@ def metro(t, theme, h):
         col = ACCENTS[a]
         d = 'M' + 'L'.join(f'{x} {y}' for x, y in pts)
         p.append(f'<path d="{d}" fill="none" stroke="{col}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>')
-        for k in range(2):   # a train running out along the line
-            p.append(f'<g class="go" style="offset-path:path(\'{d}\');animation-duration:7s;animation-delay:{a * .6 + k * 3.5:.1f}s">'
-                     f'<rect x="-13" y="-6" width="26" height="12" rx="6" fill="{c["stop"]}" stroke="{col}" stroke-width="3"/></g>')
     for cat, name, a, pts, stops in METRO_LINES:
         col = ACCENTS[a]
         (x0, y), (x1, _) = pts[-2], pts[-1]
         if len(pts) == 2:   # straight out of the hub: start clear of the interchange
-            x0 += 120 if x1 > x0 else -120
+            x0 += 140 if x1 > x0 else -140
         n = len(stops)
         x1 += -56 if x1 > x0 else 56   # the last stop stays clear of the line's name board
         for k, (label, _) in enumerate(stops):
@@ -1711,8 +1709,9 @@ def metro(t, theme, h):
         p.append(f'<rect x="{bx}" y="{y - 22}" width="140" height="44" rx="10" fill="{col}" stroke="{ink}" stroke-width="1.5"/>'
                  f'<text x="{bx + 70}" y="{y - 3}" class="m" style="font:700 13px system-ui,sans-serif;fill:#fff">{esc(name)}</text>'
                  f'<text x="{bx + 70}" y="{y + 13}" class="m" style="font:11px system-ui,sans-serif;fill:#fff">{len(rows[cat])} · {esc(cat)}/</text>')
-    # the interchange
-    p.append(f'<rect x="490" y="274" width="140" height="52" rx="14" fill="{c["hub"]}" stroke="{ink}" stroke-width="2"/>'
+    # the interchange, with a slow pulse around it
+    p.append(f'<rect x="482" y="266" width="156" height="68" rx="20" fill="none" stroke="{t["tab"]}" stroke-width="3" class="hp"/>'
+             f'<rect x="490" y="274" width="140" height="52" rx="14" fill="{c["hub"]}" stroke="{ink}" stroke-width="2"/>'
              f'<text x="560" y="297" class="m" style="{MONO};font-size:14px;font-weight:700;fill:{c["hubink"]}">installers/</text>'
              f'<text x="560" y="314" class="m" style="font:11px system-ui,sans-serif;fill:{c["hubink"]}">&lt;category&gt;/&lt;file&gt;</text>')
     p.append(text(600, 500, 'lb h m', f'Every line of data/installers.tsv: {total} images and archives in {len(rows)} lines')

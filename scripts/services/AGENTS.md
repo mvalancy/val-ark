@@ -15,7 +15,7 @@ community service won't start, misbehaves behind the proxy, or needs a new arch.
 | `forum.sh` | NodeBB + Redis | NodeBB `4567` (proxied); Redis `6379` | `/app/forum/` | Message-board forum (ActivityPub disabled); Redis-backed, self-registration at `/app/forum/register` |
 | `paste.sh` | MicroBin (single Rust binary) | `8085` (proxied) | `/app/paste/` | Pastebin + file-upload + URL-shortener; HTTP Basic + admin password |
 | `gitea.sh` | Gitea (single Go binary, SQLite) | `3300` (proxied, `VALARK_GITEA_PORT`) | `/app/gitea/` | Git forge + package registries; registration off, `adduser` (first login = site admin); `config` writes `app.ini` only; `import` puts the source bundles in as read-only repos (bot token in `import.token`, #387) |
-| `croc.sh` | croc relay (single Go binary from the developer stack) | `9009`-`9013` on `VALARK_BIND` (LAN-facing, like mail/IRC protocol ports) | *(not proxied — a TCP relay, no web page)* | LAN file transfer by code phrase (#360); `creds` prints the relay password + client command; password via env, never argv |
+| `croc.sh` | croc relay (single Go binary from the developer stack) | `9009`-`9013` on `VALARK_BIND` (LAN-facing, like mail/IRC protocol ports) | *(not proxied — a TCP relay, no web page)* | LAN file transfer by code phrase (#360); `creds` prints the relay password + client commands; password via env, never argv; pid checked against `ps` (a stale pid is never killed) and start is `flock`ed |
 | `seaweedfs.sh` | SeaweedFS `weed` (all-in-one) | master `9333`, volume `8085`, filer `8889`, s3 `8333` | *(not proxied — backend infra)* | Object/blob storage node (master+volume+filer+S3) for the mesh |
 
 ## How to work here

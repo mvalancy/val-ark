@@ -30,7 +30,8 @@ It listens on TCP ports 9009 to 9013. Leave it running.
 
 The Ark can be that machine: add `croc` to `VALARK_SERVICES` in its `.env` (see the Community
 guide), and `scripts/services/croc.sh creds` on the Ark prints its address and relay password.
-Then add `--pass <password>` after `croc` on both sides, next to `--relay`.
+Then give croc that password on both sides: `CROC_PASS=<password>` before `croc` on Linux and
+macOS (it stays out of `ps`), or `--pass <password>` after `--relay` on Windows.
 
 ## First steps offline
 
@@ -40,8 +41,15 @@ Send, pointing at your relay:
 croc --relay <relay address>:9009 send bigfile.iso
 ```
 
-croc prints a code phrase and the exact command for the other machine. Run that command
-there, with the same `--relay <relay address>:9009` right after `croc`.
+croc prints a code phrase. Receive on the other machine, naming the same relay. On Linux and
+macOS the code goes in the `CROC_SECRET` environment variable: current croc (11.x) refuses a
+code typed on the command line there, even though the sender prints it that way.
+
+```
+CROC_SECRET='<code phrase>' croc --relay <relay address>:9009
+```
+
+On Windows: `croc --relay <relay address>:9009 <code phrase>`.
 
 Folders work the same way: `croc --relay <relay address>:9009 send myfolder/`
 

@@ -64,32 +64,11 @@ _truthy() { case "${1:-}" in 1|[Tt]rue|[Yy]es|[Oo]n) return 0 ;; esac; return 1;
 
 # The origin people browse the Ark at (no path). Anything after the host is dropped:
 # Gitea must always live at /app/gitea/ because that is where the proxy mounts it.
-# The box's own address, the way server.js boxAddress() picks it: <label>.local while
-# state/mdns.json says our name is announced, else the first private LAN IPv4, else
-# localhost. Used only when VALARK_GITEA_ROOT_URL is unset.
-_box_host() {
-    local m="${STATE_DIR}/mdns.json" st label ip
-    if [ -f "$m" ]; then
-        st=$(sed -n 's/.*"state":"\([a-z]*\)".*/\1/p' "$m" | head -1)
-        label=$(sed -n 's/.*"label":"\([A-Za-z0-9-]*\)".*/\1/p' "$m" | head -1)
-        case "$st" in published|native) [ -n "$label" ] && { echo "${label}.local"; return; } ;; esac
-    fi
-    # The default route's source address (no packet is sent) when it leaves through a LAN
-    # interface, else the first private address on one. Same exclusions as lib/mdns.sh
-    # (SKIP_IFACE_RE) and server.js lanIp(): never a tunnel/VPN/container/bridge address.
-    local skip='^(tailscale|ts|utun|wg|tun|zt|docker|br-|veth|virbr|lo)' priv='^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' dev line
-    line=$(ip -4 route get 192.0.2.1 2>/dev/null | head -1)
-    dev=$(printf '%s' "$line" | sed -n 's/.* dev \([^ ]*\).*/\1/p')
-    ip=$(printf '%s' "$line" | sed -n 's/.* src \([0-9.]*\).*/\1/p')
-    if [ -z "$ip" ] || [ -z "$dev" ] || printf '%s' "$dev" | grep -qE "$skip" || ! printf '%s' "$ip" | grep -qE "$priv"; then
-        ip=$(ip -4 -o addr show scope global 2>/dev/null | awk '{sub(/\/.*/, "", $4); sub(/@.*/, "", $2); print $2, $4}' \
-            | while read -r dev a; do
-                printf '%s' "$dev" | grep -qE "$skip" && continue
-                printf '%s' "$a" | grep -qE "$priv" && { echo "$a"; break; }
-              done)
-    fi
-    echo "${ip:-localhost}"
-}
+# The box's own address (lib/box-host.sh: <label>.local while announced, else the LAN
+# IPv4, else localhost). Used only when VALARK_GITEA_ROOT_URL is unset.
+# shellcheck source=../lib/box-host.sh
+. "${PROJECT_ROOT}/scripts/lib/box-host.sh"
+_box_host() { valark_box_host; }
 _root_url() {
     local def="http://$(_box_host):${VALARK_WEB_PORT:-3000}"
     local o="${VALARK_GITEA_ROOT_URL:-$def}"

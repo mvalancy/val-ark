@@ -393,18 +393,25 @@ runs that relay on the Ark, so it keeps working on a LAN with no internet.
   protocol ports (default `0.0.0.0`, the whole LAN; `127.0.0.1` keeps it host-only, and `status`
   says so). Clients name the first port.
 - **Password:** made on first start and kept in `<state>/services/croc/credentials.txt` (mode 600);
-  `croc.sh creds` prints it with the command to use. The relay hands it to croc in the environment,
-  so it never shows in `ps`. The relay only carries data that is already encrypted end to end; the
-  password stops other people on the LAN from using it as theirs. `VALARK_CROC_PASS` sets your own.
-- **Send and receive** (croc for every platform is in the developer stack, with a guide):
+  `croc.sh creds` prints it with the commands to use. The relay is handed it in the environment,
+  so it never shows in the Ark's `ps`; the client commands below do the same on Linux and macOS.
+  The relay only carries data that is already encrypted end to end; the password stops other
+  people from using it as theirs. It listens on every interface (the LAN, and Tailscale or a
+  public interface if the box has one); `VALARK_BIND=127.0.0.1` keeps it host-only.
+  `VALARK_CROC_PASS` sets your own (letters, digits, `.`, `_`, `-`).
+- **Send and receive** (croc for every platform is in the developer stack, with a guide).
+  On Linux and macOS:
 
   ```
-  croc --relay <ark address>:9009 --pass <password> send bigfile.iso
+  CROC_PASS=<password> croc --relay <ark address>:9009 send bigfile.iso
+  CROC_PASS=<password> CROC_SECRET='<code phrase>' croc --relay <ark address>:9009
   ```
 
-  croc prints a code phrase and the command for the other machine; run it there with the same
-  `--relay` and `--pass` after `croc`. On Linux and macOS, current croc (11.x) reads a code you choose from the
-  `CROC_SECRET` environment variable rather than the command line.
+  The first line sends and prints a code phrase; the second receives on the other machine.
+  Current croc (11.x) refuses a code typed on the command line on Linux and macOS (it must
+  come in `CROC_SECRET`), even though the sender prints it that way. On Windows, put
+  `--pass <password>` after the relay and the code at the end:
+  `croc --relay <ark address>:9009 --pass <password> <code phrase>`.
 
 ## Security Model
 

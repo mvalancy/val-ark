@@ -12,13 +12,15 @@
 #   - Not a web app: nothing is proxied at /app/. croc's own TCP ports face the
 #     LAN, like mail's and IRC's protocol ports: bound to VALARK_BIND (default
 #     0.0.0.0; set VALARK_BIND=127.0.0.1 to keep it host-local).
+#   - Bound to every interface by default (0.0.0.0): the LAN, and also Tailscale or a
+#     public interface if the box has one; the relay password keeps strangers out.
 #   - Ports: VALARK_CROC_PORTS (default 9009,9010,9011,9012,9013). The first is
 #     the one clients name; the rest carry the transfers.
 #   - A relay password is generated on first start and kept in
 #     <state>/services/croc/credentials.txt (chmod 600); clients pass it with
 #     --pass. The relay only ever sees end-to-end encrypted data; the password
 #     keeps strangers on the LAN from using it as theirs. Override:
-#     VALARK_CROC_PASS.
+#     VALARK_CROC_PASS (letters, digits, '.', '_' and '-' only, so it pastes cleanly).
 #   - The binary: VALARK_CROC_BIN, else tools/<platform>/croc/croc, else the
 #     newest croc release for this platform in the developer-stack mirror
 #     (<data root>/val-ark/dev-stack/.../schollz/croc/<version>/), unpacked once
@@ -33,6 +35,8 @@ if [ -f "${PROJECT_ROOT}/scripts/lib/valark-env.sh" ]; then
     # shellcheck source=../lib/valark-env.sh
     . "${PROJECT_ROOT}/scripts/lib/valark-env.sh"
 fi
+# shellcheck source=../lib/box-host.sh
+. "${PROJECT_ROOT}/scripts/lib/box-host.sh"
 TOOLS_DIR="${TOOLS_DIR:-${PROJECT_ROOT}/tools}"
 STATE_DIR="${STATE_DIR:-${PROJECT_ROOT}/state}"
 DEVSTACK_DIR="${DEVSTACK_DIR:-${PROJECT_ROOT}/dev-stack}"
@@ -45,6 +49,8 @@ DATA_DIR="${VALARK_CROC_DIR:-${STATE_DIR}/services/croc}"
 PID_FILE="${DATA_DIR}/croc.pid"
 LOG_FILE="${DATA_DIR}/croc.log"
 CRED_FILE="${DATA_DIR}/credentials.txt"
+LOCK_FILE="${DATA_DIR}/.lock"
+PASS_RE='^[A-Za-z0-9._-]+$'
 
 _log() { echo "[croc] $*"; }
 _err() { echo "[croc] ERROR: $*" >&2; }
@@ -71,9 +77,16 @@ _croc_bin() {
     ver="${tgz##*/croc_}"; ver="${ver%%_*}"
     out="${DATA_DIR}/bin/${ver}"
     if [ ! -x "${out}/croc" ]; then
-        mkdir -p "$out" || return 1
-        tar -xzf "$tgz" -C "$out" croc 2>/dev/null && chmod +x "${out}/croc" 2>/dev/null \
-            || { rm -rf "${out:?}"; _err "could not unpack ${tgz##*/}"; return 1; }
+        # Unpack beside it, then rename into place: a kill mid-extract never leaves a
+        # truncated program that passes -x.
+        local tmp="${out}.tmp.$$"
+        rm -rf "$tmp"; mkdir -p "$tmp" || return 1
+        if tar -xzf "$tgz" -C "$tmp" croc 2>/dev/null && chmod +x "${tmp}/croc" 2>/dev/null; then
+            mkdir -p "$out" && mv -f "${tmp}/croc" "${out}/croc"
+            rm -rf "$tmp"
+        else
+            rm -rf "$tmp"; _err "could not unpack ${tgz##*/}"; return 1
+        fi
     fi
     echo "${out}/croc"
 }
@@ -89,7 +102,10 @@ _gen_secret() {
 _ensure_credentials() {
     mkdir -p "$DATA_DIR" 2>/dev/null || true
     local saved=""
-    [ -f "$CRED_FILE" ] && saved=$(sed -n "s/^CROC_PASS_SAVED='\([A-Za-z0-9]*\)'$/\1/p" "$CRED_FILE" | head -1)
+    [ -f "$CRED_FILE" ] && saved=$(sed -n "s/^CROC_PASS_SAVED='\([A-Za-z0-9._-]*\)'$/\1/p" "$CRED_FILE" | head -1)
+    if [ -n "${VALARK_CROC_PASS:-}" ] && ! printf '%s' "$VALARK_CROC_PASS" | grep -qE "$PASS_RE"; then
+        _err "VALARK_CROC_PASS may only use letters, digits, '.', '_' and '-'"; return 1
+    fi
     CROC_PASS="${VALARK_CROC_PASS:-${saved:-$(_gen_secret)}}"
     [ -n "$CROC_PASS" ] || { _err "could not make a relay password"; return 1; }
     if [ "$CROC_PASS" != "$saved" ]; then
@@ -103,50 +119,82 @@ _ensure_credentials() {
     fi
 }
 
-_is_running() {
-    [ -f "$PID_FILE" ] || return 1
-    local pid; pid="$(cat "$PID_FILE" 2>/dev/null)"
-    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+# The pid in croc.pid, only if that process is still our relay. The pid file lives on
+# the state disk and outlives a reboot, so a bare kill -0 could match (and stop) some
+# unrelated process that reused the number.
+_our_pid() {
+    local pid args
+    pid="$(tr -dc 0-9 < "$PID_FILE" 2>/dev/null)"
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
+    args="$(ps -o args= -p "$pid" 2>/dev/null)"
+    case " $args " in *croc*" relay "*) echo "$pid" ;; *) return 1 ;; esac
 }
+_is_running() { _our_pid >/dev/null; }
 
-# Is the first relay port accepting connections? (bash /dev/tcp: no extra tools)
+# Is the first relay port accepting connections? (bash /dev/tcp: no extra tools;
+# stock macOS has no `timeout`, and a local connect answers at once without one.)
 _port_open() {
     local h="$CROC_HOST"
     case "$h" in 0.0.0.0|::|'') h=127.0.0.1 ;; esac
-    timeout 2 bash -c "exec 3<>/dev/tcp/${h}/${CROC_PORT}" 2>/dev/null
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 2 bash -c "exec 3<>/dev/tcp/${h}/${CROC_PORT}" 2>/dev/null
+    else
+        bash -c "exec 3<>/dev/tcp/${h}/${CROC_PORT}" 2>/dev/null
+    fi
 }
 
-# The address a LAN client should name.
+# The address a LAN client should name (IPv6 in brackets, as croc wants it).
 _address() {
+    local a
     case "$CROC_HOST" in
-        0.0.0.0|::|'') hostname -I 2>/dev/null | awk '{print $1}' | grep . || echo "<this box's address>" ;;
-        *) echo "$CROC_HOST" ;;
+        0.0.0.0|::|'') a="$(valark_box_host)"; [ "$a" = localhost ] && a="<this box's address>" ;;
+        *) a="$CROC_HOST" ;;
     esac
+    case "$a" in *:*) a="[${a}]" ;; esac
+    echo "$a"
 }
+
+# What clients type (Linux/macOS; on Windows put --pass <password> after --relay).
+_client_send() { echo "CROC_PASS=$1 croc --relay $(_address):${CROC_PORT} send <file>"; }
 
 cmd_start() {
-    if _is_running; then _log "already running (pid $(cat "$PID_FILE"))"; return 0; fi
+    mkdir -p "$DATA_DIR" 2>/dev/null || true
+    # One start at a time (the loop and a manual start can overlap): without this both
+    # see "not running", both launch, and the loser can overwrite croc.pid. flock is not
+    # on stock macOS; there the loop is the only starter in practice.
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>"$LOCK_FILE"
+        flock -w 30 9 || { _err "another start is still running"; return 1; }
+    fi
+    if _is_running; then _log "already running (pid $(_our_pid))"; return 0; fi
+    rm -f "$PID_FILE"
+    if _port_open; then
+        _err "port ${CROC_PORT} is already in use on ${CROC_HOST}; set VALARK_CROC_PORTS"; return 1
+    fi
     local bin; bin="$(_croc_bin)" || return 1
     _ensure_credentials || return 1
     local host="$CROC_HOST"
-    case "$host" in ::) host="" ;; esac   # croc listens on every address when --host is empty
     _log "starting relay on ${CROC_HOST} ports ${CROC_PORTS}"
     # 8>&- : never hand the loop's lock fd to this detached daemon (see gotchas.md).
     # The password goes in through the environment, not argv, so ps does not show it.
     (
         cd "$DATA_DIR" || exit 1
         CROC_PASS="$CROC_PASS" CROC_NO_UPDATE_CHECK=1 HOME="$DATA_DIR" \
-            nohup "$bin" relay --host "$host" --ports "$CROC_PORTS" >>"$LOG_FILE" 2>&1 8>&- </dev/null &
+            nohup "$bin" relay --host "$host" --ports "$CROC_PORTS" >>"$LOG_FILE" 2>&1 8>&- 9>&- </dev/null &
         echo $! > "$PID_FILE"
     )
     local i
     for i in 1 2 3 4 5 6 7 8 9 10; do
         _is_running && _port_open && break
+        _is_running || break
         sleep 1
     done
+    # croc opens its ports one by one and exits if a later one is taken, so look
+    # again a moment after the first port answers.
+    _is_running && _port_open && sleep 1
     if _is_running && _port_open; then
-        _log "started (pid $(cat "$PID_FILE"))"
-        _log "send:    croc --relay $(_address):${CROC_PORT} --pass <password> send <file>"
+        _log "started (pid $(_our_pid))"
+        _log "send:    $(_client_send '<password>')"
         _log "password: in ${CRED_FILE} (or: $0 creds)"
         return 0
     fi
@@ -156,8 +204,8 @@ cmd_start() {
 }
 
 cmd_stop() {
-    if ! _is_running; then _log "not running"; rm -f "$PID_FILE"; return 0; fi
-    local pid i; pid="$(cat "$PID_FILE" 2>/dev/null)"
+    local pid i
+    if ! pid="$(_our_pid)"; then _log "not running"; rm -f "$PID_FILE"; return 0; fi
     _log "stopping (pid $pid)"
     kill "$pid" 2>/dev/null
     for i in 1 2 3 4 5; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
@@ -168,9 +216,9 @@ cmd_stop() {
 
 cmd_status() {
     if _is_running; then
-        echo "croc: running (pid $(cat "$PID_FILE")) on ${CROC_HOST} ports ${CROC_PORTS}"
+        echo "croc: running (pid $(_our_pid)) on ${CROC_HOST} ports ${CROC_PORTS}"
         case "$CROC_HOST" in 127.*|::1|localhost) echo "  NOTE: bound to loopback (VALARK_BIND): other computers cannot reach it" ;; esac
-        echo "  clients: croc --relay $(_address):${CROC_PORT} --pass <password> send <file>"
+        echo "  clients: $(_client_send '<password>')"
         echo "  password: ${CRED_FILE}"
         echo "  log:      ${LOG_FILE}"
         return 0
@@ -183,8 +231,9 @@ cmd_creds() {
     _ensure_credentials || return 1
     echo "croc relay: $(_address):${CROC_PORT} (ports ${CROC_PORTS})"
     echo "  password: ${CROC_PASS}"
-    echo "  send:     croc --relay $(_address):${CROC_PORT} --pass ${CROC_PASS} send <file>"
-    echo "  receive:  the command the sender prints, with the same --relay and --pass after 'croc'"
+    echo "  send:     $(_client_send "$CROC_PASS")"
+    echo "  receive:  CROC_PASS=${CROC_PASS} CROC_SECRET='<code phrase>' croc --relay $(_address):${CROC_PORT}"
+    echo "  Windows:  croc --relay $(_address):${CROC_PORT} --pass ${CROC_PASS} send <file>  /  ... --pass ${CROC_PASS} <code phrase>"
 }
 
 case "${1:-status}" in

@@ -38,6 +38,7 @@ of the dashboard.
 | `forum` | Message Boards | Async threads, Q&A, announcements | NodeBB on the mirrored Redis (no Mongo) | `/app/forum/` | 4567 |
 | `paste` | Files & Pastebin | Snippets, file upload, URL shortener | MicroBin (one static Rust binary) | `/app/paste/` | 8085 |
 | `gitea` | Git Forge | Git hosting, issues, PRs, wikis, package registries | Gitea (one static Go binary, SQLite) | `/app/gitea/` | 3300 |
+| `croc` | File relay | Send a file from one computer to another with a code phrase | croc's own relay (one static Go binary, from the developer stack) | *(no web page)* | 9009-9013, LAN-facing |
 
 ## Architecture
 
@@ -370,6 +371,47 @@ topic call failed) is recorded in the state file and finished on the next run.
   `python3 scripts/lib/gitea_import.py names --bundles DIR` shows the name each bundle gets.
 - The log of each loop run is `state/logs/gitea-import.log` (past 1 MiB it moves to
   `gitea-import.log.1`, replacing the older one); the state is `state/gitea-import.json`.
+
+### File relay — croc (ports 9009-9013, no web page) (#360)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/story/tubes-dark.svg">
+  <img src="img/story/tubes-light.svg" width="100%" alt="Storybook scene: The tube post. A pneumatic-tube post room in cutaway. On the left the sender&#x27;s desk and laptop (croc --relay &lt;ark&gt;:9009 send), on the right the receiver&#x27;s (the same relay and password, plus the code phrase). Between them stands the Ark&#x27;s junction cabinet, the croc relay, with five numbered brass ports, 9009, 9010, 9011, 9012, 9013, and a padlock on its door: the relay password (--pass), so only your LAN&#x27;s people use it. Sealed capsules, banded and locked because the data is encrypted end to end, travel through glass tubes from the sender into the cabinet and out to the receiver. The code phrase crosses the room by word of mouth, never through the tubes. Up in the corner the internet&#x27;s public relay is crossed out: not needed. Enable it with VALARK_SERVICES=&quot;... croc&quot;; scripts/services/croc.sh creds prints the address and password.">
+</picture>
+
+[croc](https://github.com/schollz/croc) sends a file or a folder from one computer to another:
+the sender gets a code phrase, the receiver types it, and the data is encrypted end to end.
+The two sides meet through a relay, normally a public one on the internet. `scripts/services/croc.sh`
+runs that relay on the Ark, so it keeps working on a LAN with no internet.
+
+- **Enable:** add `croc` to `VALARK_SERVICES` in `.env`; the loop starts it and restarts it if it
+  dies. By hand: `scripts/services/croc.sh start | stop | restart | status | creds`.
+- **Program:** the croc the developer stack already mirrors (Library > Developer stack > croc), the
+  newest release for this box, unpacked once under `<state>/services/croc/bin/`. Nothing is
+  downloaded. (`VALARK_CROC_BIN` points at another copy.)
+- **Ports:** TCP 9009 to 9013 (`VALARK_CROC_PORTS`), on `VALARK_BIND` like mail's and IRC's
+  protocol ports (default `0.0.0.0`, the whole LAN; `127.0.0.1` keeps it host-only, and `status`
+  says so). Clients name the first port.
+- **Password:** made on first start and kept in `<state>/services/croc/credentials.txt` (mode 600);
+  `croc.sh creds` prints it with the commands to use. The relay is handed it in the environment,
+  so it never shows in the Ark's `ps`; the client commands below do the same on Linux and macOS.
+  The relay only carries data that is already encrypted end to end; the password stops other
+  people from using it as theirs. It listens on every interface (the LAN, and Tailscale or a
+  public interface if the box has one); `VALARK_BIND=127.0.0.1` keeps it host-only.
+  `VALARK_CROC_PASS` sets your own (letters, digits, `.`, `_`, `-`).
+- **Send and receive** (croc for every platform is in the developer stack, with a guide).
+  On Linux and macOS:
+
+  ```
+  CROC_PASS=<password> croc --relay <ark address>:9009 send bigfile.iso
+  CROC_PASS=<password> CROC_SECRET='<code phrase>' croc --relay <ark address>:9009
+  ```
+
+  The first line sends and prints a code phrase; the second receives on the other machine.
+  Current croc (11.x) refuses a code typed on the command line on Linux and macOS (it must
+  come in `CROC_SECRET`), even though the sender prints it that way. On Windows, put
+  `--pass <password>` after the relay and the code at the end:
+  `croc --relay <ark address>:9009 --pass <password> <code phrase>`.
 
 ## Security Model
 

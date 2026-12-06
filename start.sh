@@ -178,6 +178,12 @@ find_bin() {
     find "${TOOLS_DIR}" -name "$1" -type f \( -perm -u+x -o -perm -g+x -o -perm -o+x \) 2>/dev/null | head -1
 }
 
+# Loadable model files, sorted: skips vision projectors (*mmproj*) and the later
+# parts of a split gguf (llama.cpp loads those from part 1).
+model_files() {
+    find "$1" \( -name "*.gguf" -o -name "*.bin" \) ! -iname "*mmproj*" ! -name "*-0000[2-9]-of-*" 2>/dev/null | sort
+}
+
 # Find first available model matching pattern
 find_model() {
     local pattern="$1"
@@ -186,12 +192,12 @@ find_model() {
 
     if [ -n "$pattern" ]; then
         # Look for model matching pattern
-        found=$(find "${MODELS_DIR}/${category}" -name "*.gguf" -o -name "*.bin" 2>/dev/null | grep -i "$pattern" | head -1)
+        found=$(model_files "${MODELS_DIR}/${category}" | grep -i "$pattern" | head -1)
     fi
 
     if [ -z "$found" ]; then
         # Find smallest available model (for quick startup)
-        found=$(find "${MODELS_DIR}/${category}" -name "*.gguf" -o -name "*.bin" 2>/dev/null | head -1)
+        found=$(model_files "${MODELS_DIR}/${category}" | head -1)
     fi
 
     echo "$found"

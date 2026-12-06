@@ -27,6 +27,8 @@ download_llama_cpp() {
     # Linux arm64: clone source (build from source on Jetson)
     clone_repo "https://github.com/ggml-org/llama.cpp.git" "$TAG" \
         "$TOOLS_DIR/linux-arm64/llama-cpp" "llama.cpp source (linux-arm64)"
+    cuda_build_hint "$TOOLS_DIR/linux-arm64/llama-cpp" "llama.cpp" aarch64 "-DGGML_CUDA=ON" \
+        "llama-cli, llama-server, llama-mtmd-cli"
 
     # Clone source to sources dir for web-ui detection
     clone_repo "https://github.com/ggml-org/llama.cpp.git" "$TAG" \

@@ -200,12 +200,25 @@ for (const line of fs.readFileSync(path.join(data, 'dev-stack-checks.tsv'), 'utf
   checked.add(f[0]);
 }
 for (const ref of need) {
-  const none = /keepassxc|Ventoy|git-for-windows|temurin|rufus|etcher/.test(ref);
+  const none = /Ventoy|git-for-windows|temurin|rufus|etcher/.test(ref);
   if (checked.has(ref) === none) bad.push(`check row for ${ref}: ${none ? 'unexpected' : 'missing'}`);
 }
 console.log(bad.length ? bad.join('\n') : 'ok');
 JSEOF
 check "devstack.js: platforms, versions, keys, guides, check rows" 'grep -qx ok "$T/unit.out"' || cat "$T/unit.out" >&2
+
+# The KeePassXC check row (#354) picks the AppImage for the box's platform from upstream's real file
+# set, never a .zsync / .DIGEST / .sig sidecar, and skips macOS (a .dmg). Both version formats pass.
+KX="$T/kx/dev-tools/keepassxreboot/keepassxc/2.8.0"; mkdir -p "$KX"
+for f in KeePassXC-2.8.0-1-x86_64.AppImage KeePassXC-2.8.0-1-aarch64.AppImage KeePassXC-2.8.0-1-arm64.dmg KeePassXC-2.8.0-1-Win64.msi \
+         KeePassXC-2.8.0-1-x86_64.AppImage.zsync KeePassXC-2.8.0-1-x86_64.AppImage.DIGEST KeePassXC-2.8.0-1-x86_64.AppImage.sig; do echo x > "$KX/$f"; done
+kxplan() { "$NODE" "$ROOT/scripts/lib/devstack.js" checks "$ROOT/data/dev-stack-checks.tsv" "$ROOT/data/dev-stack.tsv" "$T/kx" "$1" 2>/dev/null | tr '\037' '\t' | awk -F'\t' '$2=="keepassxc"{print $1, $3}'; }
+[ "$(kxplan linux-x86_64)" = "run $KX/KeePassXC-2.8.0-1-x86_64.AppImage" ] && pass || fail "keepassxc check on linux-x86_64 must run the x86_64 AppImage (got: $(kxplan linux-x86_64))"
+[ "$(kxplan linux-arm64)" = "run $KX/KeePassXC-2.8.0-1-aarch64.AppImage" ] && pass || fail "keepassxc check on linux-arm64 must run the aarch64 AppImage (got: $(kxplan linux-arm64))"
+[ "$(kxplan macos-arm64 | cut -d' ' -f1)" = "skip" ] && pass || fail "keepassxc check on macos-arm64 must skip (got: $(kxplan macos-arm64))"
+KXE=$(awk -F'|' '$1=="keepassxreboot/keepassxc"{print $NF}' "$ROOT/data/dev-stack-checks.tsv")
+{ echo "keepassxc-cli 2.8.0" | grep -Eq -- "$KXE" && echo "2.7.10" | grep -Eq -- "$KXE" && ! echo "Usage: keepassxc" | grep -Eq -- "$KXE"; } \
+    && pass || fail "keepassxc expect must accept both 'keepassxc-cli 2.8.0' and '2.7.10' (and nothing else): $KXE"
 
 # The rescue how-to (#356) tells people to run dd as root: the erase warning comes before the first
 # command, the wrong-device warning sits right before the Linux dd block, and every device a
@@ -528,9 +541,10 @@ tar -czf "$V/containers/distribution/distribution/v3.0.0/registry_3.0.0_linux_am
 mkdir -p "$V/databases/duckdb/duckdb/v2.0.1" "$V/toolchains/Kitware/CMake/v4.5.1"
 echo arm > "$V/databases/duckdb/duckdb/v2.0.1/duckdb-cli-linux-arm64.tar.gz"
 echo "not a tarball" > "$V/toolchains/Kitware/CMake/v4.5.1/cmake-4.5.1-linux-x86_64.tar.gz"
-# a KeePassXC AppImage is mirrored but has no check row: it must not be run or reported
-mkdir -p "$V/dev-tools/keepassxreboot/keepassxc/2.8.0"
-stub "$V/dev-tools/keepassxreboot/keepassxc/2.8.0/KeePassXC-2.8.0-x86_64.AppImage" 'touch "'"$T"'/gui-was-run"'
+# a Ventoy tarball is mirrored but Ventoy has no check row: it must not be unpacked, run or reported
+mkdir -p "$V/dev-tools/ventoy/Ventoy/v1.1.07" "$W/ventoy"
+stub "$W/ventoy/Ventoy2Disk.sh" 'touch "'"$T"'/gui-was-run"'
+tar -czf "$V/dev-tools/ventoy/Ventoy/v1.1.07/ventoy-1.1.07-linux.tar.gz" -C "$W/ventoy" Ventoy2Disk.sh
 
 H="$T/verify-harness.sh"
 { sed -e 's|^_LIB=.*|_LIB="'"$ROOT"'/scripts/lib"|' -e '/^case "\${1:-all}" in/,$d' "$ROOT/scripts/verify.sh"   # the harness is not in scripts/
@@ -580,7 +594,7 @@ check "the program gets a clean environment (minimal PATH, HOME in the temp dir,
 if unshare -rn true 2>/dev/null; then
     check "the program runs with no network (only loopback in its namespace)" '[ "$(cat "$T/net-caddy")" = 0 ]'
 fi
-check "projects not mirrored, and projects without a check row, are not reported" '! grep -q "dev-stack \(gitea\|Go\|keepassxc\)" "$J" && [ ! -e "$T/gui-was-run" ]'
+check "projects not mirrored, and projects without a check row, are not reported" '! grep -q "dev-stack \(gitea\|Go\|Ventoy\)" "$J" && [ ! -e "$T/gui-was-run" ]'
 check "the counts add up" 'python3 -I -c "
 import json, sys
 d = json.load(open(sys.argv[1])); c = [x[\"status\"] for x in d[\"checks\"]]

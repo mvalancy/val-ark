@@ -654,7 +654,7 @@ SHEET = (
                     ('flask', 'Temurin JDK', False), ('board', 'arduino-cli', True), ('spark', 'esptool', True))),
     ('storage', (('disk', 'rclone', True), ('shield', 'restic', True), ('paste', 'croc', True))),
     ('databases', (('magnifier', 'DuckDB', True),)),
-    ('dev-tools', (('book', 'KeePassXC', False), ('board', 'Ventoy', False), ('disk', 'Rufus', False), ('play', 'balenaEtcher', False),
+    ('dev-tools', (('book', 'KeePassXC', True), ('board', 'Ventoy', False), ('disk', 'Rufus', False), ('play', 'balenaEtcher', False),
                    ('chat', 'pandoc', True), ('leaf', 'typst', True))),
 )
 BAY = 91   # the width of one part's bay on the sheet
@@ -1830,6 +1830,187 @@ def metro(t, theme, h):
     return ''.join(p)
 
 
+TUBES = {   # a post room in cutaway: plaster walls, brass tubes, a junction cabinet
+    'dark': dict(wall0='#171d26', wall1='#1f2733', floor='#2a2420', brass='#c9a24a', brass2='#8f6f2a', glass='#9fd3f0',
+                 cab='#3b2f26', cab2='#2c231c', capsule='#e5e7eb', band='#ef4444', paper='#f1e6cc', desk='#6e4722'),
+    'light': dict(wall0='#f6efe2', wall1='#ece2cf', floor='#c9b79a', brass='#b8862b', brass2='#8a6420', glass='#cde9f7',
+                  cab='#7a5a3a', cab2='#5e4329', capsule='#ffffff', band='#dc2626', paper='#fffaf0', desk='#a0703f'),
+}
+TUBE_PORTS = ('9009', '9010', '9011', '9012', '9013')
+
+
+def tubes(t, theme, h):
+    """The croc relay: a pneumatic-tube post room in cutaway. A sender's desk on the left, a
+    receiver's on the right, and between them the Ark's junction cabinet, five numbered ports,
+    behind a password lock. Sealed capsules travel through the glass tubes; the code phrase goes
+    across the room by word of mouth, never through the tubes. The internet is crossed out."""
+    c = TUBES[theme]
+    ink, line = t['ink'], t['line']
+    fy = h - 96   # the floor
+    p = [f'<defs><linearGradient id="tw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["wall0"]}"/>'
+         f'<stop offset="1" stop-color="{c["wall1"]}"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#tw)"/>',
+         f'<rect y="{fy}" width="{W}" height="{h - fy}" fill="{c["floor"]}"/><path d="M0 {fy}H{W}" stroke="{ink}" stroke-width="2"/>']
+    # the internet, crossed out, up in the corner
+    p.append(f'<g transform="translate(882 262)" opacity=".8"><g fill="{t["cloud"]}" stroke="{t["cloudline"]}" stroke-width="2">'
+             f'<ellipse cx="-30" cy="8" rx="34" ry="22"/><ellipse cx="22" cy="6" rx="40" ry="26"/><ellipse cx="-2" cy="-12" rx="32" ry="24"/></g>'
+             f'<path d="M-62 -34L62 40M-62 40L62 -34" stroke="{c["band"]}" stroke-width="5" stroke-linecap="round"/>'
+             f'<text x="0" y="66" class="xs m h">the public relay: not needed</text></g>')
+    # the two desks and their computers
+    def desk(x, who, note):
+        return (f'<rect x="{x}" y="{fy - 92}" width="210" height="14" rx="3" fill="{c["desk"]}" stroke="{ink}" stroke-width="2"/>'
+                f'<path d="M{x + 14} {fy - 78}V{fy}M{x + 196} {fy - 78}V{fy}" stroke="{ink}" stroke-width="5"/>'
+                + laptop(x + 50, fy - 168, 110, t)
+                + text(x + 70, fy - 190, 'lb h m', who) + text(x + 105, fy - 52, 'xs h m', note))
+    p.append(desk(60, 'Sender', 'croc --relay <ark>:9009 send'))
+    p.append(desk(930, 'Receiver', 'same relay + password, the code'))
+    # the junction cabinet: the Ark's relay
+    cx, cy, cw, ch = 470, 170, 260, 300
+    p.append(f'<rect x="{cx}" y="{cy}" width="{cw}" height="{ch}" rx="10" fill="{c["cab"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="{cx + 12}" y="{cy + 12}" width="{cw - 24}" height="44" rx="6" fill="{c["cab2"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<text x="{cx + cw / 2}" y="{cy + 41}" class="m" style="font:italic 700 20px Georgia,serif;fill:{c["brass"]}">The Ark: croc relay</text>')
+    for k, port in enumerate(TUBE_PORTS):
+        px = cx + 34 + k * 48
+        p.append(f'<circle cx="{px}" cy="{cy + 104}" r="17" fill="{c["brass"]}" stroke="{ink}" stroke-width="2"/>'
+                 f'<circle cx="{px}" cy="{cy + 104}" r="9" fill="{c["cab2"]}"/>'
+                 f'<text x="{px}" y="{cy + 140}" class="m" style="font:600 11px ui-monospace,monospace;fill:{c["paper"]}">{port}</text>')
+    # the password lock on the cabinet door
+    lx, ly = cx + cw / 2, cy + 210
+    p.append(f'<path d="M{lx - 16} {ly}v-14a16 16 0 0 1 32 0v14" fill="none" stroke="{c["brass"]}" stroke-width="5"/>'
+             f'<rect x="{lx - 26}" y="{ly}" width="52" height="40" rx="6" fill="{c["brass"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<circle cx="{lx}" cy="{ly + 16}" r="5" fill="{c["cab2"]}"/><path d="M{lx} {ly + 18}v10" stroke="{c["cab2"]}" stroke-width="4"/>'
+             f'<text x="{lx}" y="{ly + 66}" class="m" style="font:12px system-ui,sans-serif;fill:{c["paper"]}">--pass: only your LAN\'s people</text>')
+    # the tubes: sender up, across into port 9009; out of port 9010 and down to the receiver
+    send = f'M198 {fy - 168}V140H{cx + 34}V{cy + 87}'
+    recv = f'M{cx + 82} {cy + 87}V120H1068V{fy - 168}'
+    for d in (send, recv):
+        p.append(f'<path d="{d}" fill="none" stroke="{ink}" stroke-width="22" stroke-linejoin="round" opacity=".55"/>'
+                 f'<path d="{d}" fill="none" stroke="{c["glass"]}" stroke-width="16" stroke-linejoin="round" opacity=".55"/>'
+                 f'<path d="{d}" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" opacity=".35" transform="translate(-4 -4)"/>')
+    for x in (198, 1068):
+        p.append(f'<rect x="{x - 20}" y="{fy - 176}" width="40" height="14" rx="3" fill="{c["brass"]}" stroke="{ink}" stroke-width="1.5"/>')
+    # a sealed capsule at rest beside each desk, and travelling ones (encrypted: banded and locked)
+    def capsule(extra=''):
+        return (f'<g{extra}><rect x="-20" y="-9" width="40" height="18" rx="9" fill="{c["capsule"]}" stroke="{ink}" stroke-width="1.5"/>'
+                f'<rect x="-4" y="-9" width="8" height="18" fill="{c["band"]}"/>'
+                f'<path d="M-12 -2v-3a3 3 0 0 1 6 0v3" fill="none" stroke="{ink}" stroke-width="1.2"/>'
+                f'<rect x="-13.5" y="-2" width="9" height="7" rx="1.5" fill="{ink}"/></g>')
+    p.append(f'<g transform="translate(244 {fy - 104})">{capsule()}</g>')
+    for k in range(2):
+        p.append(f'<g class="go" style="offset-path:path(\'{send}\');animation-duration:6s;animation-delay:{k * 3}s">{capsule()}</g>'
+                 f'<g class="go" style="offset-path:path(\'{recv}\');animation-duration:6s;animation-delay:{1.5 + k * 3}s">{capsule()}</g>')
+    # the code phrase, said across the room, not sent through the tubes
+    p.append(f'<path d="M270 {fy - 40}Q600 {fy + 10} 930 {fy - 40}" class="ld"/>'
+             f'<g transform="translate(600 {fy - 62})"><rect x="-140" y="-20" width="280" height="40" rx="20" fill="{c["paper"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<text x="0" y="6" class="m" style="font:italic 15px Georgia,serif;fill:#1f2328">"7788 amber otter lantern"</text></g>'
+             + text(600, fy - 28, 'xs h m', 'the code phrase goes by word of mouth, never through the tubes'))
+    p.append(text(600, h - 50, 'lb h m', 'Files cross the LAN through the Ark, sealed end to end: no accounts, no internet')
+             + text(600, h - 28, 'cp h m', 'Enable it with VALARK_SERVICES="... croc"; scripts/services/croc.sh creds prints the address and password'))
+    p.append('</g>')
+    return ''.join(p)
+
+
+RECIPE = {   # a kitchen wall: tiles, a pinned index card, a stove
+    'dark': dict(tile='#1b2430', tile2='#16202a', grout='#26323f', card='#f1e6cc', cardline='#b9c9de', pin='#ef4444',
+                 jar='#9cc7e8', lid='#8a6a3f', oven='#3a4654', oven2='#2b3541', glow='#fb923c', loaf='#d6a25a', crust='#a8702e'),
+    'light': dict(tile='#f3efe6', tile2='#ebe5d8', grout='#d9d1bf', card='#fffaf0', cardline='#a9c3e0', pin='#dc2626',
+                  jar='#bfe0f5', lid='#b08850', oven='#cfd6dd', oven2='#b6c0ca', glow='#f97316', loaf='#e3b06a', crust='#b7792f'),
+}
+RECIPE_STEPS = (
+    ('Gather', 'CMake + Ninja from Library > Developer stack (or the dev-toolchain APT set)', ''),
+    ('Mix', 'cmake -S . -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=<arch>',
+     '<arch>: 87 Jetson Orin, 110 Jetson Thor, 121 GB10'),
+    ('Bake', 'cmake --build build -j$(nproc)', ''),
+)
+RECIPE_LOAVES = ('llama-cli', 'whisper-cli', 'sd-cli')
+
+
+def recipe(t, theme, h):
+    """Building from source: a recipe card pinned to a kitchen wall. Ingredients in jars (the
+    source clone, CMake, Ninja, all from the Ark), three numbered steps, and a stove whose oven
+    turns the dough into the programs. No shop (internet) in the picture: everything is in the
+    pantry already."""
+    c = RECIPE[theme]
+    ink, line = t['ink'], t['line']
+    p = [f'<defs><pattern id="tiles" width="60" height="60" patternUnits="userSpaceOnUse">'
+         f'<rect width="60" height="60" fill="{c["tile"]}"/><rect x="2" y="2" width="56" height="56" fill="{c["tile2"]}"/>'
+         f'<path d="M0 0H60V60" fill="none" stroke="{c["grout"]}" stroke-width="2"/></pattern>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath>'
+         f'<radialGradient id="ovn"><stop offset="0" stop-color="{c["glow"]}" stop-opacity=".95"/>'
+         f'<stop offset="1" stop-color="{c["glow"]}" stop-opacity=".15"/></radialGradient></defs>',
+         '<style>.heat{animation:heat 2.6s ease-in-out infinite alternate}@keyframes heat{from{opacity:.55}to{opacity:1}}'
+         '.steam{animation:steam 4s ease-out infinite}@keyframes steam{0%{opacity:0;transform:translateY(8px)}40%{opacity:.7}100%{opacity:0;transform:translateY(-26px)}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#tiles)"/>',
+         f'<rect x="0" y="{h - 70}" width="{W}" height="70" fill="{t["wood2"]}"/><rect x="0" y="{h - 74}" width="{W}" height="8" fill="{t["wood"]}"/>']
+    # the card, pinned, slightly turned
+    cx0, cy0, cw, chh = 56, 112, 690, 330
+    lines = ''.join(f'<path d="M{cx0 + 20} {cy0 + 70 + k * 26}H{cx0 + cw - 20}" stroke="{c["cardline"]}" stroke-width="1"/>' for k in range(10))
+    card = [f'<rect x="{cx0 + 6}" y="{cy0 + 8}" width="{cw}" height="{chh}" rx="4" fill="#000" opacity=".18"/>',
+            f'<rect x="{cx0}" y="{cy0}" width="{cw}" height="{chh}" rx="4" fill="{c["card"]}" stroke="{ink}" stroke-width="1.5"/>',
+            f'<path d="M{cx0 + 20} {cy0 + 48}H{cx0 + cw - 20}" stroke="{c["pin"]}" stroke-width="1.5"/>', lines,
+            f'<text x="{cx0 + 24}" y="{cy0 + 36}" style="font:italic 700 22px Georgia,serif;fill:#1f2328">GPU llama.cpp, whisper.cpp, sd.cpp</text>',
+            f'<text x="{cx0 + cw - 22}" y="{cy0 + 36}" class="e" style="font:italic 13px Georgia,serif;fill:#4b5563">serves any arm64 box, no internet</text>']
+    for i, (verb, what, note) in enumerate(RECIPE_STEPS):
+        y = cy0 + 92 + i * 78
+        card.append(f'<circle cx="{cx0 + 40}" cy="{y}" r="17" fill="none" stroke="{ACCENTS[i]}" stroke-width="2.5"/>'
+                    f'<text x="{cx0 + 40}" y="{y + 6}" class="m" style="font:700 17px Georgia,serif;fill:#1f2328">{i + 1}</text>'
+                    f'<text x="{cx0 + 70}" y="{y + 6}" style="font:italic 700 19px Georgia,serif;fill:#1f2328">{esc(verb)}</text>'
+                    f'<text x="{cx0 + 70}" y="{y + 32}" style="font:12px ui-monospace,Menlo,monospace;fill:#374151">{esc(what)}</text>'
+                    + (f'<text x="{cx0 + 70}" y="{y + 50}" style="font:italic 12px Georgia,serif;fill:#4b5563">{esc(note)}</text>' if note else ''))
+    card.append(f'<text x="{cx0 + 24}" y="{cy0 + chh - 18}" style="font:italic 13px Georgia,serif;fill:#4b5563">'
+                f'Full recipe: the INSTALL.txt beside each arm64 source folder. sd.cpp says -DSD_CUDA=ON.</text>')
+    p.append(f'<g transform="rotate(-1.5 {cx0 + cw / 2} {cy0})">{"".join(card)}'
+             f'<circle cx="{cx0 + cw / 2}" cy="{cy0 + 6}" r="8" fill="{c["pin"]}" stroke="{ink}" stroke-width="1.5"/></g>')
+    # the pantry shelf: three jars of ingredients, all already on the Ark
+    sy = h - 96
+    p.append(f'<rect x="60" y="{sy}" width="660" height="12" rx="3" fill="{t["wood"]}" stroke="{ink}" stroke-width="1.5"/>')
+    for i, (lab, sub) in enumerate((('source', 'tools/linux-arm64/'), ('CMake', 'dev-stack/'), ('Ninja', 'dev-stack/'))):
+        jx = 140 + i * 220
+        fill = (f'<g stroke="{ink}" stroke-width="1"><rect x="{jx - 30}" y="{sy - 56}" width="22" height="14" fill="{ACCENTS[3]}"/>'
+                f'<rect x="{jx - 4}" y="{sy - 60}" width="22" height="18" fill="{ACCENTS[1]}"/><rect x="{jx + 20}" y="{sy - 52}" width="14" height="10" fill="{ACCENTS[5]}"/></g>'
+                if i == 0 else
+                f'<path d="M{jx - 26} {sy - 40}l14 -26l14 26z" fill="{ACCENTS[4]}" stroke="{ink}" stroke-width="1"/>'
+                f'<path d="M{jx + 2} {sy - 40}l14 -26l14 26z" fill="{ACCENTS[0]}" stroke="{ink}" stroke-width="1"/>'
+                if i == 1 else
+                ''.join(f'<path d="M{jx - 24 + k * 16} {sy - 42}l8 -18l8 18" fill="none" stroke="{ACCENTS[2]}" stroke-width="3"/>' for k in range(3)))
+        p.append(f'<rect x="{jx - 58}" y="{sy - 112}" width="116" height="112" rx="14" fill="{c["jar"]}" fill-opacity=".35" stroke="{ink}" stroke-width="2"/>'
+                 f'{fill}<rect x="{jx - 48}" y="{sy - 124}" width="96" height="16" rx="4" fill="{c["lid"]}" stroke="{ink}" stroke-width="1.5"/>'
+                 f'<rect x="{jx - 52}" y="{sy - 100}" width="104" height="34" rx="3" fill="{c["card"]}" stroke="{ink}" stroke-width="1"/>'
+                 f'<text x="{jx}" y="{sy - 86}" class="m" style="font:italic 700 13px Georgia,serif;fill:#1f2328">{lab}</text>'
+                 f'<text x="{jx}" y="{sy - 72}" class="m" style="font:9.5px ui-monospace,monospace;fill:#4b5563">{sub}</text>')
+    # the stove: an oven whose window glows, and the finished programs cooling on a rack
+    ox, oy = 800, 196
+    p.append(f'<rect x="{ox}" y="{oy}" width="330" height="290" rx="10" fill="{c["oven"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="{ox}" y="{oy}" width="330" height="46" rx="10" fill="{c["oven2"]}" stroke="{ink}" stroke-width="2.5"/>'
+             + ''.join(f'<g transform="translate({ox + 50 + k * 56} {oy + 23})"><circle r="12" fill="{t["halo"]}" stroke="{ink}" stroke-width="2"/>'
+                       f'<path d="M0 0V-9" stroke="{ink}" stroke-width="2.5" stroke-linecap="round" transform="rotate({40 + k * 50})"/></g>' for k in range(4))
+             + f'<rect x="{ox + 30}" y="{oy + 74}" width="270" height="150" rx="12" fill="{c["oven2"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="{ox + 48}" y="{oy + 92}" width="234" height="114" rx="8" fill="url(#ovn)" class="heat"/>'
+             f'<path d="M{ox + 48} {oy + 92}h234v114h-234z" fill="none" stroke="{ink}" stroke-width="1.5"/>'
+             f'<path d="M{ox + 80} {oy + 64}h170" stroke="{ink}" stroke-width="6" stroke-linecap="round"/>'
+             f'<ellipse cx="{ox + 165}" cy="{oy + 180}" rx="58" ry="20" fill="{c["loaf"]}" stroke="{c["crust"]}" stroke-width="3"/>'
+             f'<text x="{ox + 165}" y="{oy + 128}" class="m" style="font:12px ui-monospace,monospace;fill:#1f2328">build/</text>'
+             + ''.join(f'<path d="M{ox + 120 + k * 45} {oy - 6}q-8 -14 0 -28q8 -14 0 -28" fill="none" stroke="{t["muted"]}" stroke-width="2.5" '
+                       f'stroke-linecap="round" class="steam" style="animation-delay:{k * 1.3:.1f}s"/>' for k in range(3)))
+    # the rack: build/bin/, the loaves out of the oven
+    ry = h - 112
+    p.append(f'<path d="M{ox + 20} {ry}H{ox + 310}" stroke="{ink}" stroke-width="3"/>'
+             + ''.join(f'<path d="M{ox + 30 + k * 28} {ry}v8" stroke="{ink}" stroke-width="2"/>' for k in range(11))
+             + f'<text x="{ox + 165}" y="{ry + 24}" class="xs m h">build/bin/: the programs, ready to run</text>')
+    for k, name in enumerate(RECIPE_LOAVES):
+        lx = ox + 70 + k * 95
+        p.append(f'<g class="pop" style="animation-delay:{.6 + k * .5:.1f}s"><ellipse cx="{lx}" cy="{ry - 16}" rx="40" ry="16" fill="{c["loaf"]}" stroke="{c["crust"]}" stroke-width="2.5"/>'
+                 + ''.join(f'<path d="M{lx - 18 + j * 14} {ry - 26}l8 8" stroke="{c["crust"]}" stroke-width="2"/>' for j in range(3))
+                 + f'<text x="{lx}" y="{ry - 40}" class="sm m h">{name}</text></g>')
+    # a dough ball travelling from the shelf into the oven
+    p.append(f'<circle r="12" fill="{c["loaf"]}" stroke="{c["crust"]}" stroke-width="2" class="go" '
+             f'style="offset-path:path(\'M580 {sy - 130}C690 {sy - 200} 760 {oy + 330} {ox + 165} {oy + 180}\');animation-duration:7s"/>')
+    p.append(text(600, h - 30, 'lb h m', 'No upstream CUDA build for arm64: the Ark carries the source, the compiler kit and the recipe'))
+    p.append('</g>')
+    return ''.join(p)
+
+
 SCENES = {
     'voyage': dict(
         chapter='Chapter 1', title='One Ark, end to end', h=560, draw=voyage, site_chapter='The whole Ark',
@@ -1911,7 +2092,7 @@ SCENES = {
              'under the group name the page filters by: '
              + '; '.join(f'{group} ({", ".join(name for _, name, _ in tools)})' for group, tools in SHEET)
              + '. A dimension line under each group counts its guides. A lit lamp beside a part means it has a run '
-               'check; a dashed ring means guide only (Temurin JDK, Git for Windows, KeePassXC, Ventoy, Rufus and balenaEtcher: a window app, '
+               'check; a dashed ring means guide only (Temurin JDK, Git for Windows, Ventoy, Rufus and balenaEtcher: a window app, '
                'another system, or too big to try). Detail A is the test bench, "does it run?": the newest copy for '
                'this box is unpacked on the bench, run with a time limit, then thrown away; nothing is installed; a pass '
                'is remembered for a week and a failure shows on the Health page. The title block in the corner names the '
@@ -1953,6 +2134,27 @@ SCENES = {
                'with Ventoy, copy several ISO files on and pick one when the PC starts. Below it, one vial per rescue '
                'image: ' + ' '.join(f'{name} ({size}): {" ".join(lines)}' for name, size, lines, _ in KIT_VIALS)
              + ' On the Ark they are in the installers/rescue/ folder, with the other OS installers.',
+        used=['docs/TOOLS.md']),
+    'tubes': dict(
+        chapter='Community', title='The tube post', h=690, draw=tubes,
+        desc='A pneumatic-tube post room in cutaway. On the left the sender\'s desk and laptop (croc --relay <ark>:9009 send), '
+             'on the right the receiver\'s (the same relay and password, plus the code phrase). Between them stands the Ark\'s junction cabinet, '
+             'the croc relay, with five numbered brass ports, ' + ', '.join(TUBE_PORTS) + ', and a padlock on its door: '
+             'the relay password (--pass), so only your LAN\'s people use it. Sealed capsules, banded and locked because '
+             'the data is encrypted end to end, travel through glass tubes from the sender into the cabinet and out to the '
+             'receiver. The code phrase crosses the room by word of mouth, never through the tubes. Up in the corner the '
+             'internet\'s public relay is crossed out: not needed. Enable it with VALARK_SERVICES="... croc"; '
+             'scripts/services/croc.sh creds prints the address and password.',
+        used=['docs/COMMUNITY.md']),
+    'recipe': dict(
+        chapter='Build from source', title='The recipe card', h=700, draw=recipe,
+        desc='A recipe card pinned to a kitchen wall, with a pantry shelf and a stove. The card is titled GPU llama.cpp, '
+             'whisper.cpp, sd.cpp, for any arm64 box with no internet. Three jars on the shelf hold the ingredients, all on the Ark: '
+             'the source (tools/linux-arm64/), CMake and Ninja (dev-stack/toolchains). The steps: '
+             + '; '.join(f'{i + 1}. {verb}: {what}' + (f' ({note})' if note else '') for i, (verb, what, note) in enumerate(RECIPE_STEPS))
+             + '. The full recipe is the INSTALL.txt beside each arm64 source folder; stable-diffusion.cpp spells its switch '
+               '-DSD_CUDA=ON. Dough travels from the shelf into the oven, whose window glows; out on the rack, build/bin/, '
+               'cool the programs: ' + ', '.join(RECIPE_LOAVES) + '.',
         used=['docs/TOOLS.md']),
     'metro': dict(
         chapter='OS installers', title='The line map', h=560, draw=metro,

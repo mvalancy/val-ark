@@ -1830,6 +1830,87 @@ def metro(t, theme, h):
     return ''.join(p)
 
 
+TUBES = {   # a post room in cutaway: plaster walls, brass tubes, a junction cabinet
+    'dark': dict(wall0='#171d26', wall1='#1f2733', floor='#2a2420', brass='#c9a24a', brass2='#8f6f2a', glass='#9fd3f0',
+                 cab='#3b2f26', cab2='#2c231c', capsule='#e5e7eb', band='#ef4444', paper='#f1e6cc', desk='#6e4722'),
+    'light': dict(wall0='#f6efe2', wall1='#ece2cf', floor='#c9b79a', brass='#b8862b', brass2='#8a6420', glass='#cde9f7',
+                  cab='#7a5a3a', cab2='#5e4329', capsule='#ffffff', band='#dc2626', paper='#fffaf0', desk='#a0703f'),
+}
+TUBE_PORTS = ('9009', '9010', '9011', '9012', '9013')
+
+
+def tubes(t, theme, h):
+    """The croc relay: a pneumatic-tube post room in cutaway. A sender's desk on the left, a
+    receiver's on the right, and between them the Ark's junction cabinet, five numbered ports,
+    behind a password lock. Sealed capsules travel through the glass tubes; the code phrase goes
+    across the room by word of mouth, never through the tubes. The internet is crossed out."""
+    c = TUBES[theme]
+    ink, line = t['ink'], t['line']
+    fy = h - 96   # the floor
+    p = [f'<defs><linearGradient id="tw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["wall0"]}"/>'
+         f'<stop offset="1" stop-color="{c["wall1"]}"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#tw)"/>',
+         f'<rect y="{fy}" width="{W}" height="{h - fy}" fill="{c["floor"]}"/><path d="M0 {fy}H{W}" stroke="{ink}" stroke-width="2"/>']
+    # the internet, crossed out, up in the corner
+    p.append(f'<g transform="translate(882 262)" opacity=".8"><g fill="{t["cloud"]}" stroke="{t["cloudline"]}" stroke-width="2">'
+             f'<ellipse cx="-30" cy="8" rx="34" ry="22"/><ellipse cx="22" cy="6" rx="40" ry="26"/><ellipse cx="-2" cy="-12" rx="32" ry="24"/></g>'
+             f'<path d="M-62 -34L62 40M-62 40L62 -34" stroke="{c["band"]}" stroke-width="5" stroke-linecap="round"/>'
+             f'<text x="0" y="66" class="xs m h">the public relay: not needed</text></g>')
+    # the two desks and their computers
+    def desk(x, who, note):
+        return (f'<rect x="{x}" y="{fy - 92}" width="210" height="14" rx="3" fill="{c["desk"]}" stroke="{ink}" stroke-width="2"/>'
+                f'<path d="M{x + 14} {fy - 78}V{fy}M{x + 196} {fy - 78}V{fy}" stroke="{ink}" stroke-width="5"/>'
+                + laptop(x + 50, fy - 168, 110, t)
+                + text(x + 70, fy - 190, 'lb h m', who) + text(x + 105, fy - 52, 'xs h m', note))
+    p.append(desk(60, 'Sender', 'croc --relay <ark>:9009 send'))
+    p.append(desk(930, 'Receiver', 'same relay + password, the code'))
+    # the junction cabinet: the Ark's relay
+    cx, cy, cw, ch = 470, 170, 260, 300
+    p.append(f'<rect x="{cx}" y="{cy}" width="{cw}" height="{ch}" rx="10" fill="{c["cab"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="{cx + 12}" y="{cy + 12}" width="{cw - 24}" height="44" rx="6" fill="{c["cab2"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<text x="{cx + cw / 2}" y="{cy + 41}" class="m" style="font:italic 700 20px Georgia,serif;fill:{c["brass"]}">The Ark: croc relay</text>')
+    for k, port in enumerate(TUBE_PORTS):
+        px = cx + 34 + k * 48
+        p.append(f'<circle cx="{px}" cy="{cy + 104}" r="17" fill="{c["brass"]}" stroke="{ink}" stroke-width="2"/>'
+                 f'<circle cx="{px}" cy="{cy + 104}" r="9" fill="{c["cab2"]}"/>'
+                 f'<text x="{px}" y="{cy + 140}" class="m" style="font:600 11px ui-monospace,monospace;fill:{c["paper"]}">{port}</text>')
+    # the password lock on the cabinet door
+    lx, ly = cx + cw / 2, cy + 210
+    p.append(f'<path d="M{lx - 16} {ly}v-14a16 16 0 0 1 32 0v14" fill="none" stroke="{c["brass"]}" stroke-width="5"/>'
+             f'<rect x="{lx - 26}" y="{ly}" width="52" height="40" rx="6" fill="{c["brass"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<circle cx="{lx}" cy="{ly + 16}" r="5" fill="{c["cab2"]}"/><path d="M{lx} {ly + 18}v10" stroke="{c["cab2"]}" stroke-width="4"/>'
+             f'<text x="{lx}" y="{ly + 66}" class="m" style="font:12px system-ui,sans-serif;fill:{c["paper"]}">--pass: only your LAN\'s people</text>')
+    # the tubes: sender up, across into port 9009; out of port 9010 and down to the receiver
+    send = f'M198 {fy - 168}V140H{cx + 34}V{cy + 87}'
+    recv = f'M{cx + 82} {cy + 87}V120H1068V{fy - 168}'
+    for d in (send, recv):
+        p.append(f'<path d="{d}" fill="none" stroke="{ink}" stroke-width="22" stroke-linejoin="round" opacity=".55"/>'
+                 f'<path d="{d}" fill="none" stroke="{c["glass"]}" stroke-width="16" stroke-linejoin="round" opacity=".55"/>'
+                 f'<path d="{d}" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" opacity=".35" transform="translate(-4 -4)"/>')
+    for x in (198, 1068):
+        p.append(f'<rect x="{x - 20}" y="{fy - 176}" width="40" height="14" rx="3" fill="{c["brass"]}" stroke="{ink}" stroke-width="1.5"/>')
+    # a sealed capsule at rest beside each desk, and travelling ones (encrypted: banded and locked)
+    def capsule(extra=''):
+        return (f'<g{extra}><rect x="-20" y="-9" width="40" height="18" rx="9" fill="{c["capsule"]}" stroke="{ink}" stroke-width="1.5"/>'
+                f'<rect x="-4" y="-9" width="8" height="18" fill="{c["band"]}"/>'
+                f'<path d="M-12 -2v-3a3 3 0 0 1 6 0v3" fill="none" stroke="{ink}" stroke-width="1.2"/>'
+                f'<rect x="-13.5" y="-2" width="9" height="7" rx="1.5" fill="{ink}"/></g>')
+    p.append(f'<g transform="translate(244 {fy - 104})">{capsule()}</g>')
+    for k in range(2):
+        p.append(f'<g class="go" style="offset-path:path(\'{send}\');animation-duration:6s;animation-delay:{k * 3}s">{capsule()}</g>'
+                 f'<g class="go" style="offset-path:path(\'{recv}\');animation-duration:6s;animation-delay:{1.5 + k * 3}s">{capsule()}</g>')
+    # the code phrase, said across the room, not sent through the tubes
+    p.append(f'<path d="M270 {fy - 40}Q600 {fy + 10} 930 {fy - 40}" class="ld"/>'
+             f'<g transform="translate(600 {fy - 62})"><rect x="-140" y="-20" width="280" height="40" rx="20" fill="{c["paper"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<text x="0" y="6" class="m" style="font:italic 15px Georgia,serif;fill:#1f2328">"7788 amber otter lantern"</text></g>'
+             + text(600, fy - 28, 'xs h m', 'the code phrase goes by word of mouth, never through the tubes'))
+    p.append(text(600, h - 50, 'lb h m', 'Files cross the LAN through the Ark, sealed end to end: no accounts, no internet')
+             + text(600, h - 28, 'cp h m', 'Enable it with VALARK_SERVICES="... croc"; scripts/services/croc.sh creds prints the address and password'))
+    p.append('</g>')
+    return ''.join(p)
+
+
 RECIPE = {   # a kitchen wall: tiles, a pinned index card, a stove
     'dark': dict(tile='#1b2430', tile2='#16202a', grout='#26323f', card='#f1e6cc', cardline='#b9c9de', pin='#ef4444',
                  jar='#9cc7e8', lid='#8a6a3f', oven='#3a4654', oven2='#2b3541', glow='#fb923c', loaf='#d6a25a', crust='#a8702e'),
@@ -2054,6 +2135,17 @@ SCENES = {
                'image: ' + ' '.join(f'{name} ({size}): {" ".join(lines)}' for name, size, lines, _ in KIT_VIALS)
              + ' On the Ark they are in the installers/rescue/ folder, with the other OS installers.',
         used=['docs/TOOLS.md']),
+    'tubes': dict(
+        chapter='Community', title='The tube post', h=690, draw=tubes,
+        desc='A pneumatic-tube post room in cutaway. On the left the sender\'s desk and laptop (croc --relay <ark>:9009 send), '
+             'on the right the receiver\'s (the same relay and password, plus the code phrase). Between them stands the Ark\'s junction cabinet, '
+             'the croc relay, with five numbered brass ports, ' + ', '.join(TUBE_PORTS) + ', and a padlock on its door: '
+             'the relay password (--pass), so only your LAN\'s people use it. Sealed capsules, banded and locked because '
+             'the data is encrypted end to end, travel through glass tubes from the sender into the cabinet and out to the '
+             'receiver. The code phrase crosses the room by word of mouth, never through the tubes. Up in the corner the '
+             'internet\'s public relay is crossed out: not needed. Enable it with VALARK_SERVICES="... croc"; '
+             'scripts/services/croc.sh creds prints the address and password.',
+        used=['docs/COMMUNITY.md']),
     'recipe': dict(
         chapter='Build from source', title='The recipe card', h=700, draw=recipe,
         desc='A recipe card pinned to a kitchen wall, with a pantry shelf and a stove. The card is titled GPU llama.cpp, '

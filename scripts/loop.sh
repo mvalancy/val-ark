@@ -213,7 +213,11 @@ ensure_services() {
             if timeout 120 bash "$sh" start >/dev/null 2>&1 8>&-; then
                 log "service ${GREEN}up${NC}: ${id}"
             else
-                log "${YELLOW}service ${id} not started${NC} (mirror/build it: scripts/tools/${id}.sh)"
+                if [ -f "${_DIR}/tools/${id}.sh" ]; then
+                    log "${YELLOW}service ${id} not started${NC} (mirror/build it: scripts/tools/${id}.sh)"
+                else
+                    log "${YELLOW}service ${id} not started${NC} (see: scripts/services/${id}.sh start)"
+                fi
             fi
         else
             log "${YELLOW}unknown service '${id}'${NC} (no scripts/services/${id}.sh)"

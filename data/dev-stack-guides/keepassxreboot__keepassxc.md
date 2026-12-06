@@ -26,3 +26,16 @@ or run it with `--appimage-extract-and-run`.
   Ark's Software page keeps copies in step).
 
 In the settings, turn off the check for updates: offline there is nothing to reach.
+
+## From a terminal
+
+The Linux AppImage also holds `keepassxc-cli`, for scripts and for boxes with no screen:
+
+```
+./KeePassXC-*.AppImage cli --version
+./KeePassXC-*.AppImage cli generate -L 24
+./KeePassXC-*.AppImage cli ls passwords.kdbx
+```
+
+Add `--appimage-extract-and-run` before `cli` on a box without FUSE. The Ark's verify loop
+uses that to check the mirrored AppImage starts.

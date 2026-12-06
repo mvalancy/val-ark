@@ -43,7 +43,11 @@ valark_tls_sans() {
     printf 'IP:%s\n' "127.0.0.1" "::1"
     # IPv4/IPv6 addresses this host currently has.
     local ip
-    for ip in $(hostname -I 2>/dev/null); do
+    local ips
+    ips="$(hostname -I 2>/dev/null)" || ips=""
+    # macOS/BSD: no `hostname -I`; take every inet address ifconfig shows.
+    [ -n "$ips" ] || ips="$(ifconfig 2>/dev/null | awk '$1=="inet"{sub(/^addr:/, "", $2); print $2}' | grep -v '^127\.')"
+    for ip in $ips; do
         printf 'IP:%s\n' "$ip"
     done
 }

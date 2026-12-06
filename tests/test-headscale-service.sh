@@ -15,6 +15,11 @@
 #   - a stale pid is never reported as running or killed; a taken port and a server that
 #     dies right after answering both fail start
 #   - stop ends it; status says running/stopped (exit 0/1)
+#   - the default bind (all interfaces) takes the LAN IP, also on macOS (no `ip`), keeps it
+#     across a DHCP change, and refuses to start with no LAN address rather than use loopback
+#   - the version is pinned on first start; `upgrade` moves it and backs up the database
+#   - the state dir is 700, the socket is in a private /tmp dir, one per state dir
+#   - nothing from the repo's .env leaks in (VAL_ARK_CONFIG points at an empty file)
 ###############################################################################
 PASS=0; FAIL=0
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,7 +36,8 @@ case "$(uname -s)-$(uname -m)" in
 esac
 
 T="$(mktemp -d)"
-cleanup() { [ -f "$T/hs/headscale.pid" ] && stop_pids "$(cat "$T/hs/headscale.pid")"; rm -rf "$T"; }
+# Stop anything started from this test's tree, whatever the pid file says by then.
+cleanup() { stop_pids $(pgrep -f -- "$T/" 2>/dev/null); rm -rf "$T"; }
 trap cleanup EXIT; trap_signals
 
 mkdir -p "$T/stub"
@@ -82,8 +88,10 @@ done
 cp "$T/stub/headscale" "$DS/v0.29.7/headscale_0.29.7_windows_amd64.exe"
 [ -n "${VALARK_TEST_HEADSCALE_BIN:-}" ] && REALBIN="$VALARK_TEST_HEADSCALE_BIN" || REALBIN=""
 
-PORT=$(free_port); STUN=$(free_port); MET=$(free_port); GRPC=$(free_port)
-run() { env VAL_ARK_DATA="$T/data" VALARK_DEVSTACK_DIR="$T/ds" VALARK_HEADSCALE_DIR="$T/hs" VALARK_TLS_DIR="$T/tls" \
+free_udp_port() { python3 -c "import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(('127.0.0.1', 0)); print(s.getsockname()[1])"; }
+PORT=$(free_port); STUN=$(free_udp_port); MET=$(free_port); GRPC=$(free_port)
+: > "$T/none.env"
+run() { env VAL_ARK_CONFIG="$T/none.env" VAL_ARK_DATA="$T/data" VALARK_DEVSTACK_DIR="$T/ds" VALARK_HEADSCALE_DIR="$T/hs" VALARK_TLS_DIR="$T/tls" \
             VALARK_BIND=127.0.0.1 VALARK_HEADSCALE_PORT="$PORT" VALARK_HEADSCALE_STUN_PORT="$STUN" \
             VALARK_HEADSCALE_METRICS_PORT="$MET" VALARK_HEADSCALE_GRPC_PORT="$GRPC" STUB_LOG="$T/stub.log" \
             ${REALBIN:+VALARK_HEADSCALE_BIN="$REALBIN"} "$@" bash "$ROOT/scripts/services/headscale.sh" "${CMD[@]}"; }
@@ -116,7 +124,7 @@ c status; rc=$?
 [ "$rc" -eq 0 ] && grep -q "running" "$T/out" && grep -q loopback "$T/out" && pass || fail "status: running + loopback note (rc=$rc): $(cat "$T/out")"
 
 c authkey; rc=$?
-KEY=$(grep -oE -- '--auth-key [^ ]+' "$T/out" | cut -d' ' -f2)
+KEY=$(sed -n '2s/^  \([^ ]*\)$/\1/p' "$T/out")   # the key line, on its own
 [ "$rc" -eq 0 ] && [ -n "$KEY" ] && grep -qF -- "tailscale up --login-server https://127.0.0.1:$PORT --auth-key $KEY" "$T/out" && pass \
     || fail "authkey must print the tailscale up command (rc=$rc): $(cat "$T/out")"
 c authkey
@@ -124,6 +132,30 @@ if [ -z "$REALBIN" ]; then
     [ "$(python3 -c "import json;print(json.load(open('$T/hs/stub-db.json'))['creates'])")" = 1 ] && pass || fail "authkey must create the user only once"
 fi
 c authkey 'Bad User'; [ $? -ne 0 ] && grep -q "user names" "$T/out" && pass || fail "a bad user name must be refused"
+cp "$T/hs/server_url" "$T/url.keep"; echo "https://10.0.0.9:$PORT" > "$T/hs/server_url"
+c status
+grep -q "10.0.0.9 is no longer this box's address" "$T/out" && pass || fail "status must warn when the saved login URL's IP is not this box's: $(cat "$T/out")"
+mv "$T/url.keep" "$T/hs/server_url"; c status
+! grep -q "no longer this box" "$T/out" && pass || fail "no warning for the box's own address"
+c authkey 'a.b'; [ $? -ne 0 ] && grep -q "user names" "$T/out" && pass || fail "a user name with a dot must be refused"
+[ "$(stat -c %a "$T/hs" 2>/dev/null || stat -f %Lp "$T/hs")" = 700 ] && pass || fail "the state dir must be mode 700"
+SOCK=$(y unix_socket)
+case "$SOCK" in /tmp/valark-headscale-"$(id -u)"/*.sock) pass ;; *) fail "the socket must be in the private /tmp dir: $SOCK" ;; esac
+[ "$(stat -c %a "$(dirname "$SOCK")" 2>/dev/null || stat -f %Lp "$(dirname "$SOCK")")" = 700 ] && pass || fail "the socket dir must be mode 700"
+grep -A1 '^logtail:' "$T/hs/config.yaml" | grep -q 'enabled: false' && pass || fail "log upload (logtail) must be off"
+
+if [ -z "$REALBIN" ]; then
+    [ "$(cat "$T/hs/version")" = 0.29.7 ] && pass || fail "the first version used is pinned"
+    mkdir -p "$DS/v0.30.0"; cp "$T/stub/headscale" "$DS/v0.30.0/headscale_0.30.0_${REL}"
+    c restart
+    [ ! -e "$T/hs/bin/0.30.0" ] && [ "$(cat "$T/hs/version")" = 0.29.7 ] && pass || fail "a newer mirrored release must not be used without upgrade"
+    echo db > "$T/hs/db.sqlite"
+    c upgrade; rc=$?
+    PID=$(cat "$T/hs/headscale.pid" 2>/dev/null)
+    [ "$rc" -eq 0 ] && [ "$(cat "$T/hs/version")" = 0.30.0 ] && [ -x "$T/hs/bin/0.30.0/headscale" ] && [ -f "$T/hs/db.sqlite.before-0.30.0" ] \
+        && [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && pass || fail "upgrade pins the newest, backs up the database and restarts (rc=$rc): $(cat "$T/out")"
+    rm -f "$T/hs/db.sqlite"
+fi
 
 c stop
 ! kill -0 "$PID" 2>/dev/null && [ ! -f "$T/hs/headscale.pid" ] && pass || fail "stop must end it and remove the pid file"
@@ -154,6 +186,39 @@ if [ -z "$REALBIN" ]; then
     c start; rc=$?
     [ "$rc" -ne 0 ] && grep -q "not mirrored" "$T/out" && pass || fail "nothing mirrored: a clear failure (rc=$rc): $(cat "$T/out")"
 fi
+
+# The default bind (all interfaces): the LAN IP, kept across a DHCP change (own state dir).
+cb() { CMD=("$@"); run VALARK_BIND=0.0.0.0 VALARK_HEADSCALE_DIR="$T/hs2" > "$T/out" 2>&1; }
+VALARK_LAN_IP=10.0.0.5 cb config
+z() { sed -n "s/^ *$1: *//p" "$T/hs2/config.yaml" | head -1; }
+[ "$(z server_url)" = "https://10.0.0.5:$PORT" ] && [ "$(z ipv4)" = 10.0.0.5 ] && [ "$(z listen_addr)" = "0.0.0.0:$PORT" ] && pass \
+    || fail "all interfaces: server_url and DERP on the LAN IP: $(z server_url) $(z ipv4) $(z listen_addr)"
+[ "$(z unix_socket)" != "$SOCK" ] && pass || fail "two state dirs must get two sockets"
+VALARK_LAN_IP=10.0.0.9 cb config
+[ "$(z server_url)" = "https://10.0.0.5:$PORT" ] && pass || fail "the login URL must survive a LAN IP change: $(z server_url)"
+rm -rf "$T/hs2"
+
+# macOS: no `ip`; route + ipconfig give the address. And no address at all: refuse, never loopback.
+farm() {   # farm DIR: every command on PATH except ip, plus the given stubs
+    mkdir -p "$1"
+    for d in /usr/local/bin /usr/bin /bin /usr/sbin /sbin; do
+        for f in "$d"/*; do b=${f##*/}; case "$b" in ip|route|ipconfig|ifconfig|hostname) continue ;; esac
+            [ -e "$1/$b" ] || ln -s "$f" "$1/$b" 2>/dev/null; done
+    done
+}
+farm "$T/mac"
+printf '#!/bin/sh\necho "   interface: en0"\n' > "$T/mac/route"
+printf '#!/bin/sh\n[ "$2" = en0 ] && echo 10.0.0.20\n' > "$T/mac/ipconfig"
+printf '#!/bin/sh\nexit 1\n' > "$T/mac/hostname"; chmod +x "$T/mac/route" "$T/mac/ipconfig" "$T/mac/hostname"
+PATH="$T/mac" cb config
+[ "$(z server_url)" = "https://10.0.0.20:$PORT" ] && pass || fail "macOS (no ip): the LAN IP from route + ipconfig: $(z server_url) $(cat "$T/out")"
+rm -rf "$T/hs2"
+farm "$T/none"
+printf '#!/bin/sh\nexit 1\n' > "$T/none/route"; cp "$T/none/route" "$T/none/ipconfig"; cp "$T/none/route" "$T/none/ifconfig"; cp "$T/none/route" "$T/none/hostname"
+chmod +x "$T/none/"{route,ipconfig,ifconfig,hostname}
+CMD=(start); PATH="$T/none" run VALARK_BIND=0.0.0.0 VALARK_HEADSCALE_DIR="$T/hs2" VALARK_HEADSCALE_BIN="$T/stub/headscale" > "$T/out" 2>&1; rc=$?
+[ "$rc" -ne 0 ] && grep -q "VALARK_HEADSCALE_URL" "$T/out" && [ ! -f "$T/hs2/headscale.pid" ] && pass \
+    || fail "no LAN address on an all-interfaces bind: refuse to start, never use loopback (rc=$rc): $(cat "$T/out")"
 
 bash -n "$ROOT/scripts/services/headscale.sh" && pass || fail "headscale.sh syntax"
 echo "headscale-service: $PASS passed, $FAIL failed"

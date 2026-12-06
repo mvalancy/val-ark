@@ -430,21 +430,30 @@ LAN with no internet at all.
 - **Enable:** add `headscale` to `VALARK_SERVICES` in `.env`; the loop starts it and restarts it
   if it dies. By hand: `scripts/services/headscale.sh start | stop | restart | status | authkey [user] | nodes`.
 - **Program:** the headscale the developer stack already mirrors (Library > Developer stack >
-  headscale), the newest release for this box, copied once under `<state>/services/headscale/bin/`.
-  Nothing is downloaded. (`VALARK_HEADSCALE_BIN` points at another copy.)
+  headscale), copied under `<state>/services/headscale/bin/`. Nothing is downloaded. The version
+  is pinned on first start: headscale updates its database on start with no way back, so a newer
+  mirrored release is used only after `headscale.sh upgrade`, which backs the database up first.
+  (`VALARK_HEADSCALE_BIN` points at another copy.)
 - **Ports:** HTTPS on TCP 8444 (`VALARK_HEADSCALE_PORT`; 8443 is the Ark's own HTTPS) and the
   built-in relay's STUN on UDP 3478 (`VALARK_HEADSCALE_STUN_PORT`), on `VALARK_BIND` (default
   `0.0.0.0`, every interface). Metrics and gRPC stay on `127.0.0.1`.
 - **Offline by design:** the built-in DERP relay is on and no public relay map is fetched, so
   when two machines cannot reach each other directly they relay through the Ark, never the
   internet. Update checks and log upload are off. State (SQLite database, keys, the generated
-  `config.yaml`) is in `<state>/services/headscale/`.
+  `config.yaml`) is in `<state>/services/headscale/` (mode 700); the control socket is in a
+  private `/tmp/valark-headscale-<uid>/`.
 - **TLS:** the certificate comes from the Ark's local CA ([ENCRYPTION.md](ENCRYPTION.md)). Each
   client must trust that CA once: download it from `https://<ark>:8443/ca.crt` and add it to the
-  system's trusted certificates. The login URL defaults to `https://<LAN IP>:8444`, which the
-  certificate covers. Set `VALARK_HEADSCALE_URL` (https only) to use a name your clients resolve;
-  it has to be in the certificate too (`valark.lan` and the box's hostname are). Changing the URL
-  later means every machine logs in again.
+  system's trusted certificates.
+- **Login URL:** chosen on first start as `https://<LAN IP>:8444` (the certificate covers it) and
+  kept in `<state>/services/headscale/server_url`, so a new DHCP address does not silently move
+  every machine; `status` warns when that address is no longer the box's. A fixed address (a DHCP
+  reservation) avoids the problem. `VALARK_HEADSCALE_URL` (https only) sets it, e.g. a name your
+  clients resolve that is in the certificate (`valark.lan` and the box's hostname are). Changing
+  it means every machine logs in again. With no LAN address found, it refuses to start rather
+  than offer a loopback URL.
+- **Who can reach what:** there is no access policy, so every machine on this tailnet can reach
+  every port of every other one, and anyone holding a join key can join until it expires.
 - **Join a machine:** `scripts/services/headscale.sh authkey` makes the user `ark` (or the one
   you name) if needed, and prints a reusable key, valid 24 hours (`VALARK_HEADSCALE_KEY_TTL`), and
   the command to run on each machine with the mirrored Tailscale installed:

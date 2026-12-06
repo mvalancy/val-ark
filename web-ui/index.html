@@ -1322,7 +1322,7 @@ const TOOLS = [
             }
         },
         details: {
-            overview: 'Tailscale is a zero-configuration mesh VPN built on WireGuard. It creates a private network (called a "tailnet") connecting all your devices regardless of their physical location, NAT configuration, or firewall rules. Each device gets a stable IP address (100.x.y.z) and can reach every other device directly, as if they were all on the same local network.\n\nThe key insight of Tailscale is that it handles all the complexity of NAT traversal, key exchange, and peer discovery automatically. You install it, authenticate, and your devices can immediately communicate securely. This means you can access your Val Ark AI server from anywhere -- run inference on your Jetson at home from your laptop at a coffee shop, with full WireGuard encryption and no port forwarding.\n\nTailscale also offers subnet routing (expose an entire LAN through one node), exit nodes (route internet traffic through a specific device), MagicDNS (reach devices by hostname), HTTPS certificates for Tailnet services, and Funnel (expose services to the public internet). For fully self-hosted operation, Headscale is an open-source alternative to Tailscale\'s coordination server.',
+            overview: 'Tailscale is a zero-configuration mesh VPN built on WireGuard. It creates a private network (called a "tailnet") connecting all your devices regardless of their physical location, NAT configuration, or firewall rules. Each device gets a stable IP address (100.x.y.z) and can reach every other device directly, as if they were all on the same local network.\n\nThe key insight of Tailscale is that it handles all the complexity of NAT traversal, key exchange, and peer discovery automatically. You install it, authenticate, and your devices can immediately communicate securely. This means you can access your Val Ark AI server from anywhere -- run inference on your Jetson at home from your laptop at a coffee shop, with full WireGuard encryption and no port forwarding.\n\nTailscale also offers subnet routing (expose an entire LAN through one node), exit nodes (route internet traffic through a specific device), MagicDNS (reach devices by hostname), HTTPS certificates for Tailnet services, and Funnel (expose services to the public internet). With no internet, Tailscale\'s own control server is out of reach: run Headscale on the Ark (add headscale to VALARK_SERVICES; see the Community guide) and log the mirrored clients in to it with --login-server.',
             features: [
                 'Zero-config mesh VPN built on WireGuard (fast, modern encryption)',
                 'No port forwarding, dynamic DNS, or firewall changes required',
@@ -1343,7 +1343,8 @@ const TOOLS = [
                 {cmd: 'tailscale ip -4', desc: 'Show this device\'s Tailscale IPv4 address'},
                 {cmd: 'tailscale serve --bg 8080', desc: 'Expose local port 8080 to your tailnet with HTTPS'},
                 {cmd: 'tailscale serve --bg --set-path /api http://localhost:11434', desc: 'Expose Ollama API at /api path on your tailnet'},
-                {cmd: 'tailscale ping jetson', desc: 'Ping another device by its Tailscale hostname'}
+                {cmd: 'tailscale ping jetson', desc: 'Ping another device by its Tailscale hostname'},
+                {cmd: 'sudo tailscale up --login-server https://<ark>:8444 --auth-key <key>', desc: 'Offline: log in to the Ark\'s own control server instead (Headscale; on the Ark, scripts/services/headscale.sh authkey prints the key and this command)'}
             ]
         }
     },

@@ -3,6 +3,8 @@
 Tailscale clients need a control server to find each other, and the normal one is on the
 internet. Headscale is that server, run by you. With it, the Tailscale apps the Ark already
 mirrors keep working as a private mesh VPN with no internet at all.
+**On a Val Ark, skip this page:** add `headscale` to `VALARK_SERVICES` (Community guide);
+`scripts/services/headscale.sh authkey` prints a join key and the `tailscale up` command.
 
 ## Install
 
@@ -11,20 +13,19 @@ One program per platform: `headscale_<version>_linux_amd64`, `_linux_arm64` or
 
 ```
 sudo install headscale_*_linux_amd64 /usr/local/bin/headscale
-sudo mkdir -p /etc/headscale /var/lib/headscale
-headscale version
+sudo mkdir -p /etc/headscale /var/lib/headscale && headscale version
 ```
 
 ## A minimal config
 
 Save as `/etc/headscale/config.yaml`. Every setting is explained in `config-example.yaml`,
 at the top of `headscale-<version>-source.tar.gz` in the same folder. Clients must reach
-`server_url`, so use the server's LAN name or address. An empty `derp.urls` plus the built-in
+`server_url`, so use the server's LAN name or address (8444 keeps clear of a Val Ark's 8443). An empty `derp.urls` plus the built-in
 relay means nothing points at the internet.
 
 ```
-server_url: https://<ark>:8443
-listen_addr: 0.0.0.0:8443
+server_url: https://<server>:8444
+listen_addr: 0.0.0.0:8444
 tls_cert_path: /etc/headscale/server.crt
 tls_key_path: /etc/headscale/server.key
 noise:
@@ -65,5 +66,4 @@ sudo headscale users list                      # note alice's ID
 sudo headscale preauthkeys create --user <ID>
 ```
 
-On each client, with the mirrored Tailscale installed:
-`sudo tailscale up --login-server https://<ark>:8443 --auth-key <key>`
+On each client (mirrored Tailscale installed): `sudo tailscale up --login-server https://<server>:8444 --auth-key <key>`

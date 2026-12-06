@@ -39,6 +39,7 @@ of the dashboard.
 | `paste` | Files & Pastebin | Snippets, file upload, URL shortener | MicroBin (one static Rust binary) | `/app/paste/` | 8085 |
 | `gitea` | Git Forge | Git hosting, issues, PRs, wikis, package registries | Gitea (one static Go binary, SQLite) | `/app/gitea/` | 3300 |
 | `croc` | File relay | Send a file from one computer to another with a code phrase | croc's own relay (one static Go binary, from the developer stack) | *(no web page)* | 9009-9013, LAN-facing |
+| `headscale` | Mesh VPN control | Lets the mirrored Tailscale clients log in and find each other with no internet | Headscale (one static Go binary, SQLite, from the developer stack) | *(no web page)* | 8444 HTTPS + 3478/udp STUN, LAN-facing |
 
 ## Architecture
 
@@ -390,7 +391,7 @@ runs that relay on the Ark, so it keeps working on a LAN with no internet.
   newest release for this box, unpacked once under `<state>/services/croc/bin/`. Nothing is
   downloaded. (`VALARK_CROC_BIN` points at another copy.)
 - **Ports:** TCP 9009 to 9013 (`VALARK_CROC_PORTS`), on `VALARK_BIND` like mail's and IRC's
-  protocol ports (default `0.0.0.0`, the whole LAN; `127.0.0.1` keeps it host-only, and `status`
+  protocol ports (default `0.0.0.0`, every interface; `127.0.0.1` keeps it host-only, and `status`
   says so). Clients name the first port.
 - **Password:** made on first start and kept in `<state>/services/croc/credentials.txt` (mode 600);
   `croc.sh creds` prints it with the commands to use. The relay is handed it in the environment,
@@ -412,6 +413,50 @@ runs that relay on the Ark, so it keeps working on a LAN with no internet.
   come in `CROC_SECRET`), even though the sender prints it that way. On Windows, put
   `--pass <password>` after the relay and the code at the end:
   `croc --relay <ark address>:9009 --pass <password> <code phrase>`.
+
+### Mesh VPN control server — Headscale (port 8444 + 3478/udp, no web page) (#350)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/story/switchboard-dark.svg">
+  <img src="img/story/switchboard-light.svg" width="100%" alt="Storybook scene: The exchange. A telephone exchange switchboard seen face on: the Ark running Headscale, the control server Tailscale clients log in to. Each machine has a lit &quot;online&quot; lamp, a brass jack and a name card with its tailnet address (laptop 100.64.0.1, phone 100.64.0.2, desktop 100.64.0.3, the Ark 100.64.0.4). The operator connects them with patch cords; a reusable join key (authkey, valid 24h) hangs on a hook, and a side jack is the built-in DERP relay, the party line machines fall back on when no direct path works. Below, a laptop and a desktop, once introduced, talk directly: WireGuard, peer to peer, encrypted end to end. Up in the corner the internet control server is crossed out: not needed. Enable it with VALARK_SERVICES=&quot;... headscale&quot;; scripts/services/headscale.sh authkey prints the tailscale up command.">
+</picture>
+
+[Tailscale](https://tailscale.com) joins your machines into one private network, but its apps
+log in to Tailscale's control server on the internet; offline they cannot. [Headscale](https://github.com/juanfont/headscale)
+is an open-source control server you run yourself. `scripts/services/headscale.sh` runs it on the
+Ark, so the Tailscale apps the Ark mirrors (Library > Software > Tailscale) form a mesh VPN on a
+LAN with no internet at all.
+
+- **Enable:** add `headscale` to `VALARK_SERVICES` in `.env`; the loop starts it and restarts it
+  if it dies. By hand: `scripts/services/headscale.sh start | stop | restart | status | authkey [user] | nodes`.
+- **Program:** the headscale the developer stack already mirrors (Library > Developer stack >
+  headscale), the newest release for this box, copied once under `<state>/services/headscale/bin/`.
+  Nothing is downloaded. (`VALARK_HEADSCALE_BIN` points at another copy.)
+- **Ports:** HTTPS on TCP 8444 (`VALARK_HEADSCALE_PORT`; 8443 is the Ark's own HTTPS) and the
+  built-in relay's STUN on UDP 3478 (`VALARK_HEADSCALE_STUN_PORT`), on `VALARK_BIND` (default
+  `0.0.0.0`, every interface). Metrics and gRPC stay on `127.0.0.1`.
+- **Offline by design:** the built-in DERP relay is on and no public relay map is fetched, so
+  when two machines cannot reach each other directly they relay through the Ark, never the
+  internet. Update checks and log upload are off. State (SQLite database, keys, the generated
+  `config.yaml`) is in `<state>/services/headscale/`.
+- **TLS:** the certificate comes from the Ark's local CA ([ENCRYPTION.md](ENCRYPTION.md)). Each
+  client must trust that CA once: download it from `https://<ark>:8443/ca.crt` and add it to the
+  system's trusted certificates. The login URL defaults to `https://<LAN IP>:8444`, which the
+  certificate covers. Set `VALARK_HEADSCALE_URL` (https only) to use a name your clients resolve;
+  it has to be in the certificate too (`valark.lan` and the box's hostname are). Changing the URL
+  later means every machine logs in again.
+- **Join a machine:** `scripts/services/headscale.sh authkey` makes the user `ark` (or the one
+  you name) if needed, and prints a reusable key, valid 24 hours (`VALARK_HEADSCALE_KEY_TTL`), and
+  the command to run on each machine with the mirrored Tailscale installed:
+
+  ```
+  sudo tailscale up --login-server https://<ark>:8444 --auth-key <key>
+  ```
+
+  `headscale.sh nodes` lists the machines. MagicDNS names them `<machine>.ark.internal`
+  (`VALARK_HEADSCALE_DOMAIN`).
+- **Tested** with headscale 0.29.7 and the mirrored Tailscale 1.104.7 on Linux: two clients
+  joined with one key, got 100.64.0.1 and 100.64.0.2, and pinged each other by name.
 
 ## Security Model
 

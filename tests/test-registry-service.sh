@@ -113,11 +113,11 @@ c config >/dev/null
 # A mode change in .env is applied by start (the loop's call): writable now, then back.
 VALARK_REGISTRY_WRITABLE=1 c start
 NP=$(cat "$T/reg/registry.pid" 2>/dev/null)
-grep -q "mode changed (now writable): restarting" "$T/out" && [ -n "$NP" ] && [ "$NP" != "$PID" ] && pass || fail "start applies writable by restarting: $(cat "$T/out")"
+grep -q "mode or address changed (writable on 127.0.0.1:$PORT): restarting" "$T/out" && [ -n "$NP" ] && [ "$NP" != "$PID" ] && pass || fail "start applies writable by restarting: $(cat "$T/out")"
 c status
 grep -q "WRITABLE: pushes open" "$T/out" && grep -q "now asks for read-only" "$T/out" && pass || fail "status reports the running mode, and the pending change: $(cat "$T/out")"
 c start
-grep -q "mode changed (now read-only): restarting" "$T/out" && pass || fail "start turns writes off again as soon as .env says so: $(cat "$T/out")"
+grep -q "mode or address changed (read-only on 127.0.0.1:$PORT): restarting" "$T/out" && pass || fail "start turns writes off again as soon as .env says so: $(cat "$T/out")"
 PID=$(cat "$T/reg/registry.pid" 2>/dev/null)
 [ "$(cat "$T/reg/http.secret")" = "$SEC" ] && pass || fail "the http.secret survives restarts"
 

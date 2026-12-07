@@ -2234,7 +2234,8 @@ VEND_ITEMS = (('postgres', '#0ea5e9'), ('redis', '#ef4444'), ('nginx', '#22c55e'
 def vending(t, theme, h):
     """The LAN registry: a vending machine seen face on. Each slot holds an image named
     <ark>:5000/<name>; `docker pull` is the coin slot, and a pulled image drops into the tray.
-    The front is locked (read-only); it is restocked from the back with VALARK_REGISTRY_WRITABLE=1.
+    The front is locked (read-only); it is restocked from the back: container-images.sh pull, then
+    registry.sh seed, which is writable on 127.0.0.1 only while it runs.
     The key on the hook is the Ark's CA certificate, which each client puts in
     /etc/docker/certs.d/<ark>:5000/. The internet's Docker Hub is crossed out."""
     c = VEND[theme]
@@ -2291,10 +2292,10 @@ def vending(t, theme, h):
     # the restocking door at the back, labelled
     p.append(f'<g transform="translate(940 380)"><rect x="-90" y="-60" width="180" height="120" rx="8" fill="{c["card"]}" stroke="{ink}" stroke-width="1.5"/>'
              f'<text x="0" y="-30" class="m" style="font:italic 700 15px Georgia,serif;fill:#1f2328">Restock from the back</text>'
-             f'<text x="0" y="-6" class="m" style="font:10.5px ui-monospace,monospace;fill:#374151">VALARK_REGISTRY_</text>'
-             f'<text x="0" y="10" class="m" style="font:10.5px ui-monospace,monospace;fill:#374151">WRITABLE=1</text>'
-             f'<text x="0" y="34" class="m" style="font:italic 11px Georgia,serif;fill:#4b5563">on 127.0.0.1 only, then</text>'
-             f'<text x="0" y="48" class="m" style="font:italic 11px Georgia,serif;fill:#4b5563">lock it again</text></g>')
+             f'<text x="0" y="-6" class="m" style="font:10px ui-monospace,monospace;fill:#374151">container-images.sh pull</text>'
+             f'<text x="0" y="10" class="m" style="font:10px ui-monospace,monospace;fill:#374151">registry.sh seed</text>'
+             f'<text x="0" y="34" class="m" style="font:italic 11px Georgia,serif;fill:#4b5563">writable on 127.0.0.1 only</text>'
+             f'<text x="0" y="48" class="m" style="font:italic 11px Georgia,serif;fill:#4b5563">while it runs, then locked</text></g>')
     p.append(text(600, h - 50, 'lb h m', 'docker pull with no internet: the Ark serves images to the LAN, read-only, over its own TLS')
              + text(600, h - 28, 'cp h m', 'Enable it with VALARK_SERVICES="... registry"; scripts/services/registry.sh status prints each machine\'s setup'))
     p.append('</g>')
@@ -2465,11 +2466,12 @@ SCENES = {
     'vending': dict(
         chapter='Community', title='The vending machine', h=700, draw=vending,
         desc='A vending machine in a hallway, seen face on: the Ark\'s container registry on port 5000. Behind its '
-             'glass, rows of slots hold images such as ' + ', '.join(n for n, _ in VEND_ITEMS) + ' (it starts empty '
-             'until it is filled), each pulled as '
+             'glass, rows of slots hold images such as ' + ', '.join(n for n, _ in VEND_ITEMS) + ' (the curated '
+             'set in data/container-images.tsv, once seeded), each pulled as '
              '<ark>:5000/<name>; the coin slot is docker pull, and a pulled image drops into the tray, every layer\'s '
              'digest checked. The front is locked and the display reads READ-ONLY: no pushes. A card says it is '
-             'restocked from the back with VALARK_REGISTRY_WRITABLE=1, on 127.0.0.1 only, then locked again. On a '
+             'restocked from the back: scripts/container-images.sh pull fetches the curated images, and '
+             'registry.sh seed pushes them, writable on 127.0.0.1 only while it runs, then locked again. On a '
              'hook hangs the key, the Ark\'s CA certificate, which each client puts in /etc/docker/certs.d/<ark>:5000/. '
              'Docker Hub on the internet is crossed out. Enable it with VALARK_SERVICES="... registry"; '
              'scripts/services/registry.sh status prints each machine\'s setup.',

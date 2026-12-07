@@ -475,7 +475,7 @@ LAN with no internet at all.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/story/vending-dark.svg">
-  <img src="img/story/vending-light.svg" width="100%" alt="Storybook scene: The vending machine. A vending machine in a hallway, seen face on: the Ark&#x27;s container registry on port 5000. Behind its glass, rows of slots hold images such as postgres, redis, nginx, n8n, open-webui, ollama, gitea, milvus, python (it starts empty until it is filled), each pulled as &lt;ark&gt;:5000/&lt;name&gt;; the coin slot is docker pull, and a pulled image drops into the tray, every layer&#x27;s digest checked. The front is locked and the display reads READ-ONLY: no pushes. A card says it is restocked from the back with VALARK_REGISTRY_WRITABLE=1, on 127.0.0.1 only, then locked again. On a hook hangs the key, the Ark&#x27;s CA certificate, which each client puts in /etc/docker/certs.d/&lt;ark&gt;:5000/. Docker Hub on the internet is crossed out. Enable it with VALARK_SERVICES=&quot;... registry&quot;; scripts/services/registry.sh status prints each machine&#x27;s setup.">
+  <img src="img/story/vending-light.svg" width="100%" alt="Storybook scene: The vending machine. A vending machine in a hallway, seen face on: the Ark&#x27;s container registry on port 5000. Behind its glass, rows of slots hold images such as postgres, redis, nginx, n8n, open-webui, ollama, gitea, milvus, python (the curated set in data/container-images.tsv, once seeded), each pulled as &lt;ark&gt;:5000/&lt;name&gt;; the coin slot is docker pull, and a pulled image drops into the tray, every layer&#x27;s digest checked. The front is locked and the display reads READ-ONLY: no pushes. A card says it is restocked from the back: scripts/container-images.sh pull fetches the curated images, and registry.sh seed pushes them, writable on 127.0.0.1 only while it runs, then locked again. On a hook hangs the key, the Ark&#x27;s CA certificate, which each client puts in /etc/docker/certs.d/&lt;ark&gt;:5000/. Docker Hub on the internet is crossed out. Enable it with VALARK_SERVICES=&quot;... registry&quot;; scripts/services/registry.sh status prints each machine&#x27;s setup.">
 </picture>
 
 `docker pull` talks to a registry, normally Docker Hub on the internet. `scripts/services/registry.sh`
@@ -506,8 +506,22 @@ itself comes from Library > Software > Docker.
   in `.env` takes effect at the loop's next cycle: `start` restarts the registry when the mode
   it runs in differs, and `status` shows both. Deletes are off; abandoned uploads are purged
   after 24 hours. Images live in `<state>/services/registry/data` (`VALARK_REGISTRY_DATA` moves
-  them to a bigger disk), which the librarian's `VALARK_MAX_GB` does not count. It starts empty:
-  filling it from the Ark's mirrored images is the next step of #348.
+  them to a bigger disk), which the librarian's `VALARK_MAX_GB` does not count.
+- **Filling it (#381):** `data/container-images.tsv` is a curated set (base images, Python, Node,
+  Postgres, Redis, nginx, Vaultwarden, Gitea, Uptime Kuma, Ollama, Open WebUI, n8n, Milvus;
+  about 13 GB for both platforms, compressed). `scripts/container-images.sh pull` fetches each for
+  linux/amd64 and linux/arm64 with `scripts/lib/oci_pull.py` (no Docker; every blob checked
+  against its sha256; an image already current is not fetched again; it stops before leaving
+  less than `VALARK_CONTAINER_RESERVE_GB`, default 20, free) into `<installers>/containers/`.
+  Each archive also loads on its own with `docker load -i`. Then `scripts/services/registry.sh
+  seed` pushes them all (`scripts/lib/oci_push.py`: both platforms under one tag, blobs the
+  registry has skipped). It holds the registry's start lock throughout, runs it writable on
+  127.0.0.1 only while it pushes, and then puts it back as configured (running on its own
+  address and mode if it was running, stopped if not), also after a failed push, Ctrl-C or a
+  SIGTERM. LAN pulls pause meanwhile; a loop start that comes along waits 30 s for the lock and
+  then skips that cycle, and `stop` waits 10 s.
+  `scripts/container-images.sh status` shows what is pulled. After that, on any LAN machine:
+  `docker pull <ark>:5000/postgres:17`.
 - **Tested** with registry 3.1.2 through its HTTP API (no Docker daemon on the test box): a push to
   the read-only registry was refused (405), a push with `VALARK_REGISTRY_WRITABLE=1` was accepted,
   turning writes off in `.env` refused the next push after `start`, the image pulled with every

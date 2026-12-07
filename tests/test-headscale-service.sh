@@ -27,8 +27,7 @@ pass() { PASS=$((PASS + 1)); }
 fail() { echo "FAIL: $1" >&2; FAIL=$((FAIL + 1)); }
 . "$ROOT/tests/lib/require-cmd.sh"; require_python3 "headscale-service"
 . "$ROOT/tests/lib/ports.sh"
-command -v openssl >/dev/null 2>&1 && command -v curl >/dev/null 2>&1 \
-    || { echo "headscale-service: SKIP (needs openssl and curl)"; exit 0; }
+require_cmd openssl "headscale-service"; require_cmd curl "headscale-service"
 
 case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) REL=linux_amd64 ;; Linux-aarch64) REL=linux_arm64 ;; Darwin-arm64) REL=darwin_arm64 ;;

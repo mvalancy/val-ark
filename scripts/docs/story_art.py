@@ -2293,7 +2293,7 @@ def vending(t, theme, h):
              f'<text x="0" y="-30" class="m" style="font:italic 700 15px Georgia,serif;fill:#1f2328">Restock from the back</text>'
              f'<text x="0" y="-6" class="m" style="font:10.5px ui-monospace,monospace;fill:#374151">VALARK_REGISTRY_</text>'
              f'<text x="0" y="10" class="m" style="font:10.5px ui-monospace,monospace;fill:#374151">WRITABLE=1</text>'
-             f'<text x="0" y="34" class="m" style="font:italic 11px Georgia,serif;fill:#4b5563">best on 127.0.0.1, then</text>'
+             f'<text x="0" y="34" class="m" style="font:italic 11px Georgia,serif;fill:#4b5563">on 127.0.0.1 only, then</text>'
              f'<text x="0" y="48" class="m" style="font:italic 11px Georgia,serif;fill:#4b5563">lock it again</text></g>')
     p.append(text(600, h - 50, 'lb h m', 'docker pull with no internet: the Ark serves images to the LAN, read-only, over its own TLS')
              + text(600, h - 28, 'cp h m', 'Enable it with VALARK_SERVICES="... registry"; scripts/services/registry.sh status prints each machine\'s setup'))
@@ -2469,7 +2469,7 @@ SCENES = {
              'until it is filled), each pulled as '
              '<ark>:5000/<name>; the coin slot is docker pull, and a pulled image drops into the tray, every layer\'s '
              'digest checked. The front is locked and the display reads READ-ONLY: no pushes. A card says it is '
-             'restocked from the back with VALARK_REGISTRY_WRITABLE=1, best bound to 127.0.0.1, then locked again. On a '
+             'restocked from the back with VALARK_REGISTRY_WRITABLE=1, on 127.0.0.1 only, then locked again. On a '
              'hook hangs the key, the Ark\'s CA certificate, which each client puts in /etc/docker/certs.d/<ark>:5000/. '
              'Docker Hub on the internet is crossed out. Enable it with VALARK_SERVICES="... registry"; '
              'scripts/services/registry.sh status prints each machine\'s setup.',

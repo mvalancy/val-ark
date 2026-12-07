@@ -24,8 +24,8 @@ fail() { echo "FAIL: $1" >&2; FAIL=$((FAIL + 1)); }
 command -v sha256sum >/dev/null 2>&1 || sha256sum() { shasum -a 256 "$@"; }
 
 case "$(uname -s)-$(uname -m)" in
-    Linux-x86_64) ARCH=linux_amd64 ;; Linux-aarch64) ARCH=linux_arm64 ;; Darwin-arm64) ARCH=darwin_arm64 ;;
-    *) echo "registry-service: SKIP (no registry build for this platform)"; exit 0 ;;
+    Linux-x86_64) ARCH=linux_amd64 ;; Linux-aarch64) ARCH=linux_arm64 ;;
+    *) echo "registry-service: SKIP (upstream publishes Linux builds only)"; exit 0 ;;
 esac
 
 T="$(mktemp -d)"
@@ -42,7 +42,7 @@ a = sys.argv[1:]
 if a[:1] == ['--version']:
     print('registry github.com/distribution/distribution/v3 3.1.2'); sys.exit(0)
 conf = open(a[1]).read()
-def key(k): m = re.search(r'^\s*' + k + r':\s*(\S+)', conf, re.M); return m.group(1) if m else ''
+def key(k): m = re.search(r'^\s*' + k + r':\s*(\S+)', conf, re.M); return m.group(1).strip('"') if m else ''
 host, port = key('addr').rsplit(':', 1)
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -81,7 +81,7 @@ curl -fsS -o /dev/null --cacert "$T/tls/ca.crt" "https://127.0.0.1:$PORT/v2/" &&
 [ "$(stat -c %a "$T/reg/config.yml" 2>/dev/null || stat -f %Lp "$T/reg/config.yml")" = 600 ] && [ "$(stat -c %a "$T/reg" 2>/dev/null || stat -f %Lp "$T/reg")" = 700 ] \
     && pass || fail "config.yml 600 and the service dir 700"
 [ "$(y readonly enabled)" = true ] && [ "$(y delete enabled)" = false ] && pass || fail "read-only and no deletes by default"
-grep -q "^  addr: 127.0.0.1:$PORT$" "$T/reg/config.yml" && grep -q "^    certificate: $T/tls/server.crt$" "$T/reg/config.yml" \
+grep -q "^  addr: \"127.0.0.1:$PORT\"$" "$T/reg/config.yml" && grep -q "^    certificate: $T/tls/server.crt$" "$T/reg/config.yml" \
     && grep -q "^    rootdirectory: $T/reg/data$" "$T/reg/config.yml" && pass || fail "addr, TLS from the local CA, the image store"
 
 c start
@@ -89,15 +89,38 @@ c start
 c status; rc=$?
 [ "$rc" -eq 0 ] && grep -q "read-only" "$T/out" && grep -q "/etc/docker/certs.d/127.0.0.1:$PORT" "$T/out" && grep -q "docker pull 127.0.0.1:$PORT/" "$T/out" \
     && grep -q loopback "$T/out" && pass || fail "status: read-only, the certs.d step, the pull command, the loopback note: $(cat "$T/out")"
+FP=$(openssl x509 -noout -fingerprint -sha256 -in "$T/tls/ca.crt" | sed 's/^.*=//')
+grep -qF "must print $FP" "$T/out" && pass || fail "status prints the CA's sha256 fingerprint to check"
+[ "$(stat -c %a "$T/reg/http.secret" 2>/dev/null || stat -f %Lp "$T/reg/http.secret")" = 600 ] && SEC=$(cat "$T/reg/http.secret") && [ "${#SEC}" -ge 32 ] \
+    && grep -q "^  secret: $SEC$" "$T/reg/config.yml" && pass || fail "a stable http.secret (600) is in the config"
+
+# Writes only on loopback unless asked for the LAN too.
+VALARK_REGISTRY_WRITABLE=1 VALARK_REGISTRY_BIND=0.0.0.0 c config >/dev/null
+CMD=(start); run VALARK_REGISTRY_WRITABLE=1 VALARK_REGISTRY_BIND=0.0.0.0 > "$T/out" 2>&1; rc=$?
+[ "$rc" -ne 0 ] && grep -q "only on a loopback bind" "$T/out" && pass || fail "writable on a LAN bind needs VALARK_REGISTRY_WRITABLE_LAN=1 (rc=$rc): $(cat "$T/out")"
+c config >/dev/null
+
+# A mode change in .env is applied by start (the loop's call): writable now, then back.
+VALARK_REGISTRY_WRITABLE=1 c start
+NP=$(cat "$T/reg/registry.pid" 2>/dev/null)
+grep -q "mode changed (now writable): restarting" "$T/out" && [ -n "$NP" ] && [ "$NP" != "$PID" ] && pass || fail "start applies writable by restarting: $(cat "$T/out")"
+c status
+grep -q "WRITABLE: pushes open" "$T/out" && grep -q "now asks for read-only" "$T/out" && pass || fail "status reports the running mode, and the pending change: $(cat "$T/out")"
+c start
+grep -q "mode changed (now read-only): restarting" "$T/out" && pass || fail "start turns writes off again as soon as .env says so: $(cat "$T/out")"
+PID=$(cat "$T/reg/registry.pid" 2>/dev/null)
+[ "$(cat "$T/reg/http.secret")" = "$SEC" ] && pass || fail "the http.secret survives restarts"
 
 if [ -n "$REAL" ]; then
     # The real registry: read-only refuses a push; writable accepts it; read-only again serves it.
     python3 "$ROOT/tests/lib/registry_client.py" push "https://127.0.0.1:$PORT" "$T/tls/ca.crt" ark/hello:1 > "$T/cl" 2>&1 \
         && fail "a read-only registry must refuse a push" || { grep -q 'upload start: 405' "$T/cl" && pass || fail "read-only push answer: $(cat "$T/cl")"; }
-    c stop; VALARK_REGISTRY_WRITABLE=1 c start
+    VALARK_REGISTRY_WRITABLE=1 c start
     grep -q "WARNING: VALARK_REGISTRY_WRITABLE=1" "$T/out" && pass || fail "writable start warns"
     python3 "$ROOT/tests/lib/registry_client.py" push "https://127.0.0.1:$PORT" "$T/tls/ca.crt" ark/hello:1 > "$T/cl" 2>&1 && pass || fail "a writable registry takes a push: $(cat "$T/cl")"
-    c stop; c start
+    c start   # .env back to read-only: the loop's start applies it
+    python3 "$ROOT/tests/lib/registry_client.py" push "https://127.0.0.1:$PORT" "$T/tls/ca.crt" ark/hello:2 > "$T/cl" 2>&1 \
+        && fail "after writes are turned off a push must be refused" || pass
     python3 "$ROOT/tests/lib/registry_client.py" pull "https://127.0.0.1:$PORT" "$T/tls/ca.crt" ark/hello:1 > "$T/cl" 2>&1 && pass || fail "the image is served read-only, digests checked: $(cat "$T/cl")"
     PID=$(cat "$T/reg/registry.pid" 2>/dev/null)
 else
@@ -126,8 +149,14 @@ kill "$HOG" 2>/dev/null; wait "$HOG" 2>/dev/null
 if [ -z "$REAL" ]; then
     STUB_DIE=1 c start; rc=$?
     [ "$rc" -ne 0 ] && grep -q "failed to start" "$T/out" && [ ! -f "$T/reg/registry.pid" ] && pass || fail "a registry that dies after answering must fail start (rc=$rc): $(cat "$T/out")"
+    # a newer release that cannot be checked never blocks the one already unpacked
+    mkdir -p "$DS/v3.2.0"; tar -C "$T/stub" -czf "$DS/v3.2.0/registry_3.2.0_${ARCH}.tar.gz" registry   # no .sha256
+    c start; rc=$?
+    [ "$rc" -eq 0 ] && grep -q "no sha256 beside registry_3.2.0" "$T/out" && ps -o args= -p "$(cat "$T/reg/registry.pid")" | grep -q "bin/3.1.2/registry" \
+        && pass || fail "an unchecked newer release falls back to 3.1.2 (rc=$rc): $(cat "$T/out")"
+    c stop; rm -rf "$DS/v3.2.0"
     # a release whose sha256 does not match is refused, and nothing starts
-    rm -rf "$T/reg/bin"; echo tampered >> "$DS/v3.1.2/registry_3.1.2_${ARCH}.tar.gz"
+    rm -rf "$T/reg/bin" "$DS/v3.0.9"; echo tampered >> "$DS/v3.1.2/registry_3.1.2_${ARCH}.tar.gz"
     c start; rc=$?
     [ "$rc" -ne 0 ] && grep -q "does not match its sha256" "$T/out" && [ ! -e "$T/reg/bin/3.1.2/registry" ] && pass || fail "a tampered release must be refused (rc=$rc): $(cat "$T/out")"
     rm -f "$DS/v3.1.2/registry_3.1.2_${ARCH}.tar.gz.sha256"; tar -C "$T/stub" -czf "$DS/v3.1.2/registry_3.1.2_${ARCH}.tar.gz" registry
@@ -136,6 +165,14 @@ if [ -z "$REAL" ]; then
     rm -rf "$T/ds"
     c start; rc=$?
     [ "$rc" -ne 0 ] && grep -q "not mirrored" "$T/out" && pass || fail "nothing mirrored: a clear failure (rc=$rc)"
+fi
+
+# An IPv6 loopback bind starts (the address is quoted in the YAML).
+c stop
+if python3 -c "import socket; s=socket.socket(socket.AF_INET6); s.bind(('::1', 0))" 2>/dev/null && [ -d "$T/ds" -o -n "$REAL" ]; then
+    CMD=(start); run VALARK_REGISTRY_BIND=::1 > "$T/out" 2>&1; rc=$?
+    [ "$rc" -eq 0 ] && grep -q '^  addr: "\[::1\]:' "$T/reg/config.yml" && pass || fail "an IPv6 bind must start (rc=$rc): $(cat "$T/out"; tail -3 "$T/reg/registry.log")"
+    CMD=(stop); run VALARK_REGISTRY_BIND=::1 > /dev/null 2>&1
 fi
 
 bash -n "$ROOT/scripts/services/registry.sh" && pass || fail "registry.sh syntax"

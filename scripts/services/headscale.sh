@@ -201,7 +201,7 @@ write_config() {
       cat > "$tmp" <<EOF
 # Written by scripts/services/headscale.sh on every start: edit .env, not this file.
 server_url: ${url}
-listen_addr: $(_hostport "$HS_BIND" "$HS_PORT")
+listen_addr: "$(_hostport "$HS_BIND" "$HS_PORT")"
 metrics_listen_addr: 127.0.0.1:${HS_METRICS_PORT}
 grpc_listen_addr: 127.0.0.1:${HS_GRPC_PORT}
 grpc_allow_insecure: false
@@ -220,7 +220,7 @@ derp:
     region_code: ark
     region_name: Val Ark
     verify_clients: true
-    stun_listen_addr: $(_hostport "$HS_BIND" "$HS_STUN_PORT")
+    stun_listen_addr: "$(_hostport "$HS_BIND" "$HS_STUN_PORT")"
     private_key_path: ${DATA_DIR}/derp_server_private.key
     automatically_add_embedded_derp_region: true
 $( [ -n "$derp_ip" ] && echo "    ipv4: ${derp_ip}" )

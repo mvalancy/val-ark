@@ -2088,6 +2088,71 @@ def switchboard(t, theme, h):
     return ''.join(p)
 
 
+BENTO = {   # a lacquered lunch box seen from straight above, on a wooden table
+    'dark': dict(table='#3a2a1e', table2='#33251a', box='#7f1d1d', box2='#5b1515', rim='#c9a24a', cell='#1c2330',
+                 rice='#e9e4d4', nori='#1f2a1f', egg='#f2c14e', salmon='#f08a5d', green='#7cb342', card='#f1e6cc'),
+    'light': dict(table='#d9b98f', table2='#cfad80', box='#b91c1c', box2='#991b1b', rim='#b8862b', cell='#fff8ec',
+                  rice='#fffdf6', nori='#2e3b2e', egg='#f6c445', salmon='#f4895f', green='#7cb342', card='#fffaf0'),
+}
+BENTO_CELLS = (   # (title, file or source, how, x, y, w, h, filling)
+    ('Windows', 'PortableGit-<v>-64-bit.7z.exe', 'run it, pick a folder: git, Git Bash, GUI', 0, 0, 2, 1, 'salmon'),
+    ('Windows, scripts', 'MinGit-<v>-64-bit.zip', 'just git.exe: unzip, add cmd\\ to PATH', 2, 0, 1, 1, 'egg'),
+    ('Any compiler', 'git-<v>.tar.xz (kernel.org)', 'a minimal make needs only zlib', 0, 1, 1, 1, 'rice'),
+    ('Linux', 'the dev-toolchain .deb set', 'apt-get install git, offline', 1, 1, 1, 1, 'green'),
+    ('macOS', 'the source, with Apple\'s', 'Command Line Tools (online or sign-in)', 2, 1, 1, 1, 'nori'),
+)
+
+
+def bento(t, theme, h):
+    """Git for every machine: a bento box seen from straight above. Each compartment is one way
+    to get git with no internet: PortableGit and MinGit for Windows, the upstream source for any
+    box with a compiler, the dev-toolchain .deb set for Linux, and the source again for a Mac that
+    has Apple's Command Line Tools. Every file was checked against upstream's sha256."""
+    c = BENTO[theme]
+    ink = t['ink']
+    p = [f'<defs><clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath>'
+         f'<pattern id="grain" width="240" height="40" patternUnits="userSpaceOnUse"><rect width="240" height="40" fill="{c["table"]}"/>'
+         f'<path d="M0 12C60 6 120 18 240 10M0 30C80 24 160 36 240 28" fill="none" stroke="{c["table2"]}" stroke-width="3"/></pattern></defs>',
+         '<style>.steam{animation:steam 4s ease-out infinite}@keyframes steam{0%{opacity:0;transform:translateY(6px)}40%{opacity:.7}100%{opacity:0;transform:translateY(-22px)}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#grain)"/>']
+    bx, by, bw, bh = 150, 120, 900, 470
+    p.append(f'<rect x="{bx + 10}" y="{by + 14}" width="{bw}" height="{bh}" rx="26" fill="#000" opacity=".25"/>'
+             f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="26" fill="{c["box"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="{bx + 10}" y="{by + 10}" width="{bw - 20}" height="{bh - 20}" rx="20" fill="none" stroke="{c["rim"]}" stroke-width="2"/>')
+    cw, ch, pad = (bw - 40) / 3, (bh - 40) / 2, 10
+    for k, (title, f, how, gx, gy, gw, gh, fill) in enumerate(BENTO_CELLS):
+        x, y = bx + 20 + gx * cw + pad / 2, by + 20 + gy * ch + pad / 2
+        w, hh = gw * cw - pad, gh * ch - pad
+        p.append(f'<rect x="{x:.0f}" y="{y:.0f}" width="{w:.0f}" height="{hh:.0f}" rx="12" fill="{c["cell"]}" stroke="{c["box2"]}" stroke-width="4"/>')
+        # the food: a few pieces in the compartment's colour, top left
+        for j in range(3):
+            fx, fy = x + 34 + j * 30, y + 38 + (j % 2) * 8
+            if fill == 'rice':
+                p.append(f'<ellipse cx="{fx:.0f}" cy="{fy:.0f}" rx="14" ry="10" fill="{c["rice"]}" stroke="{ink}" stroke-width="1"/>')
+            elif fill == 'nori':
+                p.append(f'<rect x="{fx - 12:.0f}" y="{fy - 10:.0f}" width="24" height="20" rx="3" fill="{c["nori"]}" stroke="{ink}" stroke-width="1"/>'
+                         f'<ellipse cx="{fx:.0f}" cy="{fy:.0f}" rx="7" ry="6" fill="{c["rice"]}"/>')
+            elif fill == 'green':
+                p.append(f'<path d="M{fx - 12:.0f} {fy + 8:.0f}Q{fx:.0f} {fy - 18:.0f} {fx + 12:.0f} {fy + 8:.0f}Z" fill="{c["green"]}" stroke="{ink}" stroke-width="1"/>')
+            else:
+                p.append(f'<rect x="{fx - 13:.0f}" y="{fy - 9:.0f}" width="26" height="18" rx="6" fill="{c[fill]}" stroke="{ink}" stroke-width="1"/>')
+        # the label card tucked in the compartment
+        lx, ly = x + 16, y + hh - 112
+        p.append(f'<rect x="{lx:.0f}" y="{ly:.0f}" width="{w - 32:.0f}" height="96" rx="6" fill="{c["card"]}" stroke="{c["rim"]}" stroke-width="1.5"/>'
+                 f'<text x="{lx + 14:.0f}" y="{ly + 28:.0f}" style="font:italic 700 18px Georgia,serif;fill:#1f2328">{esc(title)}</text>'
+                 f'<text x="{lx + 14:.0f}" y="{ly + 52:.0f}" style="font:12px ui-monospace,Menlo,monospace;fill:#374151">{esc(f)}</text>'
+                 f'<text x="{lx + 14:.0f}" y="{ly + 76:.0f}" style="font:italic 12.5px Georgia,serif;fill:#4b5563">{esc(how)}</text>')
+    # steam over the box (animated; the scene is complete without it), and chopsticks
+    p.append(''.join(f'<path d="M{430 + k * 170} {by - 8}q-8 -14 0 -28q8 -14 0 -28" fill="none" stroke="{t["muted"]}" stroke-width="2.5" '
+                     f'stroke-linecap="round" class="steam" style="animation-delay:{k * 1.1:.1f}s"/>' for k in range(3)))
+    p.append(f'<g transform="rotate(-8 1110 360)"><rect x="1090" y="140" width="10" height="420" rx="4" fill="{t["wood"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<rect x="1112" y="150" width="10" height="410" rx="4" fill="{t["wood"]}" stroke="{ink}" stroke-width="1.5"/></g>')
+    p.append(text(600, h - 58, 'lb h m', 'One git for every machine, no internet: every mirrored file checked against upstream\'s sha256')
+             + text(600, h - 34, 'cp h m', 'scripts/tools/git.sh mirrors it; the INSTALL.txt in each tools/<platform>/git/ says which to use'))
+    p.append('</g>')
+    return ''.join(p)
+
+
 SCENES = {
     'voyage': dict(
         chapter='Chapter 1', title='One Ark, end to end', h=560, draw=voyage, site_chapter='The whole Ark',
@@ -2234,6 +2299,13 @@ SCENES = {
              'is crossed out: not needed. Enable it with VALARK_SERVICES="... headscale"; scripts/services/headscale.sh '
              'authkey prints the tailscale up command.',
         used=['docs/COMMUNITY.md']),
+    'bento': dict(
+        chapter='Software', title='The lunch box', h=700, draw=bento,
+        desc='A lacquered bento box seen from straight above on a wooden table, one compartment for each way to get git '
+             'with no internet: ' + '; '.join(f'{t}: {f}, {how}' for t, f, how, *_ in BENTO_CELLS) + '. Every file '
+             'is checked against the sha256 upstream publishes (GitHub release digests, kernel.org sha256sums.asc). '
+             'scripts/tools/git.sh mirrors it; the INSTALL.txt in each tools/<platform>/git/ says which to use.',
+        used=['docs/TOOLS.md']),
     'recipe': dict(
         chapter='Build from source', title='The recipe card', h=700, draw=recipe,
         desc='A recipe card pinned to a kitchen wall, with a pantry shelf and a stove. The card is titled GPU llama.cpp, '

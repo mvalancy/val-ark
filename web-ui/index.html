@@ -1666,6 +1666,38 @@ const TOOLS = [
         }
     },
     {
+        id: 'git', name: 'Git', category: 'dev-tools', icon: 'G', iconBg: '#e8552f', logo: 'logos/git.svg', downloadTarget: 'git',
+        desc: 'The git client for fresh Windows and macOS machines: Git for Windows, plus the upstream source to build anywhere',
+        screenshots: ['screenshots/git-1.png'],
+        size: '~130 MB',
+        platforms: { jetson: 'build', ubuntu: 'build', mac: 'build', windows: 'prebuilt' },
+        downloads: {
+            source: 'https://git-scm.com/downloads',
+            releases: 'https://github.com/git-for-windows/git/releases',
+            binaries: {
+                'windows': 'tools/windows-x64/git/'
+            }
+        },
+        details: {
+            overview: 'Git is the version control system nearly all source code lives in. The Ark\'s git forge, the mirrored source bundles and every build-from-source guide need a git client, and a fresh Windows or macOS machine has none offline.\n\nFor Windows the Ark mirrors Git for Windows twice over: PortableGit (git, Git Bash, Git GUI and git-lfs, unpacked to any folder with no installer and no admin rights) and MinGit (just git.exe, for scripts and IDEs). For everything else it mirrors the upstream release source from kernel.org; a minimal build needs only a C compiler, make and zlib (tested: git 2.56.1 on Ubuntu). Linux boxes can also install the packaged git from the offline dev-toolchain .deb set. A Mac needs Apple\'s Command Line Tools to build it, which the Ark cannot mirror (Apple requires a sign-in); the INSTALL.txt says so.',
+            features: [
+                'PortableGit for Windows: no installer, no admin, Git Bash included',
+                'MinGit for Windows: git.exe alone, for scripts, CI and IDEs',
+                'Upstream source tarball from kernel.org, with offline build steps',
+                'Linux: git from the offline dev-toolchain .deb set, or build the source',
+                'Every file sha256-checked against upstream (GitHub release digests, kernel.org sha256sums.asc)',
+                'Works with the Ark\'s Gitea and with the mirrored .bundle files (git clone x.bundle)'
+            ],
+            cli: [
+                {cmd: 'scripts/tools/git.sh', desc: 'Mirror Git for Windows (PortableGit + MinGit) and the upstream source tarball'},
+                {cmd: 'PortableGit-<version>-64-bit.7z.exe', desc: 'Windows: run it, pick a folder (e.g. C:\\PortableGit), then start git-bash.exe'},
+                {cmd: 'set PATH=%PATH%;C:\\PortableGit\\cmd', desc: 'Windows: git in this cmd window (to keep it, add the folder under Environment Variables; setx PATH truncates long paths)'},
+                {cmd: 'make prefix=$HOME/.local NO_RUST=YesPlease NO_OPENSSL=YesPlease NO_CURL=YesPlease NO_EXPAT=YesPlease NO_GETTEXT=YesPlease NO_TCLTK=YesPlease install', desc: 'Linux/macOS: build and install the mirrored source from inside git-<version>/ (needs only a C compiler, make and zlib; drop NO_CURL/NO_EXPAT for http(s) remotes)'},
+                {cmd: 'git clone <name>.bundle', desc: 'Clone one of the Ark\'s mirrored full-history bundles'}
+            ]
+        }
+    },
+    {
         id: 'helix', name: 'Helix', category: 'dev-tools', icon: 'H', iconBg: '#a855f7', logo: 'logos/helix.svg', downloadTarget: 'helix',
         desc: 'Post-modern modal text editor - built-in LSP, tree-sitter, and multiple cursors out of the box',
         size: '~20 MB',
@@ -2403,6 +2435,7 @@ const TOOL_META = {
     'mqtt-explorer': { maker: 'Thomas Nordquist', website: 'https://mqtt-explorer.com', license: 'CC-BY-ND-4.0', licenseUrl: 'https://github.com/thomasnordquist/MQTT-Explorer/blob/master/LICENSE' },
     'redis': { maker: 'Redis Ltd.', website: 'https://redis.io', license: 'RSALv2 / SSPLv1', licenseUrl: 'https://github.com/redis/redis/blob/unstable/LICENSE.txt' },
     'postgresql': { maker: 'PostgreSQL Global Dev Group', website: 'https://www.postgresql.org', license: 'PostgreSQL License', licenseUrl: 'https://www.postgresql.org/about/licence/' },
+    'git': { maker: 'The Git developers; Git for Windows by Johannes Schindelin and contributors', website: 'https://git-scm.com', license: 'GPL-2.0', licenseUrl: 'https://github.com/git/git/blob/master/COPYING' },
     'helix': { maker: 'Helix Project', website: 'https://helix-editor.com', license: 'MPL-2.0', licenseUrl: 'https://github.com/helix-editor/helix/blob/master/LICENSE' },
     'vscodium': { maker: 'VSCodium', website: 'https://vscodium.com', license: 'MIT', licenseUrl: 'https://github.com/VSCodium/vscodium/blob/master/LICENSE' },
     'sqlite': { maker: 'D. Richard Hipp', website: 'https://sqlite.org', license: 'Public Domain', licenseUrl: 'https://sqlite.org/copyright.html' },

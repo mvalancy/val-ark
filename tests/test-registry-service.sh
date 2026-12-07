@@ -46,7 +46,9 @@ def key(k): m = re.search(r'^\s*' + k + r':\s*(\S+)', conf, re.M); return m.grou
 host, port = key('addr').rsplit(':', 1)
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200 if self.path == '/v2/' else 404); self.end_headers(); self.wfile.write(b'{}')
+        # Content-Length, as the real registry sends: a newer OpenSSL (3.5) makes curl fail on a
+        # body that ends with the connection and no TLS close_notify ("unexpected eof").
+        self.send_response(200 if self.path == '/v2/' else 404); self.send_header('Content-Length', '2'); self.end_headers(); self.wfile.write(b'{}')
     def log_message(self, *x): pass
 s = HTTPServer((host.strip('[]'), int(port)), H)
 c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(key('certificate'), key('key'))

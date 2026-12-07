@@ -63,7 +63,9 @@ if rest[:1] == ['serve']:
     class H(BaseHTTPRequestHandler):
         def do_GET(self):
             b = b'{"status":"pass"}' if self.path == '/health' else b'{}'
-            self.send_response(200); self.end_headers(); self.wfile.write(b)
+            # Content-Length, as real headscale sends (curl + OpenSSL 3.5 fail on a body that ends
+            # with the connection and no TLS close_notify).
+            self.send_response(200); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
         def log_message(self, *x): pass
     s = HTTPServer((host.strip('[]'), int(port)), H)
     c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(key('tls_cert_path'), key('tls_key_path'))

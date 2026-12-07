@@ -15,6 +15,9 @@
 #   .../docker/INSTALL.txt      the offline install steps (Linux: binaries, systemd units,
 #                               plugins, the docker group)
 #
+# A refresh never downgrades: not the engine, and not compose or buildx either, when a
+# rate-limited lookup falls back to the pins. INSTALL.txt is rewritten on every run.
+#
 # Checks: the Docker archives against the .sha256 beside each on download.docker.com,
 # compose and buildx against their release's checksums.txt, or (buildx for macOS and
 # Windows, which that file leaves out) the sha256 digest GitHub publishes per asset. Each platform is assembled in a
@@ -23,7 +26,8 @@
 #
 # Knobs (tests, air-gapped re-mirrors): DOCKER_DL_BASE (default https://download.docker.com),
 # DOCKER_VERSION, DOCKER_GH_BASE (default https://github.com, release downloads),
-# DOCKER_GH_API (default https://api.github.com, the per-asset digests),
+# DOCKER_GH_API (default https://api.github.com, the per-asset digests; GITHUB_TOKEN is sent
+# only to api.github.com),
 # COMPOSE_VERSION and BUILDX_VERSION (skip the GitHub latest-release lookups).
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
@@ -36,7 +40,11 @@ BUILDX_PIN="v0.39.1"
 
 _sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
 _skipped() { DOWNLOAD_SKIPPED=$((${DOWNLOAD_SKIPPED:-0} + 1)); }
-_fetch() { curl -fsSL --proto-redir =https,http --retry 3 --retry-delay 5 --retry-all-errors --connect-timeout 10 --max-time 60 "$1" 2>/dev/null; }
+# Redirects: https only (GitHub's release downloads redirect https -> https); a plain-http base
+# (a test stub, a LAN re-mirror) may redirect within http. --retry covers timeouts and 5xx,
+# never a 403/404 (no --retry-all-errors: a rate-limited API is not asked three more times).
+_proto() { case "$1" in http://*) echo "=http,https" ;; *) echo "=https" ;; esac; }
+_fetch() { curl -fsSL --proto-redir "$(_proto "$1")" --retry 3 --retry-delay 5 --connect-timeout 10 --max-time 60 "$1" 2>/dev/null; }
 _is_hex64() { printf '%s' "$1" | grep -qE '^[0-9a-f]{64}$'; }
 
 # platform -> "static-dir archive-ext docker-file compose-asset buildx-asset plugin-ext"
@@ -65,8 +73,11 @@ gh_release_sha() {   # repo tag asset
     sha="$(_fetch "${DOCKER_GH_BASE}/$1/releases/download/$2/checksums.txt" \
         | awk -v a="$3" '{n=$2; sub(/^\*/, "", n)} n==a {print tolower($1); exit}')"
     if ! _is_hex64 "$sha" && command -v python3 >/dev/null 2>&1; then
-        sha="$(curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors --connect-timeout 10 --max-time 60 \
-                -H "$(github_api_header)" "${DOCKER_GH_API}/repos/$1/releases/tags/$2" 2>/dev/null \
+        # The GitHub token goes to api.github.com only, never to another DOCKER_GH_API host.
+        local auth="X-No-Auth: true"
+        case "$DOCKER_GH_API" in https://api.github.com|https://api.github.com/) auth="$(github_api_header)" ;; esac
+        sha="$(curl -fsSL --proto-redir "$(_proto "$DOCKER_GH_API")" --retry 2 --retry-delay 5 --connect-timeout 10 --max-time 60 \
+                -H "$auth" "${DOCKER_GH_API}/repos/$1/releases/tags/$2" 2>/dev/null \
             | python3 -I -c '
 import json, re, sys
 try:
@@ -111,15 +122,22 @@ Files (each checked against upstream's sha256, kept beside it as <file>.sha256):
   cli-plugins/docker-compose   Compose ${cv}
   cli-plugins/docker-buildx    Buildx ${bv}
 
+First: does the box already have Docker (JetPack images and many servers do)?
+  command -v docker dockerd; systemctl status docker
+If so, use it, or remove that package first (apt-get remove docker.io docker-ce ...): two
+Dockers on one box fight over the same socket and state.
+
 Install on a Linux box with no internet (as root; no package manager needed):
   tar -xzf ${f}
   install -m 0755 docker/* /usr/local/bin/
   mkdir -p /usr/local/lib/docker/cli-plugins
   install -m 0755 cli-plugins/docker-compose cli-plugins/docker-buildx /usr/local/lib/docker/cli-plugins/
-  groupadd -f docker && usermod -aG docker \"\$SUDO_USER\"      # then log out and in
+  groupadd -f docker && usermod -aG docker <your-user>      # then log out and in
 
-Start it now:      dockerd &        (or with systemd, below)
-Check:             docker version && docker compose version && docker buildx version
+Start it with systemd (below), then check:
+  docker version && docker compose version && docker buildx version
+(To try it once without systemd instead: dockerd &   - and stop that before enabling the unit,
+ or two daemons will fight.)
 
 systemd: save as /etc/systemd/system/docker.service, then
   systemctl daemon-reload && systemctl enable --now docker
@@ -158,10 +176,13 @@ docker CLI and its plugins, to drive an engine on another machine, e.g. the Ark 
 Linux box on the LAN. Each file is checked against upstream's sha256.
 
   tar -xzf ${f}
+  sudo mkdir -p /usr/local/bin
   sudo install -m 0755 docker/docker /usr/local/bin/
   mkdir -p ~/.docker/cli-plugins
   install -m 0755 cli-plugins/docker-compose cli-plugins/docker-buildx ~/.docker/cli-plugins/
-  xattr -dr com.apple.quarantine /usr/local/bin/docker ~/.docker/cli-plugins   # if Gatekeeper refuses
+  # if Gatekeeper refuses to run them:
+  sudo xattr -d com.apple.quarantine /usr/local/bin/docker
+  xattr -dr com.apple.quarantine ~/.docker/cli-plugins
 
 Point it at a Linux engine over ssh (no daemon port to open):
   export DOCKER_HOST=ssh://<user>@<linux-box>
@@ -194,8 +215,15 @@ docker_mirror_platform() {   # plat dver cver(tag) bver(tag)
     spec="$(docker_platform "$plat" "$dv" "$ctag" "$btag")" || { log_error "docker: unknown platform ${plat}"; return 1; }
     read -r dir ext f ca ba pe <<< "$spec"; [ "$pe" = - ] && pe=""
     dest="${TOOLS_DIR}/${plat}/docker"
-    key="docker ${dv} compose ${ctag#v} buildx ${btag#v}"
     have="$({ cat "${dest}/.version"; } 2>/dev/null)"
+    # Never trade a newer plugin for an older fallback either (a rate-limited lookup falls
+    # back to the pins): keep whichever of the mirrored and the requested version is newer.
+    local hv hc hb
+    read -r _ hv _ hc _ hb <<< "$({ cat "${dest}/.versions"; } 2>/dev/null)"
+    [ -n "$hc" ] && _version_newer "$hc" "${ctag#v}" && { log_info "docker ${plat}: keeping compose ${hc} (newer than ${ctag#v})"; ctag="v${hc}"; }
+    [ -n "$hb" ] && _version_newer "$hb" "${btag#v}" && { log_info "docker ${plat}: keeping buildx ${hb} (newer than ${btag#v})"; btag="v${hb}"; }
+    spec="$(docker_platform "$plat" "$dv" "$ctag" "$btag")"; read -r dir ext f ca ba pe <<< "$spec"; [ "$pe" = - ] && pe=""
+    key="docker ${dv} compose ${ctag#v} buildx ${btag#v}"
     if [ -n "$have" ] && _version_newer "$have" "$dv"; then
         log_info "docker ${plat}: keeping ${have} (newer than ${dv})"; _skipped; return 0
     fi
@@ -204,7 +232,11 @@ docker_mirror_platform() {   # plat dver cver(tag) bver(tag)
         for x in "$f" "cli-plugins/docker-compose${pe}" "cli-plugins/docker-buildx${pe}"; do
             [ -s "${dest}/${x}" ] && [ "$(_sha256 "${dest}/${x}")" = "$(awk 'NR==1{print $1}' "${dest}/${x}.sha256" 2>/dev/null)" ] || ok=0
         done
-        if [ "$ok" = 1 ]; then log_info "Already exists: docker ${plat} ${dv} - skipping"; _skipped; return 0; fi
+        if [ "$ok" = 1 ]; then
+            log_info "Already exists: docker ${plat} ${dv} - skipping"; _skipped
+            docker_hint "$plat" "$dest" "$dv" "${ctag#v}" "${btag#v}" "$f"   # new hint text reaches old mirrors
+            return 0
+        fi
     fi
     st="${TOOLS_DIR}/${plat}/.docker-staging"; rm -rf "$st"; mkdir -p "$st"
     sha="$(_fetch "${DOCKER_DL_BASE}/${dir}/${f}.sha256" | awk 'NR==1{print tolower($1)}')"
@@ -218,7 +250,7 @@ docker_mirror_platform() {   # plat dver cver(tag) bver(tag)
         [ -n "$have" ] && log_warn "docker ${plat}: kept the ${have} mirror (the new files did not all check out)"
         return 1
     fi
-    chmod +x "${st}/cli-plugins/"* 2>/dev/null
+    chmod +x "${st}/cli-plugins/docker-compose${pe}" "${st}/cli-plugins/docker-buildx${pe}" 2>/dev/null
     docker_hint "$plat" "$st" "$dv" "${ctag#v}" "${btag#v}" "$f"
     echo "$dv" > "${st}/.version"; echo "$key" > "${st}/.versions"
     mkdir -p "$dest"

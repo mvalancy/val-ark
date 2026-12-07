@@ -2379,7 +2379,7 @@ SCENES = {
         desc='A sheet of postage stamps on an album page, one big stamp per platform: '
              + '; '.join(f'{t}: {s}, {n}' for t, s, n in STAMP_SET) + '. A strip of small stamps holds the '
              'compose and buildx plugins, for all four platforms. A postmark across the sheet reads SHA256 '
-             'CHECKED: every file is checked against the sha256 Docker publishes. scripts/tools/docker.sh '
+             'CHECKED: every file is checked against the sha256 upstream publishes. scripts/tools/docker.sh '
              'mirrors them; tools/<platform>/docker/INSTALL.txt has the steps, the systemd unit included.',
         used=['docs/TOOLS.md']),
     'recipe': dict(

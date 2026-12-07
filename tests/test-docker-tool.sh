@@ -78,6 +78,8 @@ cat > "$T/srv.py" <<'PY'
 import functools, http.server, sys
 class H(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
+        if self.headers.get("Authorization"):
+            with open(sys.argv[1] + "/../auth.log", "a") as f: f.write(self.path + "\n")
         if self.path.startswith("/gh/"):
             self.send_response(302); self.send_header("Location", "/ghfiles/" + self.path[4:]); self.end_headers(); return
         return super().do_GET()
@@ -109,7 +111,8 @@ grep -aE 'GET /(dl|ghfiles)/' "$T/dl.log" | grep -avE '\.sha256 |checksums\.txt 
 
 # verify.sh verify_docker, under pipefail as verify.sh runs it, on the host's folder.
 case "$(uname -s)-$(uname -m)" in Linux-x86_64) HP=linux-x86_64 ;; Linux-aarch64) HP=linux-arm64 ;; Darwin-arm64) HP=macos-arm64 ;; *) HP="" ;; esac
-vd() { bash -c 'set -o pipefail; chk(){ echo "PASS $*"; }; bad(){ echo "FAIL $*"; }; skip(){ echo "SKIP $*"; }
+mkdir -p "$T/vstate"
+vd() { STATE_DIR="$T/vstate" bash -c 'set -o pipefail; chk(){ echo "PASS $*"; }; bad(){ echo "FAIL $*"; }; skip(){ echo "SKIP $*"; }
     eval "$(sed -n "/^verify_docker() {/,/^}/p" "$1")"; verify_docker "$2"' _ "$ROOT/scripts/verify.sh" "$T/tools/$HP"; }
 if [ -n "$HP" ]; then
     out=$(vd)
@@ -118,6 +121,7 @@ if [ -n "$HP" ]; then
         printf '%s' "$out" | grep -q 'tool runs: docker CLI (29.10.1)' && printf '%s' "$out" | grep -q 'tool runs: docker-compose' \
             && printf '%s' "$out" | grep -q 'tool runs: docker-buildx' && pass || fail "verify_docker runs the CLI and both plugins: $out" ;;
     esac
+    vd | grep -q 'matches its sha256 (unchanged since last checked)' && pass || fail "a second verify does not hash unchanged files again"
     D="$T/tools/$HP/docker"; cp "$D/cli-plugins/docker-buildx" "$T/bx.keep"; echo damaged >> "$D/cli-plugins/docker-buildx"
     vd | grep -q '^FAIL docker mirror: docker-buildx does not match its sha256' && pass || fail "verify_docker fails a damaged plugin"
     cp "$T/bx.keep" "$D/cli-plugins/docker-buildx"
@@ -130,13 +134,28 @@ D="$T/tools/linux-x86_64/docker"
 [ "$(cat "$D/.version")" = 29.11.0 ] && [ -f "$D/docker-29.11.0.tgz" ] && [ ! -e "$D/docker-29.10.1.tgz" ] && grep -q 'compose 5.9.0' "$D/.versions" \
     && pass || fail "a new release replaces the old one: $(ls "$D" | tr '\n' ' ') $(cat "$D/.versions")"
 
+# A rate-limited lookup falls back to the older plugin pins: the newer plugins stay.
+: > "$T/dl.log"; DOCKER_VERSION=29.11.0 COMPOSE_VERSION=v5.8.1 BUILDX_VERSION=v0.39.1 run_tool
+grep -q 'compose 5.9.0 buildx 0.40.0' "$D/.versions" && ! grep -aqE 'GET /ghfiles/.*(v5\.8\.1|v0\.39\.1)/(docker-compose|buildx)' "$T/dl.log" \
+    && pass || fail "older compose/buildx pins must not replace newer plugins: $(cat "$D/.versions")"
+# INSTALL.txt is refreshed on a mirror that is already current.
+echo "stale text" > "$D/INSTALL.txt"
+DOCKER_VERSION=29.11.0 COMPOSE_VERSION=v5.9.0 BUILDX_VERSION=v0.40.0 run_tool
+grep -q "Docker 29.11.0" "$D/INSTALL.txt" && pass || fail "INSTALL.txt must be rewritten on an already-current mirror"
+# The GitHub token goes to api.github.com only, never to another DOCKER_GH_API host.
+rm -f "$T/auth.log"; rm -rf "$T/tools/macos-arm64/docker"
+GITHUB_TOKEN=fake-token-for-test DOCKER_VERSION=29.11.0 COMPOSE_VERSION=v5.9.0 BUILDX_VERSION=v0.40.0 run_tool
+[ -x "$T/tools/macos-arm64/docker/cli-plugins/docker-buildx" ] && [ ! -s "$T/auth.log" ] && pass \
+    || fail "the API digest is used, and no token is sent to a non-GitHub API host: $(cat "$T/auth.log" 2>/dev/null | head -2)"
+
 # An older requested release never replaces the newer mirror.
 : > "$T/dl.log"; DOCKER_VERSION=29.10.1 COMPOSE_VERSION=v5.9.0 BUILDX_VERSION=v0.40.0 run_tool
 [ "$(cat "$D/.version")" = 29.11.0 ] && [ -f "$D/docker-29.11.0.tgz" ] && ! grep -q 'GET /dl/.*docker-29.10.1.tgz ' "$T/dl.log" \
     && pass || fail "an older requested release must not replace the newer mirror"
 
-# A sha256 mismatch (linux-arm64 engine) and a plugin missing from checksums.txt
-# (compose linux-aarch64): ERRORs, PARTIAL, and those platforms keep their good mirror.
+# A sha256 mismatch (linux-arm64 engine) and a plugin with no sha256 anywhere (compose
+# linux-aarch64: not in checksums.txt, and the stub API has no compose release): ERRORs,
+# PARTIAL, and those platforms keep their good mirror.
 mk_docker 29.12.0; mk_plugins v5.10.0 v0.40.0 drop
 printf 'tampered' > "$DL/linux/static/stable/aarch64/docker-29.12.0.tgz"
 COMPOSE_VERSION=v5.10.0 BUILDX_VERSION=v0.40.0 run_tool; rc=$?

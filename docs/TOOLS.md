@@ -125,11 +125,13 @@ Networking, sync, databases, monitoring, self-hosting, and IoT messaging.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/story/stamps-dark.svg">
-  <img src="img/story/stamps-light.svg" width="100%" alt="Storybook scene: The stamp sheet. A sheet of postage stamps on an album page, one big stamp per platform: Linux x86_64: engine + CLI, unpack to /usr/local/bin; Linux arm64: engine + CLI, Jetson and GB10 too; macOS: the CLI, DOCKER_HOST=ssh://&lt;linux box&gt;; Windows: the CLI, DOCKER_HOST=ssh://&lt;linux box&gt;. A strip of small stamps holds the compose and buildx plugins, for all four platforms. A postmark across the sheet reads SHA256 CHECKED: every file is checked against the sha256 Docker publishes. scripts/tools/docker.sh mirrors them; tools/&lt;platform&gt;/docker/INSTALL.txt has the steps, the systemd unit included.">
+  <img src="img/story/stamps-light.svg" width="100%" alt="Storybook scene: The stamp sheet. A sheet of postage stamps on an album page, one big stamp per platform: Linux x86_64: engine + CLI, unpack to /usr/local/bin; Linux arm64: engine + CLI, Jetson and GB10 too; macOS: the CLI, DOCKER_HOST=ssh://&lt;linux box&gt;; Windows: the CLI, DOCKER_HOST=ssh://&lt;linux box&gt;. A strip of small stamps holds the compose and buildx plugins, for all four platforms. A postmark across the sheet reads SHA256 CHECKED: every file is checked against the sha256 upstream publishes. scripts/tools/docker.sh mirrors them; tools/&lt;platform&gt;/docker/INSTALL.txt has the steps, the systemd unit included.">
 </picture>
 
 `scripts/tools/docker.sh` mirrors Docker's static builds into `tools/<platform>/docker/`, each file
-checked against the sha256 Docker publishes and kept beside it as `<file>.sha256`:
+checked against the sha256 upstream publishes (download.docker.com's `.sha256` files, the compose
+and buildx `checksums.txt`, or GitHub's per-file digest for the builds `checksums.txt` leaves out)
+and kept beside it as `<file>.sha256`. About 400 MB for all four platforms:
 
 - **Linux x86_64 and arm64** (Jetson and GB10 too): `docker-<v>.tgz`, the engine and the CLI
   (`dockerd`, `containerd`, `runc`, `docker`). `INSTALL.txt` has the steps: unpack into
@@ -139,9 +141,10 @@ checked against the sha256 Docker publishes and kept beside it as `<file>.sha256
 - **All four:** the `docker compose` and `docker buildx` CLI plugins.
 
 Images with no internet: `docker load -i <image>.tar` (`scripts/lib/oci_pull.py` writes those).
-`scripts/verify.sh` re-checks every file's sha256 each cycle and, on Linux, runs the mirrored
+`scripts/verify.sh` re-checks the sha256 of the Ark's own platform's files each cycle (files
+unchanged since they last matched are not hashed again) and, on Linux, runs the mirrored
 `docker --version`, `docker-compose version` and `docker-buildx version`. A file that fails a
-check never replaces the working mirror. Ubuntu's own packages are the alternative: the offline
+check never replaces the working mirror, and a refresh never downgrades the engine or a plugin. Ubuntu's own packages are the alternative: the offline
 `containers` .deb set (`data/apt-sets.tsv`).
 
 ---

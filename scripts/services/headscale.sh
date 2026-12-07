@@ -23,8 +23,8 @@
 #     your clients resolve. Changing it means every client logs in again.
 #   - Offline by design: the built-in DERP relay is on, no public DERP map is
 #     fetched (derp.urls is empty), update checks and log upload are off.
-#   - The binary: VALARK_HEADSCALE_BIN, else tools/<platform>/headscale/headscale,
-#     else the developer-stack mirror (<data root>/val-ark/dev-stack/.../juanfont/
+#   - The binary: VALARK_HEADSCALE_BIN, else the tools/<platform>/headscale/ mirror
+#     (scripts/tools/headscale.sh) or the developer-stack mirror (<data root>/val-ark/dev-stack/.../juanfont/
 #     headscale/<version>/), copied into <state>/services/headscale/bin/<version>/.
 #     The version is pinned on first start (<state>/services/headscale/version):
 #     headscale migrates its database on start with no way back, so a newer mirrored
@@ -101,39 +101,55 @@ _platform() {
     esac
 }
 
-# The mirrored releases for this platform, oldest first (one path per line).
-_mirrored() {
-    local plat rel
+# Every mirrored copy for this platform as "<version> <path>", oldest first: the
+# tools/ mirror (scripts/tools/headscale.sh; its version from .version) and each
+# developer-stack release.
+_sources() {
+    local plat rel t f
     read -r plat rel <<< "$(_platform)" || true
     [ -n "$rel" ] || return 1
-    find "$DEVSTACK_DIR" -path '*/juanfont/headscale/*' -name "headscale_*_${rel}" 2>/dev/null | sort -V
+    t="${TOOLS_DIR}/${plat}/headscale"
+    if [ -s "${t}/headscale" ]; then   # -s, not -x: a noexec data disk is fine, we run a copy
+        printf '%s %s\n' "$({ tr -dc '0-9A-Za-z.+-' < "${t}/.version"; } 2>/dev/null || true)" "${t}/headscale" | grep -v '^ '
+    fi
+    find "$DEVSTACK_DIR" -path '*/juanfont/headscale/*' -name "headscale_*_${rel}" 2>/dev/null | while read -r f; do
+        v="${f##*/headscale_}"; printf '%s %s\n' "${v%%_*}" "$f"
+    done
 }
-_ver_of() { local v="${1##*/headscale_}"; echo "${v%%_*}"; }
+_sources_sorted() { _sources | sort -V -k1,1; }
 
 # Print the headscale program to run, copying it from the dev-stack mirror if needed.
 # The first one used is pinned in VER_FILE; `upgrade` moves the pin.
 _hs_bin() {
     if [ -n "${VALARK_HEADSCALE_BIN:-}" ]; then echo "$VALARK_HEADSCALE_BIN"; return 0; fi
-    local plat rel src ver out tmp pin
+    local plat rel src ver out tmp pin line
     read -r plat rel <<< "$(_platform)" || true
     [ -n "$plat" ] || { _err "no headscale build for $(uname -s)-$(uname -m)"; return 1; }
-    if [ -x "${TOOLS_DIR}/${plat}/headscale/headscale" ]; then echo "${TOOLS_DIR}/${plat}/headscale/headscale"; return 0; fi
     pin="$({ tr -dc '0-9A-Za-z.+-' < "$VER_FILE"; } 2>/dev/null)"
     if [ -n "$pin" ] && [ -x "${DATA_DIR}/bin/${pin}/headscale" ]; then echo "${DATA_DIR}/bin/${pin}/headscale"; return 0; fi
-    if [ -n "$pin" ]; then src=$(_mirrored | while read -r f; do [ "$(_ver_of "$f")" = "$pin" ] && echo "$f"; done | tail -1)
-    else src=$(_mirrored | tail -1); fi
-    [ -n "$src" ] || { _err "headscale${pin:+ $pin} is not mirrored for ${plat} (developer stack: juanfont/headscale)"; return 1; }
-    ver="$(_ver_of "$src")"
+    if [ -n "$pin" ]; then line=$(_sources_sorted | awk -v p="$pin" '$1==p' | tail -1)
+    else line=$(_sources_sorted | tail -1); fi
+    ver="${line%% *}"; src="${line#* }"
+    [ -n "$line" ] && [ -n "$ver" ] || { _err "headscale${pin:+ $pin} is not mirrored for ${plat} (scripts/tools/headscale.sh, or developer stack: juanfont/headscale)"; return 1; }
+    # Always run a private copy under the state dir, never the mirror itself: the weekly
+    # refresh replaces the mirror, and headscale migrates its database on start.
     out="${DATA_DIR}/bin/${ver}"
     if [ ! -x "${out}/headscale" ]; then
         # Copy beside it, then rename into place: never a truncated program that passes -x.
         mkdir -p "$out" || return 1
         tmp="${out}/.headscale.$$"
         if cp "$src" "$tmp" 2>/dev/null && chmod +x "$tmp" && mv -f "$tmp" "${out}/headscale"; then :; else
-            rm -f "$tmp"; _err "could not copy ${src##*/}"; return 1
+            rm -f "$tmp"; _err "could not copy ${src}"; return 1
         fi
-        "${out}/headscale" version >/dev/null 2>&1 || { rm -rf "${out:?}"
+        local said
+        said="$("${out}/headscale" version 2>/dev/null)" || { rm -rf "${out:?}"
             _err "the copied headscale does not run (is the state disk mounted noexec?)"; return 1; }
+        # The label must match the program: a mirror whose .version disagrees with what the
+        # binary reports must never be pinned (an older binary on a migrated database).
+        said="$(printf '%s' "$said" | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+        if [ -n "$said" ] && [ "${said#v}" != "$ver" ]; then
+            rm -rf "${out:?}"; _err "${src} says it is ${said#v}, but is labelled ${ver}; not using it"; return 1
+        fi
     fi
     [ -n "$pin" ] || echo "$ver" > "$VER_FILE"
     echo "${out}/headscale"
@@ -351,9 +367,13 @@ _user_id() {
 cmd_upgrade() {
     [ -z "${VALARK_HEADSCALE_BIN:-}" ] || { _err "VALARK_HEADSCALE_BIN is set: upgrade that copy yourself"; return 1; }
     local newest nv pin was=0
-    newest="$(_mirrored | tail -1)"; [ -n "$newest" ] || { _err "headscale is not mirrored"; return 1; }
-    nv="$(_ver_of "$newest")"; pin="$({ cat "$VER_FILE"; } 2>/dev/null)"
+    newest="$(_sources_sorted | tail -1)"; [ -n "$newest" ] || { _err "headscale is not mirrored"; return 1; }
+    nv="${newest%% *}"; pin="$({ cat "$VER_FILE"; } 2>/dev/null)"
     [ "$nv" != "$pin" ] || { _log "already on ${nv}"; return 0; }
+    # Never go back: the database has been migrated to the pinned version.
+    if [ -n "$pin" ] && [ "$(printf '%s\n%s\n' "$pin" "$nv" | sort -V | tail -1)" != "$nv" ]; then
+        _err "the newest mirrored release (${nv}) is older than the pinned ${pin}; not downgrading"; return 1
+    fi
     _is_running && { was=1; cmd_stop; }
     if [ -f "${DATA_DIR}/db.sqlite" ]; then
         cp -p "${DATA_DIR}/db.sqlite" "${DATA_DIR}/db.sqlite.before-${nv}" || { _err "could not back up the database"; return 1; }

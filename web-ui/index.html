@@ -1349,6 +1349,43 @@ const TOOLS = [
         }
     },
     {
+        id: 'headscale', name: 'Headscale', category: 'infrastructure', icon: 'H', iconBg: '#4b3a8f', logo: 'logos/headscale.svg', downloadTarget: 'headscale',
+        desc: 'Self-hosted Tailscale control server: the mirrored Tailscale apps form a private mesh VPN with no internet',
+        screenshots: ['screenshots/headscale-1.png'],
+        size: '~150 MB',
+        platforms: { jetson: 'prebuilt', ubuntu: 'prebuilt', mac: 'prebuilt', windows: 'none' },
+        downloads: {
+            source: 'https://github.com/juanfont/headscale',
+            releases: 'https://github.com/juanfont/headscale/releases',
+            binaries: {
+                'jetson': 'tools/linux-arm64/headscale/headscale',
+                'ubuntu': 'tools/linux-x86_64/headscale/headscale',
+                'mac': 'tools/macos-arm64/headscale/headscale'
+            }
+        },
+        details: {
+            overview: 'Tailscale apps log in to a control server that tells each machine where the others are and hands out their keys; the normal one is Tailscale\'s, on the internet, so with no internet they cannot log in. Headscale is an open-source control server you run yourself, one static Go binary with SQLite.\n\nOn the Ark, scripts/services/headscale.sh runs it as a LAN service: HTTPS on port 8444 with the certificate from the Ark\'s local CA, the built-in DERP relay (so machines that cannot reach each other directly relay through the Ark, never the internet), no public relay map and no update checks. scripts/services/headscale.sh authkey prints a reusable join key and the tailscale up command for each machine. There is no Windows server build; Windows machines join as Tailscale clients.',
+            features: [
+                'Self-hosted control server for the official Tailscale clients (Linux, macOS, Windows, iOS, Android)',
+                'Works with no internet: built-in DERP relay, no public relay map, no update checks',
+                'HTTPS from the Ark\'s local CA on port 8444 (8443 stays the Ark\'s own)',
+                'Reusable, expiring join keys: one key joins every machine for a day',
+                'MagicDNS: reach machines by name under ark.internal',
+                'Single static Go binary with SQLite: no database server',
+                'Version pinned on the Ark; upgrade backs the database up first',
+                'Each mirrored binary is sha256-checked against upstream checksums.txt'
+            ],
+            cli: [
+                {cmd: 'scripts/tools/headscale.sh', desc: 'Mirror the headscale binaries for Linux x86_64/arm64 and macOS arm64 (sha256-verified)'},
+                {cmd: 'scripts/services/headscale.sh start', desc: 'Run it on the Ark (or add headscale to VALARK_SERVICES so the loop keeps it up)'},
+                {cmd: 'scripts/services/headscale.sh authkey', desc: 'Make a reusable join key and print the tailscale up command'},
+                {cmd: 'sudo tailscale up --login-server https://<ark>:8444 --auth-key <key>', desc: 'On each machine, with the Ark\'s CA trusted and the mirrored Tailscale installed'},
+                {cmd: 'scripts/services/headscale.sh nodes', desc: 'List the machines that have joined'},
+                {cmd: 'scripts/services/headscale.sh upgrade', desc: 'Move to the newest mirrored release (backs up the database first)'}
+            ]
+        }
+    },
+    {
         id: 'mosquitto', name: 'Mosquitto', category: 'infrastructure', icon: 'M', iconBg: '#3C5280', logo: 'logos/mosquitto.svg', downloadTarget: 'mosquitto',
         desc: 'Lightweight MQTT broker for IoT messaging - connect sensors, devices, and AI inference pipelines',
         size: '~2 MB',
@@ -2360,6 +2397,7 @@ const TOOL_META = {
     'forum': { maker: 'NodeBB Inc.', website: 'https://nodebb.org/', license: 'GPL-3.0-or-later', licenseUrl: 'https://github.com/NodeBB/NodeBB/blob/master/LICENSE.txt' },
     'paste': { maker: 'Dániel Szabó (szabodanika)', website: 'https://microbin.eu', license: 'BSD-3-Clause', licenseUrl: 'https://github.com/szabodanika/microbin/blob/master/LICENSE' },
     'gitea': { maker: 'The Gitea Authors', website: 'https://about.gitea.com', license: 'MIT', licenseUrl: 'https://github.com/go-gitea/gitea/blob/main/LICENSE' },
+    'headscale': { maker: 'Juan Font and the Headscale contributors', website: 'https://headscale.net', license: 'BSD-3-Clause', licenseUrl: 'https://github.com/juanfont/headscale/blob/main/LICENSE' },
     'tailscale': { maker: 'Tailscale Inc.', website: 'https://tailscale.com', license: 'BSD-3-Clause', licenseUrl: 'https://github.com/tailscale/tailscale/blob/main/LICENSE' },
     'mosquitto': { maker: 'Eclipse Foundation', website: 'https://mosquitto.org', license: 'EPL-2.0 / EDL-1.0', licenseUrl: 'https://github.com/eclipse/mosquitto/blob/master/LICENSE.txt' },
     'mqtt-explorer': { maker: 'Thomas Nordquist', website: 'https://mqtt-explorer.com', license: 'CC-BY-ND-4.0', licenseUrl: 'https://github.com/thomasnordquist/MQTT-Explorer/blob/master/LICENSE' },

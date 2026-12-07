@@ -107,6 +107,7 @@ GPU-accelerated tools (`llama-cpp`, `whisper-cpp`, `sd-cpp`, `bitnet`) ship preb
 | `sqlite.sh` | SQLite | linux-arm64, linux-x86_64, windows-x64 |
 | `syncthing.sh` | Syncthing | linux-arm64, linux-x86_64, macos-arm64, windows-x64 |
 | `tailscale.sh` | Tailscale | linux-arm64, linux-x86_64, macos-arm64, windows-x64 |
+| `headscale.sh` | Headscale (Tailscale control server, run on the Ark by `scripts/services/headscale.sh`) | linux-arm64, linux-x86_64, macos-arm64 (no Windows server build) |
 | `telegraf.sh` | Telegraf | linux-arm64, linux-x86_64, macos-arm64, windows-x64 |
 | `tmux.sh` | tmux | linux-arm64, linux-x86_64, macos-arm64 |
 | `vlc.sh` | VLC | linux-arm64, linux-x86_64, macos-arm64, windows-x64 |

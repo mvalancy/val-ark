@@ -165,7 +165,8 @@ github_latest_tag() {
     local api_url="https://api.github.com/repos/${repo}/releases/latest"
 
     local tag
-    tag=$(curl -sS --connect-timeout 5 --max-time 10 -H "$(github_api_header)" "$api_url" 2>/dev/null \
+    # -L: a moved or renamed repository answers 301 (BtbN/FFmpeg-Builds did, #460).
+    tag=$(curl -sSL --connect-timeout 5 --max-time 10 -H "$(github_api_header)" "$api_url" 2>/dev/null \
         | grep '"tag_name"' | head -1 | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')
 
     if [ -z "$tag" ]; then
@@ -205,7 +206,7 @@ github_asset_url() {
     local api_url="https://api.github.com/repos/${repo}/releases/tags/${tag}"
 
     local body rc
-    body=$(curl -sS --connect-timeout 5 --max-time 10 -H "$(github_api_header)" "$api_url" 2>/dev/null)
+    body=$(curl -sSL --connect-timeout 5 --max-time 10 -H "$(github_api_header)" "$api_url" 2>/dev/null)
     rc=$?
     if [ -z "$body" ]; then
         log_error "GitHub API unreachable for ${repo} (network/DNS/timeout, curl exit ${rc}) - cannot look up '${pattern}'" >&2

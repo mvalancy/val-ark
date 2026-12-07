@@ -189,47 +189,11 @@ update_tools() {
     mkdir -p "${TOOLS_DIR}/linux-x86_64" "${TOOLS_DIR}/linux-arm64" \
              "${TOOLS_DIR}/macos-arm64" "${TOOLS_DIR}/windows-x64"
 
-    # --- FFmpeg (BtbN static builds) ---
+    # --- FFmpeg: one mirror path for every platform (scripts/tools/ffmpeg.sh: the newest dated
+    # BtbN build, sha256-checked, into tools/<platform>/ffmpeg/; #460). This used to fetch from
+    # the old BtbN repository URL and write a single file where the mirror keeps a folder.
     log_info "Checking FFmpeg..."
-    local ffmpeg_tag
-    ffmpeg_tag=$(curl -sS "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest" 2>/dev/null \
-        | grep '"tag_name"' | head -1 | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')
-
-    if [ -n "$ffmpeg_tag" ]; then
-        # Linux x86_64
-        if [ ! -f "${TOOLS_DIR}/linux-x86_64/ffmpeg" ]; then
-            log_info "Downloading FFmpeg for Linux x86_64..."
-            local ff_url="https://github.com/BtbN/FFmpeg-Builds/releases/download/${ffmpeg_tag}/ffmpeg-n7.1-latest-linux64-gpl-7.1.tar.xz"
-            curl -L -o /tmp/ffmpeg-linux64.tar.xz "$ff_url" 2>/dev/null
-            if [ -f /tmp/ffmpeg-linux64.tar.xz ]; then
-                tar -xJf /tmp/ffmpeg-linux64.tar.xz -C /tmp/ --wildcards '*/bin/ffmpeg' 2>/dev/null
-                find /tmp -name 'ffmpeg' -type f -exec mv {} "${TOOLS_DIR}/linux-x86_64/ffmpeg" \; 2>/dev/null
-                chmod +x "${TOOLS_DIR}/linux-x86_64/ffmpeg" 2>/dev/null
-                rm -f /tmp/ffmpeg-linux64.tar.xz
-                [ -f "${TOOLS_DIR}/linux-x86_64/ffmpeg" ] && log_ok "FFmpeg linux-x86_64" || log_warn "FFmpeg linux-x86_64 extract failed"
-            fi
-        else
-            log_info "Already have: FFmpeg linux-x86_64"
-        fi
-
-        # Linux ARM64
-        if [ ! -f "${TOOLS_DIR}/linux-arm64/ffmpeg" ]; then
-            log_info "Downloading FFmpeg for Linux ARM64..."
-            local ff_arm_url="https://github.com/BtbN/FFmpeg-Builds/releases/download/${ffmpeg_tag}/ffmpeg-n7.1-latest-linuxarm64-gpl-7.1.tar.xz"
-            curl -L -o /tmp/ffmpeg-arm64.tar.xz "$ff_arm_url" 2>/dev/null
-            if [ -f /tmp/ffmpeg-arm64.tar.xz ]; then
-                tar -xJf /tmp/ffmpeg-arm64.tar.xz -C /tmp/ --wildcards '*/bin/ffmpeg' 2>/dev/null
-                find /tmp -name 'ffmpeg' -type f -exec mv {} "${TOOLS_DIR}/linux-arm64/ffmpeg" \; 2>/dev/null
-                chmod +x "${TOOLS_DIR}/linux-arm64/ffmpeg" 2>/dev/null
-                rm -f /tmp/ffmpeg-arm64.tar.xz
-                [ -f "${TOOLS_DIR}/linux-arm64/ffmpeg" ] && log_ok "FFmpeg linux-arm64" || log_warn "FFmpeg linux-arm64 extract failed"
-            fi
-        else
-            log_info "Already have: FFmpeg linux-arm64"
-        fi
-    else
-        log_warn "Could not resolve FFmpeg latest version"
-    fi
+    bash "${SCRIPT_DIR}/tools/ffmpeg.sh" || log_warn "FFmpeg: see the errors above"
 
     # --- Piper TTS ---
     log_info "Checking Piper TTS..."

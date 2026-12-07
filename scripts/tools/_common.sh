@@ -236,6 +236,15 @@ download_file() {
     local label="${3:-$(basename "$dest_path")}"
     local attempt=1
 
+    # A version_gate that kept a NEWER mirror in this dir (the release lookup fell back to an
+    # older pin) means this URL is the older release: never write it over the newer one, or
+    # the file would be the old binary under the newer .version label (#443).
+    if _vg_kept_newer "$dest_path"; then
+        log_info "Keeping the newer mirror: ${label} - skipping"
+        DOWNLOAD_SKIPPED=$((DOWNLOAD_SKIPPED + 1))
+        return 0
+    fi
+
     ensure_dir "$(dirname "$dest_path")"
 
     # Expected size from the server (best-effort; empty when it won't say, e.g.
@@ -360,11 +369,43 @@ _http_probe() {
 _version_newer() {
     case "$1" in v[0-9]*|[0-9]*) : ;; *) return 1 ;; esac
     case "$2" in v[0-9]*|[0-9]*) : ;; *) return 1 ;; esac
-    [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
+    # Compare without a leading v (sort -V ranks "v1.3" above "1.4"), and a release above its
+    # own pre-release or packaging suffix (sort -V ranks "1.0.0-rc1" and "2.7.12-1" above
+    # "1.0.0" and "2.7.12"): a wrong "newer" would keep a mirror stuck (#443).
+    local a="${1#v}" b="${2#v}"
+    [ "$a" != "$b" ] || return 1
+    case "$a" in "$b"-*) return 1 ;; esac
+    case "$b" in "$a"-*) return 0 ;; esac
+    [ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | tail -1)" = "$a" ]
 }
+# Dirs where version_gate kept a newer mirror during this run, one per line (#443).
+_VG_KEPT_NEWER=""
+# Is PATH inside a dir whose newer mirror version_gate kept? (A path with /../ is never
+# treated as inside: it could point anywhere.)
+_vg_kept_newer() {
+    local d
+    [ -n "$_VG_KEPT_NEWER" ] || return 1
+    case "$1" in */../*|*/..) return 1 ;; esac
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        case "$1" in "$d"/*) return 0 ;; esac
+    done <<< "$_VG_KEPT_NEWER"
+    return 1
+}
+
+# version_kept_newer DIR: true when version_gate kept a NEWER mirror in DIR this run. A
+# script with work after its downloads (checksum checks, an INSTALL.txt naming the version)
+# should return early on it: the downloads were refused, and that work would describe or
+# judge the older release (#443).
+version_kept_newer() { _vg_kept_newer "${1%/}/x"; }
+
 version_gate() {
     local dir="$1" ver="$2"
-    [ -n "$dir" ] && [ -n "$ver" ] || return 0
+    while [ "${dir%/}" != "$dir" ]; do dir="${dir%/}"; done
+    [ -n "$dir" ] || return 0
+    # A new decision for this dir replaces any earlier one.
+    _VG_KEPT_NEWER="$(printf '%s\n' "$_VG_KEPT_NEWER" | grep -vxF -- "$dir" || true)"
+    [ -n "$ver" ] || return 0
     [ -d "$dir" ] || return 0
     local have="" content=""
     [ -f "${dir}/.version" ] && have=$(cat "${dir}/.version" 2>/dev/null)
@@ -379,6 +420,8 @@ version_gate() {
     # for an older pin on a flaky network.
     if [ -n "$content" ] && _version_newer "$have" "$ver"; then
         log_info "$(basename "$dir"): keeping ${have} (newer than requested ${ver})"
+        _VG_KEPT_NEWER="${_VG_KEPT_NEWER:+${_VG_KEPT_NEWER}
+}${dir}"
         return 0
     fi
     if [ -n "$content" ] || [ -f "${dir}/.version" ]; then
@@ -405,6 +448,14 @@ download_and_extract() {
     local dest_dir="$2"
     local label="${3:-$(basename "$url")}"
     local strip="${4:-0}"
+
+    # A dir whose newer mirror version_gate kept: leave it (the download would be refused
+    # anyway, and a single-file archive would then look like a failed extract).
+    if version_kept_newer "$dest_dir"; then
+        log_info "Keeping the newer mirror: ${label} - skipping"
+        DOWNLOAD_SKIPPED=$((DOWNLOAD_SKIPPED + 1))
+        return 0
+    fi
 
     ensure_dir "$dest_dir"
 

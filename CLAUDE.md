@@ -183,11 +183,12 @@ Add the tool ID to the `TOOL_IDS` array (the spec iterates it per tool and asser
 | `github_asset_url REPO TAG PATTERN` | Find asset URL matching grep pattern |
 | `download_file URL DEST` | Download single file (retry, `.part` resume, size-verify, atomic rename) |
 | `download_and_extract URL DEST LABEL STRIP` | Download + extract archive |
-| `version_gate DIR VERSION` | Before a re-mirror: keep DIR if its `.version` marker is current or newer (downgrade-safe), else clear stale artifacts (preserves `.dist/` history) |
+| `version_gate DIR VERSION` | Before a re-mirror: keep DIR if its `.version` marker is current or newer (downgrade-safe; a kept-newer DIR then refuses `download_file` writes, #443), else clear stale artifacts (preserves `.dist/` history) |
 | `version_stamp DIR VERSION` | After success: record VERSION in DIR's `.version` marker (never downgrades) |
 | `clone_repo URL REF DEST [LABEL] [submodules]` | Shallow git clone (`submodules`: with its submodules, shallow; an older clone gets them on the next run) |
 | `create_source_tarball SRC_DIR LABEL VERSION` | Pack a checked-out dir into a `.tar.gz` (excludes `.git`) |
 | `scripts/lib/oci_pull.py IMAGE --platform os/arch --out X.tar` | Mirror one platform of a container image as a `docker load` archive (stdlib Python; see `scripts/tools/cad-agent.sh`) |
+| `scripts/lib/oci_push.py --registry URL --ref repo:tag A.tar [B.tar]` | Push those archives into a registry, all platforms under one tag (`registry.sh seed`, `scripts/container-images.sh`, #381) |
 | `write_install_hint DIR TOOL INSTRUCTIONS` | Write INSTALL.txt for non-binary tools |
 | `cuda_build_hint DIR NAME ARCH FLAG BINS [EXTRA]` | INSTALL.txt beside a source clone (llama.cpp / whisper.cpp / sd.cpp): build it offline with the mirrored CMake + Ninja (only written once the clone exists) |
 | `mirror_source_tarball TOOL VERSION URL...` | Mirror an upstream release source tarball (first URL that answers) to `tools/sources/<tool>-<version>-src/`; echoes its archive path |

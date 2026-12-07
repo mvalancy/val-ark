@@ -90,7 +90,7 @@ cp "$T/stub/headscale" "$DS/v0.29.7/headscale_0.29.7_windows_amd64.exe"
 free_udp_port() { python3 -c "import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(('127.0.0.1', 0)); print(s.getsockname()[1])"; }
 PORT=$(free_port); STUN=$(free_udp_port); MET=$(free_port); GRPC=$(free_port)
 : > "$T/none.env"
-run() { env VAL_ARK_CONFIG="$T/none.env" VAL_ARK_DATA="$T/data" VALARK_DEVSTACK_DIR="$T/ds" VALARK_HEADSCALE_DIR="$T/hs" VALARK_TLS_DIR="$T/tls" \
+run() { env VAL_ARK_CONFIG="$T/none.env" VAL_ARK_DATA="$T/data" VALARK_TOOLS_DIR="$T/tools" VALARK_DEVSTACK_DIR="$T/ds" VALARK_HEADSCALE_DIR="$T/hs" VALARK_TLS_DIR="$T/tls" \
             VALARK_BIND=127.0.0.1 VALARK_HEADSCALE_PORT="$PORT" VALARK_HEADSCALE_STUN_PORT="$STUN" \
             VALARK_HEADSCALE_METRICS_PORT="$MET" VALARK_HEADSCALE_GRPC_PORT="$GRPC" STUB_LOG="$T/stub.log" \
             ${REALBIN:+VALARK_HEADSCALE_BIN="$REALBIN"} "$@" bash "$ROOT/scripts/services/headscale.sh" "${CMD[@]}"; }
@@ -184,6 +184,25 @@ if [ -z "$REALBIN" ]; then
     rm -rf "$T/ds" "$T/hs/bin"
     c start; rc=$?
     [ "$rc" -ne 0 ] && grep -q "not mirrored" "$T/out" && pass || fail "nothing mirrored: a clear failure (rc=$rc): $(cat "$T/out")"
+fi
+
+# The tools/ mirror (scripts/tools/headscale.sh) goes through the same pin: a private copy
+# under the state dir, never the mirror itself, and a refresh of the mirror moves nothing.
+if [ -z "$REALBIN" ]; then
+    case "$REL" in linux_amd64) TP=linux-x86_64 ;; linux_arm64) TP=linux-arm64 ;; *) TP=macos-arm64 ;; esac
+    mkdir -p "$T/tools/$TP/headscale"; cp "$T/stub/headscale" "$T/tools/$TP/headscale/headscale"; echo 0.40.0 > "$T/tools/$TP/headscale/.version"
+    CMD=(start); run VALARK_HEADSCALE_DIR="$T/hs3" > "$T/out" 2>&1; rc=$?
+    P3=$(cat "$T/hs3/headscale.pid" 2>/dev/null)
+    [ "$rc" -eq 0 ] && [ "$(cat "$T/hs3/version" 2>/dev/null)" = 0.40.0 ] && [ -x "$T/hs3/bin/0.40.0/headscale" ] \
+        && ps -o args= -p "$P3" | grep -qF "$T/hs3/bin/0.40.0/headscale" && pass \
+        || fail "the tools/ mirror runs as a pinned private copy (rc=$rc): $(cat "$T/out"; ps -o args= -p "$P3")"
+    echo 0.41.0 > "$T/tools/$TP/headscale/.version"
+    CMD=(restart); run VALARK_HEADSCALE_DIR="$T/hs3" > "$T/out" 2>&1
+    [ "$(cat "$T/hs3/version")" = 0.40.0 ] && [ ! -e "$T/hs3/bin/0.41.0" ] && pass || fail "a refreshed tools/ mirror must not be used without upgrade"
+    CMD=(upgrade); run VALARK_HEADSCALE_DIR="$T/hs3" > "$T/out" 2>&1
+    [ "$(cat "$T/hs3/version")" = 0.41.0 ] && [ -x "$T/hs3/bin/0.41.0/headscale" ] && pass || fail "upgrade moves to the refreshed tools/ copy: $(cat "$T/out")"
+    CMD=(stop); run VALARK_HEADSCALE_DIR="$T/hs3" > "$T/out" 2>&1
+    rm -rf "$T/tools"
 fi
 
 # The default bind (all interfaces): the LAN IP, kept across a DHCP change (own state dir).

@@ -429,8 +429,10 @@ LAN with no internet at all.
 
 - **Enable:** add `headscale` to `VALARK_SERVICES` in `.env`; the loop starts it and restarts it
   if it dies. By hand: `scripts/services/headscale.sh start | stop | restart | status | authkey [user] | nodes`.
-- **Program:** the headscale the developer stack already mirrors (Library > Developer stack >
-  headscale), copied under `<state>/services/headscale/bin/`. Nothing is downloaded. The version
+- **Program:** `scripts/tools/headscale.sh` mirrors it to `tools/<platform>/headscale/` (Library >
+  Software > Headscale; `download-tools.sh all` and the weekly refresh keep it current, each file
+  sha256-checked against upstream). Failing that, the developer-stack copy (Library > Developer
+  stack > headscale) is used, copied under `<state>/services/headscale/bin/`. Nothing is downloaded. The version
   is pinned on first start: headscale updates its database on start with no way back, so a newer
   mirrored release is used only after `headscale.sh upgrade`, which backs the database up first.
   (`VALARK_HEADSCALE_BIN` points at another copy.)

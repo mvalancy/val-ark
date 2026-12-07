@@ -73,7 +73,7 @@ c() { CMD=("$@"); run > "$T/out" 2>&1; }
 y() { grep -A2 "^ *$1:" "$T/reg/config.yml" | sed -n "s/^ *$2: *//p" | head -1; }
 
 c start; rc=$?
-[ "$rc" -eq 0 ] && pass || { fail "start must succeed (rc=$rc)"; cat "$T/out" "$T/reg/registry.log" >&2; }
+[ "$rc" -eq 0 ] && pass || { fail "start must succeed (rc=$rc): $(tr '\n' '|' < "$T/out"; echo '; log:'; tail -5 "$T/reg/registry.log" 2>/dev/null | tr '\n' '|')"; }
 [ -n "$REAL" ] || { [ -x "$T/reg/bin/3.1.2/registry" ] && [ ! -e "$T/reg/bin/3.0.9" ] && pass || fail "the newest release (3.1.2) is unpacked: $(ls "$T/reg/bin" 2>/dev/null)"; }
 PID=$(cat "$T/reg/registry.pid" 2>/dev/null)
 [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && pass || fail "start must leave a live process in registry.pid"

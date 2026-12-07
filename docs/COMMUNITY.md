@@ -40,6 +40,7 @@ of the dashboard.
 | `gitea` | Git Forge | Git hosting, issues, PRs, wikis, package registries | Gitea (one static Go binary, SQLite) | `/app/gitea/` | 3300 |
 | `croc` | File relay | Send a file from one computer to another with a code phrase | croc's own relay (one static Go binary, from the developer stack) | *(no web page)* | 9009-9013, LAN-facing |
 | `headscale` | Mesh VPN control | Lets the mirrored Tailscale clients log in and find each other with no internet | Headscale (one static Go binary, SQLite, from the developer stack) | *(no web page)* | 8444 HTTPS + 3478/udp STUN, LAN-facing |
+| `registry` | Container registry | `docker pull <ark>:5000/<image>` on a LAN with no internet | CNCF distribution (one static Go binary, from the developer stack) | *(no web page)* | 5000 HTTPS, LAN-facing |
 
 ## Architecture
 
@@ -469,6 +470,38 @@ LAN with no internet at all.
   (`VALARK_HEADSCALE_DOMAIN`).
 - **Tested** with headscale 0.29.7 and the mirrored Tailscale 1.104.7 on Linux: two clients
   joined with one key, got 100.64.0.1 and 100.64.0.2, and pinged each other by name.
+
+### Container registry — distribution (port 5000, no web page) (#348)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/story/vending-dark.svg">
+  <img src="img/story/vending-light.svg" width="100%" alt="Storybook scene: The vending machine. A vending machine in a hallway, seen face on: the Ark&#x27;s container registry on port 5000. Behind its glass, rows of slots hold images such as postgres, redis, nginx, n8n, open-webui, ollama, gitea, milvus, python (it starts empty until it is filled), each pulled as &lt;ark&gt;:5000/&lt;name&gt;; the coin slot is docker pull, and a pulled image drops into the tray, every layer&#x27;s digest checked. The front is locked and the display reads READ-ONLY: no pushes. A card says it is restocked from the back with VALARK_REGISTRY_WRITABLE=1, best bound to 127.0.0.1, then locked again. On a hook hangs the key, the Ark&#x27;s CA certificate, which each client puts in /etc/docker/certs.d/&lt;ark&gt;:5000/. Docker Hub on the internet is crossed out. Enable it with VALARK_SERVICES=&quot;... registry&quot;; scripts/services/registry.sh status prints each machine&#x27;s setup.">
+</picture>
+
+`docker pull` talks to a registry, normally Docker Hub on the internet. `scripts/services/registry.sh`
+runs the open-source registry ([distribution](https://github.com/distribution/distribution)) on the
+Ark, so machines on a LAN with no internet can `docker pull <ark>:5000/<image>`. The Docker client
+itself comes from Library > Software > Docker.
+
+- **Enable:** add `registry` to `VALARK_SERVICES` in `.env`; the loop starts it and restarts it if
+  it dies. By hand: `scripts/services/registry.sh start | stop | restart | status | config`.
+- **Program:** the registry the developer stack mirrors (Library > Developer stack > distribution),
+  the newest release for this box, checked against the `.sha256` beside it before it is unpacked
+  under `<state>/services/registry/bin/`. A release with no or a wrong `.sha256` is refused.
+- **Port and TLS:** HTTPS on 5000 (`VALARK_REGISTRY_PORT`), on `VALARK_BIND` (default `0.0.0.0`,
+  every interface), with the certificate from the Ark's local CA ([ENCRYPTION.md](ENCRYPTION.md)).
+  Docker refuses a plain-http registry unless each client is reconfigured, so instead each machine
+  trusts the Ark's CA for this one registry: copy `ca.crt` (from `https://<ark>:8443/ca.crt`,
+  checking its fingerprint with `scripts/lib/tls.sh info` on the Ark) to
+  `/etc/docker/certs.d/<ark>:5000/ca.crt`. `registry.sh status` prints the exact paths.
+- **Read-only by default.** The registry has no accounts here, so anyone who reaches the port could
+  push if writes were on. To fill it, set `VALARK_REGISTRY_WRITABLE=1` (the start logs a warning),
+  ideally with `VALARK_BIND=127.0.0.1` meanwhile, push, then turn it off again. Deletes are off.
+  Images live in `<state>/services/registry/data` (`VALARK_REGISTRY_DATA` moves them to a bigger
+  disk). It starts empty: filling it from the Ark's mirrored images is the next step of #348.
+- **Tested** with registry 3.1.2 through its HTTP API (no Docker daemon on the test box): a push to
+  the read-only registry was refused (405), a push with `VALARK_REGISTRY_WRITABLE=1` was accepted,
+  and after a read-only restart the image pulled with every digest checked.
 
 ## Security Model
 

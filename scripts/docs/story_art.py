@@ -2153,6 +2153,74 @@ def bento(t, theme, h):
     return ''.join(p)
 
 
+STAMPS = {   # a sheet of postage stamps on an album page
+    'dark': dict(page='#1f2430', page2='#262c3a', paper='#f1e6cc', perf='#1f2430', ink='#1f2328', post='#c2410c',
+                 c0='#1d63ed', c1='#0f766e', c2='#7c3aed', c3='#b45309', c4='#be123c'),
+    'light': dict(page='#f4ecdc', page2='#ebe0c9', paper='#fffaf0', perf='#f4ecdc', ink='#1f2328', post='#c2410c',
+                  c0='#1d63ed', c1='#0f766e', c2='#7c3aed', c3='#b45309', c4='#be123c'),
+}
+STAMP_SET = (   # (platform, what it carries, how)
+    ('Linux x86_64', 'engine + CLI', 'unpack to /usr/local/bin'),
+    ('Linux arm64', 'engine + CLI', 'Jetson and GB10 too'),
+    ('macOS', 'the CLI', 'DOCKER_HOST=ssh://<linux box>'),
+    ('Windows', 'the CLI', 'DOCKER_HOST=ssh://<linux box>'),
+)
+
+
+def stamps(t, theme, h):
+    """Docker, offline: a sheet of postage stamps on an album page. One big stamp per platform,
+    each saying what it carries (Linux: the engine + CLI; macOS, Windows: the CLI that drives a
+    Linux engine over ssh), a strip of small stamps for the compose and buildx plugins, and a
+    postmark across them all: sha256 checked."""
+    c = STAMPS[theme]
+    ink = t['ink']
+    p = [f'<defs><clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath>'
+         f'<pattern id="album" width="40" height="40" patternUnits="userSpaceOnUse"><rect width="40" height="40" fill="{c["page"]}"/>'
+         f'<path d="M0 40H40" stroke="{c["page2"]}" stroke-width="2"/></pattern></defs>',
+         '<style>.stampin{animation:stampin 7s ease-in-out infinite}@keyframes stampin{0%,10%{opacity:0;transform:translate(0,-30px) rotate(-14deg)}25%,100%{opacity:.85;transform:none}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#album)"/>']
+
+    def stamp(x, y, w, hh, col, big, title, sub, note, k):
+        r = 7   # perforation holes
+        holes = ''.join(f'<circle cx="{x + i}" cy="{y}" r="{r}" fill="{c["perf"]}"/><circle cx="{x + i}" cy="{y + hh}" r="{r}" fill="{c["perf"]}"/>'
+                        for i in range(0, w + 1, 18))
+        holes += ''.join(f'<circle cx="{x}" cy="{y + j}" r="{r}" fill="{c["perf"]}"/><circle cx="{x + w}" cy="{y + j}" r="{r}" fill="{c["perf"]}"/>'
+                         for j in range(0, hh + 1, 18))
+        art = ''
+        if big:   # a container stack, in the stamp's colour
+            cx, cy = x + w / 2, y + 112
+            art = ''.join(f'<rect x="{cx - 66 + i * 46 + (23 if row else 0):.0f}" y="{cy - row * 34:.0f}" width="40" height="28" rx="3" fill="{col}" opacity="{.95 - row * .25}"/>'
+                          for row in (0, 1) for i in range(3 - row))
+            art += f'<path d="M{x + 24} {cy + 40}H{x + w - 24}" stroke="{col}" stroke-width="3"/>'
+        return (f'<g transform="rotate({(-2, 1.5, -1, 2, -1.5, 1)[k % 6]} {x + w / 2} {y + hh / 2})">'
+                f'<rect x="{x + 5}" y="{y + 7}" width="{w}" height="{hh}" fill="#000" opacity=".18"/>'
+                f'<rect x="{x}" y="{y}" width="{w}" height="{hh}" fill="{c["paper"]}"/>{holes}'
+                f'<rect x="{x + 14}" y="{y + 14}" width="{w - 28}" height="{hh - 28}" fill="none" stroke="{col}" stroke-width="3"/>'
+                f'{art}'
+                f'<text x="{x + w / 2}" y="{y + hh - (78 if big else 40)}" class="m" style="font:italic 700 {19 if big else 14}px Georgia,serif;fill:{c["ink"]}">{esc(title)}</text>'
+                f'<text x="{x + w / 2}" y="{y + hh - (54 if big else 22)}" class="m" style="font:700 {13 if big else 11}px system-ui,sans-serif;fill:{col}">{esc(sub)}</text>'
+                + (f'<text x="{x + w / 2}" y="{y + hh - 32}" class="m" style="font:11px ui-monospace,Menlo,monospace;fill:#4b5563">{esc(note)}</text>' if note else '')
+                + '</g>')
+    cols = (c['c0'], c['c1'], c['c2'], c['c3'])
+    for k, (title, sub, note) in enumerate(STAMP_SET):
+        p.append(stamp(70 + k * 270, 120, 240, 300, cols[k], True, title, sub, note, k))
+    # the plugin strip: small stamps
+    for k, (title, sub) in enumerate((('compose', 'plugin, all four'), ('buildx', 'plugin, all four'))):
+        p.append(stamp(330 + k * 230, 470, 190, 100, c['c4'] if k == 0 else c['c1'], False, title, sub, '', k + 4))
+    # the postmark across them: circle + wavy cancel lines
+    p.append(f'<g class="stampin" style="transform-origin:930px 470px"><g transform="rotate(-12 930 470)" opacity=".85">'
+             f'<circle cx="930" cy="470" r="70" fill="none" stroke="{c["post"]}" stroke-width="4"/>'
+             f'<circle cx="930" cy="470" r="58" fill="none" stroke="{c["post"]}" stroke-width="1.5"/>'
+             f'<text x="930" y="462" class="m" style="font:700 15px system-ui,sans-serif;fill:{c["post"]};letter-spacing:.08em">SHA256</text>'
+             f'<text x="930" y="484" class="m" style="font:700 15px system-ui,sans-serif;fill:{c["post"]};letter-spacing:.08em">CHECKED</text>'
+             + ''.join(f'<path d="M1000 {446 + i * 16}q20 -10 40 0t40 0t40 0" fill="none" stroke="{c["post"]}" stroke-width="3"/>' for i in range(4))
+             + '</g></g>')
+    p.append(text(600, h - 58, 'lb h m', 'docker run with no internet: the static engine for Linux, the CLI everywhere, compose + buildx')
+             + text(600, h - 34, 'cp h m', 'scripts/tools/docker.sh mirrors them; tools/<platform>/docker/INSTALL.txt has the steps, the systemd unit included'))
+    p.append('</g>')
+    return ''.join(p)
+
+
 SCENES = {
     'voyage': dict(
         chapter='Chapter 1', title='One Ark, end to end', h=560, draw=voyage, site_chapter='The whole Ark',
@@ -2305,6 +2373,14 @@ SCENES = {
              'with no internet: ' + '; '.join(f'{t}: {f}, {how}' for t, f, how, *_ in BENTO_CELLS) + '. Every file '
              'is checked against the sha256 upstream publishes (GitHub release digests, kernel.org sha256sums.asc). '
              'scripts/tools/git.sh mirrors it; the INSTALL.txt in each tools/<platform>/git/ says which to use.',
+        used=['docs/TOOLS.md']),
+    'stamps': dict(
+        chapter='Software', title='The stamp sheet', h=660, draw=stamps,
+        desc='A sheet of postage stamps on an album page, one big stamp per platform: '
+             + '; '.join(f'{t}: {s}, {n}' for t, s, n in STAMP_SET) + '. A strip of small stamps holds the '
+             'compose and buildx plugins, for all four platforms. A postmark across the sheet reads SHA256 '
+             'CHECKED: every file is checked against the sha256 upstream publishes. scripts/tools/docker.sh '
+             'mirrors them; tools/<platform>/docker/INSTALL.txt has the steps, the systemd unit included.',
         used=['docs/TOOLS.md']),
     'recipe': dict(
         chapter='Build from source', title='The recipe card', h=700, draw=recipe,

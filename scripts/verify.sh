@@ -149,6 +149,54 @@ verify_git() {
     rm -f "$lst"
 }
 
+verify_docker() {
+    # The Docker mirror (#348) for THIS host: every file still matches the upstream sha256
+    # it was checked against (<file>.sha256, from scripts/tools/docker.sh), and on Linux the
+    # mirrored docker CLI, compose and buildx run offline. They run from copies in a temp dir
+    # (only docker/docker is unpacked), so a noexec data disk is no false failure. A file whose
+    # size and mtime are unchanged since it last matched is not hashed again (the cache lives
+    # in <state>/docker-verify.tsv). Nothing mirrored: nothing to check.
+    local d="$1/docker" f want got tmp out size mt cache="" line
+    [ -d "$d" ] || return 0
+    [ -n "${STATE_DIR:-}" ] && [ -d "${STATE_DIR}" ] && cache="${STATE_DIR}/docker-verify.tsv"
+    local newcache=""
+    for f in "$d"/docker-*.tgz "$d"/docker-*.zip "$d"/cli-plugins/docker-compose "$d"/cli-plugins/docker-compose.exe "$d"/cli-plugins/docker-buildx "$d"/cli-plugins/docker-buildx.exe; do
+        [ -f "$f" ] || continue
+        want="$(awk 'NR==1{print $1}' "$f.sha256" 2>/dev/null)"
+        if [ -z "$want" ]; then bad "docker mirror: ${f##*/} has no .sha256 beside it (re-run scripts/tools/docker.sh)"; continue; fi
+        size="$(wc -c < "$f" 2>/dev/null | tr -d ' ')"
+        mt="$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null)"
+        line="${f}	${size}	${mt}	${want}"
+        if [ -n "$cache" ] && grep -qxF "$line" "$cache" 2>/dev/null; then
+            chk "docker mirror: ${f##*/} matches its sha256 (unchanged since last checked)"; newcache+="${line}"$'\n'; continue
+        fi
+        if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$f" | awk '{print $1}')"
+        else got="$(shasum -a 256 "$f" 2>/dev/null | awk '{print $1}')"; fi
+        if [ "$got" != "$want" ]; then bad "docker mirror: ${f##*/} does not match its sha256 (damaged or truncated)"
+        else chk "docker mirror: ${f##*/} matches its sha256"; newcache+="${line}"$'\n'; fi
+    done
+    [ -n "$cache" ] && printf '%s' "$newcache" > "$cache" 2>/dev/null
+    case "${1##*/}" in linux-*) ;; *) return 0 ;; esac
+    if ! tmp="$(mktemp -d "${TMPDIR:-/tmp}/verify-docker.XXXXXX" 2>/dev/null)"; then
+        skip "docker mirror: no temp dir to run the CLI and plugins in"; return 0
+    fi
+    f="$(ls "$d"/docker-*.tgz 2>/dev/null | head -1)"
+    if [ -n "$f" ]; then
+        if tar -xzf "$f" -C "$tmp" docker/docker 2>/dev/null && out="$(timeout 30 "$tmp/docker/docker" --version 2>&1 </dev/null)" \
+            && printf '%s' "$out" | grep -q '^Docker version [0-9]'; then
+            chk "tool runs: docker CLI ($(printf '%s' "$out" | awk '{print $3}' | tr -d ,))"
+        else bad "tool present but won't run: docker CLI from ${f##*/} ($(printf '%s' "$out" | head -1 | cut -c1-100))"; fi
+    fi
+    for f in "$d"/cli-plugins/docker-compose "$d"/cli-plugins/docker-buildx; do
+        [ -f "$f" ] || continue
+        cp "$f" "$tmp/${f##*/}" 2>/dev/null && chmod +x "$tmp/${f##*/}"
+        out="$(timeout 30 "$tmp/${f##*/}" version 2>&1 </dev/null)"
+        if [ $? -eq 0 ] && printf '%s' "$out" | grep -qiE '(compose|buildx).*v?[0-9]+\.[0-9]+'; then chk "tool runs: ${f##*/} ($(printf '%s' "$out" | head -1 | cut -c1-60))"
+        else bad "tool present but won't run: ${f##*/} ($(printf '%s' "$out" | head -1 | cut -c1-100))"; fi
+    done
+    rm -rf "$tmp"
+}
+
 # Put the program a dev-stack check names into DIR and print its path; on failure print why
 # and return 1. Only the named archive members are unpacked, and only as plain files: a name
 # that is a folder brings nothing with it ('*' wildcards allowed; the first member is the
@@ -299,6 +347,7 @@ verify_local() {
     [ "$any_tool" = 0 ] && skip "no native tool binaries in $td yet"
     verify_gitea "$td"
     verify_git "$(dirname "$td")"
+    verify_docker "$td"
     verify_devstack "${td##*/}"
 
     # 1b) cad-agent's mirrored wheelhouse installs OFFLINE (pip --no-index) into a

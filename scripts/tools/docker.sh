@@ -172,8 +172,10 @@ Compose ${cv}, Buildx ${bv}. Docs: https://docs.docker.com/engine/install/binari
 ================================
 
 The docker CLI (${f}) and its plugins, each checked against upstream's sha256. It drives
-an engine elsewhere, e.g. the Ark or a Linux box on the LAN (running Linux containers
-on Windows itself needs WSL2 or Docker Desktop, neither of which this mirrors).
+an engine elsewhere, e.g. the Ark or a Linux box on the LAN. (Running Linux containers on
+Windows itself needs WSL2 or Docker Desktop, which this does not mirror. The zip also holds
+dockerd.exe, an engine for Windows containers only, on Windows Server or with the Windows
+Containers feature: see docs.docker.com/engine/install/binaries/.)
 
   1. Unzip ${f}, e.g. to C:\\docker  (docker.exe lands in C:\\docker\\docker\\)
   2. Copy cli-plugins\\docker-compose.exe and cli-plugins\\docker-buildx.exe to

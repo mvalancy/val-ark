@@ -6,7 +6,7 @@
 # open-source registry (distribution) on the Ark, so machines on a LAN with no internet
 # can `docker pull <ark>:5000/<image>`.
 #
-# Subcommands: start | stop | restart | status | config
+# Subcommands: start | stop | restart | status | config | seed [DIR]
 #
 #   - Not a web app: nothing is proxied at /app/. HTTPS on VALARK_REGISTRY_PORT (default
 #     5000), bound to VALARK_REGISTRY_BIND (default VALARK_BIND, default 0.0.0.0, every
@@ -28,6 +28,11 @@
 #     (a check against corruption: the sha256 comes from the same mirror), unpacked once
 #     into <state>/services/registry/bin/<version>/. Nothing is fetched. Linux only:
 #     upstream publishes no macOS build.
+#   - seed [DIR] fills it from the image archives scripts/container-images.sh pulled
+#     (default <installers>/containers): it holds the start lock throughout, restarts the
+#     registry writable on 127.0.0.1 only, pushes every image (scripts/lib/oci_push.py: all
+#     platforms under one tag, blobs it already has skipped), then restarts it as configured.
+#     LAN pulls pause while it runs; a loop start meanwhile waits on the lock.
 #   - Enable it with VALARK_SERVICES="... registry" in .env: the loop then starts it and
 #     respawns it each cycle.
 ###############################################################################
@@ -59,7 +64,7 @@ _log() { echo "[registry] $*"; }
 _err() { echo "[registry] ERROR: $*" >&2; }
 _truthy() { case "${1:-}" in 1|[Tt]rue|[Yy]es|[Oo]n) return 0 ;; esac; return 1; }
 _sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
-_writable() { _truthy "${VALARK_REGISTRY_WRITABLE:-0}"; }
+_writable() { [ "${_REG_SEEDING:-0}" = 1 ] || _truthy "${VALARK_REGISTRY_WRITABLE:-0}"; }
 _loopback() { case "$REG_BIND" in 127.*|::1|localhost) return 0 ;; esac; return 1; }
 # The mode the running registry was started with (from its config), or nothing.
 _running_mode() { sed -n '/readonly:/{n;s/^ *enabled: *//p;}' "$CONFIG" 2>/dev/null | head -1; }
@@ -187,12 +192,17 @@ _port_taken() {
     bash -c "exec 3<>/dev/tcp/${h}/${REG_PORT}" 2>/dev/null
 }
 
-cmd_start() {
+_lock() {
     ( umask 077; mkdir -p "$DATA_DIR" ) 2>/dev/null || true
     if command -v flock >/dev/null 2>&1; then
         exec 9>"$LOCK_FILE"
-        flock -w 30 9 || { _err "another start is still running"; return 1; }
+        flock -w "${1:-30}" 9 || { _err "another start or seed is still running"; return 1; }
     fi
+}
+
+cmd_start() { _lock || return 1; _start_locked; }
+
+_start_locked() {
     if _writable && ! _loopback && ! _truthy "${VALARK_REGISTRY_WRITABLE_LAN:-0}"; then
         _err "VALARK_REGISTRY_WRITABLE=1 opens pushes only on a loopback bind (VALARK_REGISTRY_BIND=127.0.0.1);"
         _err "to take pushes from the LAN (anyone who reaches the port, no accounts) also set VALARK_REGISTRY_WRITABLE_LAN=1"
@@ -200,7 +210,8 @@ cmd_start() {
     fi
     if _is_running; then
         local want=true; _writable && want=false
-        if [ "$(_running_mode)" = "$want" ]; then _log "already running (pid $(_our_pid))"; return 0; fi
+        [ "${_REG_SEEDING:-0}" = 1 ] && want=seed
+        if [ "$want" != seed ] && [ "$(_running_mode)" = "$want" ]; then _log "already running (pid $(_our_pid))"; return 0; fi
         _log "mode changed ($([ "$want" = true ] && echo 'now read-only' || echo 'now writable')): restarting"
         cmd_stop >/dev/null
     fi
@@ -274,11 +285,43 @@ cmd_status() {
     return 1
 }
 
+# seed [DIR]: push every pulled image into the registry (see the header).
+cmd_seed() {
+    local dir="${1:-${INSTALLERS_DIR:-${PROJECT_ROOT}/installers}/containers}" ref imgdir n=0 bad=0 out
+    [ -d "$dir" ] || { _err "no image archives in ${dir} (scripts/container-images.sh pull)"; return 1; }
+    command -v python3 >/dev/null 2>&1 || { _err "python3 is needed to push images"; return 1; }
+    _lock 120 || return 1
+    local was=0; _is_running && was=1
+    cmd_stop >/dev/null
+    local keep_bind="$REG_BIND"
+    REG_BIND=127.0.0.1; _REG_SEEDING=1
+    _start_locked >/dev/null || { _REG_SEEDING=0; REG_BIND="$keep_bind"; _err "could not start the registry for seeding"; return 1; }
+    _log "seeding from ${dir} (writable on 127.0.0.1 only while it runs)"
+    while IFS= read -r imgdir; do
+        ref="$(head -1 "${imgdir}/ref" 2>/dev/null | tr -d '[:space:]')"
+        printf '%s' "$ref" | grep -qE '^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9_][A-Za-z0-9_.-]*$' || { _err "bad or missing ref in ${imgdir}"; bad=$((bad + 1)); continue; }
+        set -- "$imgdir"/linux-*.tar
+        [ -f "$1" ] || { _err "no archives in ${imgdir}"; bad=$((bad + 1)); continue; }
+        if out="$(python3 -I "${PROJECT_ROOT}/scripts/lib/oci_push.py" --registry "https://127.0.0.1:${REG_PORT}" \
+                --ca "$(valark_tls_dir)/ca.crt" --ref "$ref" "$@" 2>&1)"; then
+            n=$((n + 1)); _log "pushed ${ref}: $(printf '%s' "$out" | tail -1 | sed -n 's/.*"platforms": \[\([^]]*\)\].*"uploaded": \([0-9]*\).*/\1; \2 new blob(s)/p')"
+        else
+            bad=$((bad + 1)); _err "${ref}: $(printf '%s' "$out" | tail -1)"
+        fi
+    done < <(find "$dir" -name ref -type f 2>/dev/null | xargs -r -n1 dirname | sort)
+    cmd_stop >/dev/null
+    _REG_SEEDING=0; REG_BIND="$keep_bind"
+    if [ "$was" = 1 ] || [ "${VALARK_REGISTRY_SEED_START:-1}" = 1 ]; then _start_locked >/dev/null || _err "could not restart the registry after seeding"; fi
+    _log "seeded ${n} image(s), ${bad} failed"
+    [ "$bad" -eq 0 ]
+}
+
 case "${1:-status}" in
     start)   cmd_start ;;
     stop)    cmd_stop ;;
     restart) cmd_stop; cmd_start ;;
     status)  cmd_status ;;
     config)  write_config && echo "$CONFIG" ;;
-    *) echo "Usage: $0 {start|stop|restart|status|config}" >&2; exit 2 ;;
+    seed)    cmd_seed "${2:-}" ;;
+    *) echo "Usage: $0 {start|stop|restart|status|config|seed [DIR]}" >&2; exit 2 ;;
 esac

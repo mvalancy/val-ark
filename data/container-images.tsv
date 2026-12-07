@@ -1,0 +1,33 @@
+# Val Ark - curated container images for the LAN registry (#381, #348)
+# scripts/container-images.sh pulls each for linux/amd64 + linux/arm64 with scripts/lib/oci_pull.py
+# (no Docker needed; every blob sha256-checked; the manifest digest recorded beside each archive)
+# into <installers>/containers/, and `scripts/services/registry.sh seed` pushes them into the
+# registry, so LAN machines can `docker pull <ark>:5000/<ref>` with no internet.
+#
+# Schema (pipe-delimited): priority|image|ref|approx_gb|value
+#   priority   higher pulls first (and is kept when the disk is short)
+#   image      upstream name:tag (Docker Hub by default, or a registry host first)
+#   ref        what the Ark's registry serves it as (repository:tag; Docker clients name the
+#              Ark's registry without Docker Hub's "library/")
+#   approx_gb  both platforms together, compressed (the sum of the upstream layer sizes when the row
+#              was added): for planning only
+#   value      one line: why it is here
+# Every row must exist for both linux/amd64 and linux/arm64 (tests/test-container-images.sh
+# checks the file; the platforms were checked upstream when the row was added).
+950|alpine:3|alpine:3|0.01|The smallest general base image; most Dockerfiles start here or on Debian
+940|debian:bookworm-slim|debian:bookworm-slim|0.03|Debian base image (apt works inside it against the Ark's .deb sets)
+930|ubuntu:24.04|ubuntu:24.04|0.03|Ubuntu base image, matching the Ark's own Ubuntu .deb sets
+920|busybox:1.37|busybox:1.37|0.01|A tiny shell image for tests and init containers
+900|python:3.12-slim|python:3.12-slim|0.04|Python runtime for apps and scripts (pip works against a LAN index)
+900|node:22-slim|node:22-slim|0.08|Node.js LTS runtime for web apps
+890|postgres:17|postgres:17|0.17|The database most self-hosted apps expect
+890|redis:7|redis:7|0.04|Cache and queue most self-hosted apps expect
+880|nginx:stable|nginx:stable|0.06|Web server and reverse proxy
+860|registry:3|registry:3|0.02|The registry itself as an image, to run a second one elsewhere
+850|vaultwarden/server:latest|vaultwarden/server:latest|0.19|Password manager server (Bitwarden-compatible) for the LAN
+840|gitea/gitea:latest|gitea/gitea:latest|0.14|Git forge, for machines that would rather run it in Docker
+840|louislam/uptime-kuma:1|louislam/uptime-kuma:1|0.31|Uptime monitor for the LAN's services
+820|ollama/ollama:latest|ollama/ollama:latest|6.0|Local LLM server (models come from the Ark's model mirror)
+810|ghcr.io/open-webui/open-webui:main|open-webui/open-webui:main|3.1|Chat web UI for Ollama and other local models
+800|n8nio/n8n:latest|n8nio/n8n:latest|0.75|Workflow automation, runs fully offline
+780|milvusdb/milvus:v2.5.4|milvusdb/milvus:v2.5.4|0.67|Vector database for local RAG

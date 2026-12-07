@@ -13,7 +13,7 @@ const TOOL_IDS = [
   'influxdb', 'grafana', 'milvus', 'comfyui', 'seaweedfs', 'syncthing', 'coolify',
   'kiwix', 'tailscale', 'headscale', 'mosquitto', 'mqtt-explorer', 'redis',
   'chat', 'mail', 'forum', 'paste', 'gitea',
-  'postgresql', 'telegraf', 'btop', 'tmux', 'helix', 'vscodium',
+  'postgresql', 'telegraf', 'btop', 'tmux', 'git', 'helix', 'vscodium',
   'sqlite', 'miniforge', 'python-standalone', 'dev-cli', 'claude-code',
   'audacity', 'kdenlive', 'gimp', 'inkscape', 'yt-dlp', 'open-webui', 'calibre'
 ];

@@ -111,6 +111,34 @@ verify_gitea() {
     fi
 }
 
+verify_git() {
+    # The git mirror (#352) is intact. Its Windows files cannot run on this host, so check
+    # what can be: MinGit's zip lists cmd/git.exe, PortableGit is a Windows program (MZ),
+    # and the upstream source tarball decompresses and holds its Makefile. Nothing
+    # mirrored: nothing to check. sha256 was checked against upstream when mirrored.
+    local root="$1" w="$1/windows-x64/git" f any=0 out
+    for f in "$w"/MinGit-*-64-bit.zip; do
+        [ -f "$f" ] || continue; any=1
+        if command -v unzip >/dev/null 2>&1; then out=$(unzip -l "$f" 2>/dev/null)
+        else out=$(python3 -I -c 'import sys, zipfile; print("\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))' "$f" 2>/dev/null); fi
+        if printf '%s' "$out" | grep -q 'cmd/git\.exe'; then chk "git mirror: ${f##*/} holds cmd/git.exe"
+        else bad "git mirror: ${f##*/} is damaged (no cmd/git.exe)"; fi
+    done
+    for f in "$w"/PortableGit-*-64-bit.7z.exe; do
+        [ -f "$f" ] || continue; any=1
+        if [ "$(head -c 2 "$f" 2>/dev/null)" = MZ ]; then chk "git mirror: ${f##*/} is a Windows program"
+        else bad "git mirror: ${f##*/} is not a Windows program (damaged)"; fi
+    done
+    for f in "$root"/sources/git-*-src/git-*.tar.xz; do
+        [ -f "$f" ] || continue; any=1
+        if command -v xz >/dev/null 2>&1 && xz -t "$f" 2>/dev/null && xz -dc "$f" 2>/dev/null | tar -t 2>/dev/null | grep -q '^git-[0-9.]*/Makefile$'; then
+            chk "git mirror: ${f##*/} (source) is intact"
+        elif ! command -v xz >/dev/null 2>&1; then skip "git mirror: xz not found, ${f##*/} not checked"
+        else bad "git mirror: ${f##*/} (source) is damaged"; fi
+    done
+    [ "$any" = 1 ] || return 0
+}
+
 # Put the program a dev-stack check names into DIR and print its path; on failure print why
 # and return 1. Only the named archive members are unpacked, and only as plain files: a name
 # that is a folder brings nothing with it ('*' wildcards allowed; the first member is the
@@ -260,6 +288,7 @@ verify_local() {
     done
     [ "$any_tool" = 0 ] && skip "no native tool binaries in $td yet"
     verify_gitea "$td"
+    verify_git "$(dirname "$td")"
     verify_devstack "${td##*/}"
 
     # 1b) cad-agent's mirrored wheelhouse installs OFFLINE (pip --no-index) into a

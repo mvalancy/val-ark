@@ -3,7 +3,7 @@
   <img src="img/popup/tools-light.svg" width="100%" alt="Pop-up book scene: A toolbox for every job. Dev tools, AI runtimes, creative suites and media, mirrored for each platform.">
 </picture>
 
-# Val Ark - Tools Catalog (52 Tools)
+# Val Ark - Tools Catalog (54 Tools)
 
 [Back to Docs](README.md) | [Back to Project Root](../README.md)
 
@@ -11,14 +11,14 @@ These are the tool cards in the web UI (`TOOLS` in `web-ui/index.html`), grouped
 
 ```mermaid
 %%{init: {'theme': 'dark', 'themeVariables': {'pie1': '#2563eb', 'pie2': '#7c3aed', 'pie3': '#e87d0d', 'pie4': '#16a34a', 'pie5': '#db2777', 'pie6': '#0891b2', 'pie7': '#6366f1'}}}%%
-pie title Tool Categories (52 Total)
+pie title Tool Categories (54 Total)
     "AI Inference (7)" : 7
     "AI Platforms (5)" : 5
     "Creative & Engineering (9)" : 9
     "Media (5)" : 5
     "Community & Comms (5)" : 5
-    "Infrastructure (13)" : 13
-    "Dev Tools (8)" : 8
+    "Infrastructure (14)" : 14
+    "Dev Tools (9)" : 9
 ```
 
 ---
@@ -99,7 +99,7 @@ Offline LAN messaging, mail, forums, file sharing and a git forge, run by `scrip
 
 ---
 
-## Infrastructure (13)
+## Infrastructure (14)
 
 Networking, sync, databases, monitoring, self-hosting, and IoT messaging.
 
@@ -110,31 +110,57 @@ Networking, sync, databases, monitoring, self-hosting, and IoT messaging.
 | 34 | **Coolify** | Self-hosted PaaS for deploying apps, databases, and services with Git push | x86_64 | Docker / install script | Apache-2.0 |
 | 35 | **Kiwix** | Offline content server for ZIM archives (Wikipedia, StackOverflow, etc.) | arm64, x86_64, mac, windows | Prebuilt binary | GPL-3.0 |
 | 36 | **Tailscale** | Mesh VPN / overlay network with zero-config device connectivity | arm64, x86_64, mac, windows | Prebuilt binary | BSD-3-Clause |
-| 37 | **Mosquitto** | Lightweight MQTT broker and clients for IoT device messaging | arm64 | Source build (compiled) | EPL-2.0 / EDL-1.0 |
-| 38 | **MQTT Explorer** | Visual GUI MQTT client for browsing topics and debugging IoT data flows | arm64, x86_64, mac, windows | Prebuilt binary (AppImage/DMG/exe) | CC-BY-ND-4.0 |
-| 39 | **Redis** | In-memory key-value store for caching, pub/sub, and session management | arm64 | Source build (compiled) | RSALv2 / SSPLv1 |
-| 40 | **PostgreSQL** | Relational database with pgvector extension for AI embeddings | arm64 | Source build (compiled) | PostgreSQL License |
-| 41 | **InfluxDB** | Time-series database (OSS 2.x) for metrics and IoT data, mirrored with the influx CLI | arm64, x86_64, mac, windows | Prebuilt binary | MIT / Apache-2.0 |
-| 42 | **Grafana** | Observability dashboards for InfluxDB, Prometheus, and 150+ data sources | arm64, x86_64, mac, windows | Prebuilt binary | AGPL-3.0 |
-| 43 | **Telegraf** | Metrics collection agent with 300+ plugins for system and app monitoring | arm64, x86_64, mac, windows | Prebuilt binary | MIT |
-| 44 | **SQLite** | Embedded SQL database CLI for experiment tracking, logs, and local storage | arm64, x86_64, windows | Prebuilt binary | Public Domain |
+| 37 | **Headscale** | Self-hosted Tailscale control server: the mirrored Tailscale apps form a mesh VPN with no internet; runs on the Ark as a service ([Community guide](COMMUNITY.md#mesh-vpn-control-server--headscale-port-8444--3478udp-no-web-page-350)) | arm64, x86_64, mac | Prebuilt binary | BSD-3-Clause |
+| 38 | **Mosquitto** | Lightweight MQTT broker and clients for IoT device messaging | arm64 | Source build (compiled) | EPL-2.0 / EDL-1.0 |
+| 39 | **MQTT Explorer** | Visual GUI MQTT client for browsing topics and debugging IoT data flows | arm64, x86_64, mac, windows | Prebuilt binary (AppImage/DMG/exe) | CC-BY-ND-4.0 |
+| 40 | **Redis** | In-memory key-value store for caching, pub/sub, and session management | arm64 | Source build (compiled) | RSALv2 / SSPLv1 |
+| 41 | **PostgreSQL** | Relational database with pgvector extension for AI embeddings | arm64 | Source build (compiled) | PostgreSQL License |
+| 42 | **InfluxDB** | Time-series database (OSS 2.x) for metrics and IoT data, mirrored with the influx CLI | arm64, x86_64, mac, windows | Prebuilt binary | MIT / Apache-2.0 |
+| 43 | **Grafana** | Observability dashboards for InfluxDB, Prometheus, and 150+ data sources | arm64, x86_64, mac, windows | Prebuilt binary | AGPL-3.0 |
+| 44 | **Telegraf** | Metrics collection agent with 300+ plugins for system and app monitoring | arm64, x86_64, mac, windows | Prebuilt binary | MIT |
+| 45 | **SQLite** | Embedded SQL database CLI for experiment tracking, logs, and local storage | arm64, x86_64, windows | Prebuilt binary | Public Domain |
 
 ---
 
-## Dev Tools (8)
+## Dev Tools (9)
 
 Editors, runtimes, CLI utilities, and AI coding assistants.
 
 | # | Tool | Description | Platforms | Method | License |
 |---|------|-------------|-----------|--------|---------|
-| 45 | **Helix** | Modal text editor (Rust) with built-in LSP, tree-sitter, and multi-cursor | arm64, x86_64, mac, windows | Prebuilt binary | MPL-2.0 |
-| 46 | **VSCodium** | Open-source VS Code (telemetry-free) with Open VSX extension registry | arm64, x86_64, mac, windows | Prebuilt binary | MIT |
-| 47 | **Miniforge** | Conda-forge distribution for managing Python environments and packages offline | arm64, x86_64, mac, windows | Prebuilt installer | BSD-3-Clause |
-| 48 | **Python Standalone** | Portable CPython build with no system dependencies, pip included | arm64, x86_64, mac, windows | Prebuilt binary | MPL-2.0 |
-| 49 | **Dev CLI Bundle** | ripgrep, fd, bat, jq, fzf, lazygit bundled as portable CLI dev tools | arm64, x86_64, mac, windows | Prebuilt binary | MIT / Apache-2.0 |
-| 50 | **Claude Code** | Anthropic's agentic coding CLI, works offline via Ollama or llama.cpp backend | arm64, x86_64, mac, windows | npm | Proprietary |
-| 51 | **btop** | Interactive system/resource monitor with CPU, GPU, memory, and process views | arm64, x86_64, mac, windows | Prebuilt binary | Apache-2.0 |
-| 52 | **tmux** | Terminal multiplexer with session persistence, splits, and remote attach | arm64, x86_64, mac | Prebuilt binary (static) | ISC |
+| 46 | **Helix** | Modal text editor (Rust) with built-in LSP, tree-sitter, and multi-cursor | arm64, x86_64, mac, windows | Prebuilt binary | MPL-2.0 |
+| 47 | **VSCodium** | Open-source VS Code (telemetry-free) with Open VSX extension registry | arm64, x86_64, mac, windows | Prebuilt binary | MIT |
+| 48 | **Miniforge** | Conda-forge distribution for managing Python environments and packages offline | arm64, x86_64, mac, windows | Prebuilt installer | BSD-3-Clause |
+| 49 | **Python Standalone** | Portable CPython build with no system dependencies, pip included | arm64, x86_64, mac, windows | Prebuilt binary | MPL-2.0 |
+| 50 | **Dev CLI Bundle** | ripgrep, fd, bat, jq, fzf, lazygit bundled as portable CLI dev tools | arm64, x86_64, mac, windows | Prebuilt binary | MIT / Apache-2.0 |
+| 51 | **Claude Code** | Anthropic's agentic coding CLI, works offline via Ollama or llama.cpp backend | arm64, x86_64, mac, windows | npm | Proprietary |
+| 52 | **btop** | Interactive system/resource monitor with CPU, GPU, memory, and process views | arm64, x86_64, mac, windows | Prebuilt binary | Apache-2.0 |
+| 53 | **tmux** | Terminal multiplexer with session persistence, splits, and remote attach | arm64, x86_64, mac | Prebuilt binary (static) | ISC |
+| 54 | **Git** | The git client for fresh Windows/macOS machines: PortableGit + MinGit for Windows, the upstream source with offline build steps for everything else | windows (+ source for arm64, x86_64, mac) | Prebuilt binary / source | GPL-2.0 |
+
+### Git on a machine with no internet (#352)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/story/bento-dark.svg">
+  <img src="img/story/bento-light.svg" width="100%" alt="Storybook scene: The lunch box. A lacquered bento box seen from straight above on a wooden table, one compartment for each way to get git with no internet: Windows: PortableGit-&lt;v&gt;-64-bit.7z.exe, run it, pick a folder: git, Git Bash, GUI; Windows, scripts: MinGit-&lt;v&gt;-64-bit.zip, just git.exe: unzip, add cmd\ to PATH; Any compiler: git-&lt;v&gt;.tar.xz (kernel.org), a minimal make needs only zlib; Linux: the dev-toolchain .deb set, apt-get install git, offline; macOS: the source, with Apple&#x27;s, Command Line Tools (needs a sign-in). Every file is checked against the sha256 upstream publishes (GitHub release digests, kernel.org sha256sums.asc). scripts/tools/git.sh mirrors it; the INSTALL.txt in each tools/&lt;platform&gt;/git/ says which to use.">
+</picture>
+
+`scripts/tools/git.sh` mirrors one way in for every machine, each file checked against the sha256
+upstream publishes; the `INSTALL.txt` in each `tools/<platform>/git/` says which to use:
+
+- **Windows:** `PortableGit-<v>-64-bit.7z.exe` (git, Git Bash, Git GUI, git-lfs; run it and pick a
+  folder, no installer or admin) or `MinGit-<v>-64-bit.zip` (just `git.exe`, for scripts and IDEs).
+- **Linux:** `apt-get install git` from the offline `dev-toolchain` .deb set, or build the source.
+- **Any machine with a C compiler:** `tools/sources/git-<v>-src/git-<v>.tar.xz` from kernel.org.
+  The minimal build needs only make and zlib (tested with git 2.56.1 on Ubuntu):
+  `make prefix=$HOME/.local NO_RUST=YesPlease NO_OPENSSL=YesPlease NO_CURL=YesPlease NO_EXPAT=YesPlease NO_GETTEXT=YesPlease NO_TCLTK=YesPlease install`.
+  Drop `NO_CURL`/`NO_EXPAT` for http(s) remotes such as the Ark's Gitea (libcurl and expat headers).
+- **macOS:** there is no git until Apple's Command Line Tools are installed, and those need the
+  internet or an Apple developer sign-in, so the Ark cannot mirror them. A Mac that has them
+  builds the source as above.
+
+`scripts/verify.sh` checks the mirror each cycle: MinGit's zip holds `cmd/git.exe`, PortableGit is
+a Windows program, and the source tarball decompresses.
 
 ---
 

@@ -370,9 +370,12 @@ _version_newer() {
     # Tags that carry a name before the version (Audacity-3.7.6, server-2.7.11+cli-2.7.5)
     # compare by the version after it, when both carry the SAME name (#455). A tag with no
     # digits at all (master-latest) is never newer or older than anything.
-    local pa pb a b
-    pa="$(printf '%s' "$1" | sed -E 's/^([A-Za-z][A-Za-z_]*-)?.*$/\1/')"
-    pb="$(printf '%s' "$2" | sed -E 's/^([A-Za-z][A-Za-z_]*-)?.*$/\1/')"
+    # (A combined stamp such as influxdb's server-X+cli-Y ranks by the server first: a run
+    # whose CLI lookup fell back can keep or step back the CLI once; the next run with both
+    # lookups working puts it right.)
+    local pa="" pb="" a b
+    [[ $1 =~ ^([A-Za-z][A-Za-z_]*-) ]] && pa="${BASH_REMATCH[1]}"   # no subprocess: called often
+    [[ $2 =~ ^([A-Za-z][A-Za-z_]*-) ]] && pb="${BASH_REMATCH[1]}"
     [ "$pa" = "$pb" ] || return 1
     a="${1#"$pa"}"; b="${2#"$pb"}"
     case "$a" in v[0-9]*|[0-9]*) : ;; *) return 1 ;; esac

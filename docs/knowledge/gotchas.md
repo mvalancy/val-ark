@@ -59,6 +59,12 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 
 ## Shell / ops
 
+- <a id="pipefail-grep-q"></a>**`cmd | grep -q x` fails under `set -o pipefail` when it matches early.**
+  `grep -q` exits at the first match; the writer (`tar -t` over a 5,000-entry archive) then dies
+  of SIGPIPE, and with `pipefail` the pipeline's status is that failure: a good archive reads as
+  damaged (#444: `verify.sh` runs with pipefail). **Fix:** write the listing to a file and grep
+  the file, or read to the end (`grep -c x >/dev/null`). Test it with a listing longer than the
+  64 KiB pipe buffer and the match near the front, or the bug never shows.
 - **`pkill -f "<pat>"` / `pgrep -f "<pat>"` kills your own command.** The shell running the
   command has `<pat>` in its own argv, so the pattern matches itself (and over tailscale‑ssh,
   the `tailscaled --cmd` argv too) → the session dies (exit 144). **Fix:** kill by port
@@ -116,6 +122,18 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 
 ## Downloads / mirroring
 
+- <a id="gh-release-redirect"></a>**GitHub release downloads redirect; checksum lists can leave builds
+  out.** `https://github.com/<o>/<r>/releases/download/<tag>/checksums.txt` answers 302 to its
+  storage host, so a fetch without `curl -L` gets nothing and every checksum lookup fails (#448);
+  test stubs should redirect too, or they hide it. Some projects' `checksums.txt` omit platforms
+  (docker/buildx lists no macOS or Windows builds): fall back to the per-asset `digest`
+  (`sha256:...`) the GitHub API publishes, sending `GITHUB_TOKEN` only to `api.github.com`.
+- <a id="pin-fallback-label"></a>**A pin fallback can put an older binary under a newer `.version`.**
+  When the latest-release lookup fails, a script falls back to its pin; `version_gate` keeps the
+  newer mirror, but a following `download_file` of the pin's URL replaces the file, and
+  `version_stamp` refuses to downgrade the label. **Fix:** stop when the mirror is newer than the
+  requested version (headscale/git/docker do; #443 tracks the rest), and assemble multi-file
+  mirrors in a staging dir that replaces the old one only when every file checks out.
 - **`github_asset_url` patterns are BASIC grep regexes** (`grep -i "$pattern"`): `(a|b)` matches
   the literal text "(a|b)". Write alternation as `\(a\|b\)`. Audacity 4.x renamed its assets
   (`-x86_64` / `-aarch64` / `.msi`), and the old `x64…AppImage` / `64bit.*exe` patterns silently
@@ -429,6 +447,13 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 
 ## Test / VM harness
 
+- <a id="stub-content-length"></a>**A Python HTTPS stub must send `Content-Length`.** curl on a
+  newer OpenSSL (3.5, as on CI runners) fails a TLS read that ends with the connection closing
+  and no `close_notify`: "SSL_read: unexpected eof while reading", exit 56. A
+  `BaseHTTPRequestHandler` that writes a body without `Content-Length` does exactly that, so a
+  health check passes locally (OpenSSL 3.0) and never in CI (#449). A check that pipes curl
+  into `grep` hides it (the pipeline's status is grep's). **Fix:** `send_header('Content-Length',
+  ...)` in every stub, as the real servers do.
 - <a id="parallel-test-ports"></a>**A test server on a fixed port breaks parallel runs.** Several
   worktrees or workers often run `tests/run-all.sh` on one box at once. With a literal port
   (`test-server-limits.sh` had 3700; `test-health.sh` and `test-moderation-api.sh` even shared

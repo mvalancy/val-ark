@@ -6,7 +6,7 @@
 # macos-arm64: native Apple Silicon builds from osxexperts.net. (evermeet.cx
 # only ships x86_64 binaries, which would need Rosetta on M-series Macs.)
 ###############################################################################
-source "$(dirname "$0")/_common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 TOOL_NAME="ffmpeg"
 
@@ -23,58 +23,111 @@ resolve_macos_tag() {
     [ -n "$tag" ] && echo "$tag" || echo "$MACOS_PINNED_TAG"
 }
 
+FFMPEG_BTBN_API="${FFMPEG_BTBN_API:-https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds}"
+FFMPEG_BTBN_DL="${FFMPEG_BTBN_DL:-https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/}"
+
+# The newest dated BtbN build as lines: "tag <autobuild-...>" then "<key> <name> <url> <sha256>"
+# for linuxarm64, linux64 and win64 (GPL builds). Every field is validated (it comes from the
+# network): the tag's shape, an asset name of the expected shape, a URL under FFMPEG_BTBN_DL
+# for that tag and name, a 64-hex digest. Nothing is printed when no build qualifies.
+btbn_release() {
+    command -v python3 >/dev/null 2>&1 || return 0
+    curl -fsSL --retry 2 --connect-timeout 10 --max-time 60 -H "$(github_api_header)" \
+            "${FFMPEG_BTBN_API}/releases?per_page=15" 2>/dev/null \
+        | FFMPEG_BTBN_DL="$FFMPEG_BTBN_DL" python3 -I -c '
+import json, os, re, sys
+try:
+    rels = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+pre = os.environ["FFMPEG_BTBN_DL"]
+want = {"linuxarm64": r"ffmpeg-N-[0-9]+-g[0-9a-f]+-linuxarm64-gpl\.tar\.xz",
+        "linux64": r"ffmpeg-N-[0-9]+-g[0-9a-f]+-linux64-gpl\.tar\.xz",
+        "win64": r"ffmpeg-N-[0-9]+-g[0-9a-f]+-win64-gpl\.zip"}
+best = None
+for r in rels if isinstance(rels, list) else []:
+    tag = r.get("tag_name") or ""
+    if not re.fullmatch(r"autobuild-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{2}", tag):
+        continue
+    found = {}
+    for a in r.get("assets") or []:
+        n, u, d = a.get("name") or "", a.get("browser_download_url") or "", a.get("digest") or ""
+        for k, pat in want.items():
+            m = re.fullmatch(r"sha256:([0-9a-fA-F]{64})", d)
+            if re.fullmatch(pat, n) and u == pre + tag + "/" + n and m:
+                found[k] = (n, u, m.group(1).lower())
+    if len(found) == len(want) and (best is None or tag > best[0]):
+        best = (tag, found)
+if best:
+    print("tag", best[0])
+    for k, (n, u, d) in sorted(best[1].items()):
+        print(k, n, u, d)
+'
+}
+
+_ffmpeg_sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
+
+# btbn_platform PLAT KEY RELEASE TAG: mirror one platform's build from RELEASE (btbn_release).
+btbn_platform() {
+    local plat="$1" key="$2" rel="$3" tag="$4" dest have line name url sha st arc
+    dest="${TOOLS_DIR}/${plat}/ffmpeg"
+    have="$({ cat "${dest}/.version"; } 2>/dev/null)"
+    line="$(printf '%s\n' "$rel" | awk -v k="$key" '$1==k')"
+    if [ -z "$tag" ] || [ -z "$line" ]; then
+        if [ -n "$have" ] && [ -x "${dest}/bin/ffmpeg" -o -f "${dest}/bin/ffmpeg.exe" ]; then
+            log "ffmpeg ${plat}: keeping build ${have} (the BtbN release lookup gave nothing usable)"
+            DOWNLOAD_SKIPPED=$((DOWNLOAD_SKIPPED + 1)); return 0
+        fi
+        log_error "ffmpeg ${plat}: could not read the BtbN build list with sha256 digests (${FFMPEG_BTBN_API})"
+        return 1
+    fi
+    read -r _ name url sha <<< "$line"
+    if [ "$have" = "$tag" ] && { [ -x "${dest}/bin/ffmpeg" ] || [ -f "${dest}/bin/ffmpeg.exe" ]; }; then
+        log_info "Already exists: ffmpeg ${plat} ${tag} - skipping"; DOWNLOAD_SKIPPED=$((DOWNLOAD_SKIPPED + 1)); return 0
+    fi
+    if [ -n "$have" ] && _version_newer "$have" "$tag"; then
+        log "ffmpeg ${plat}: keeping ${have} (newer than ${tag})"; DOWNLOAD_SKIPPED=$((DOWNLOAD_SKIPPED + 1)); return 0
+    fi
+    st="${TOOLS_DIR}/${plat}/.ffmpeg-staging"; rm -rf "$st"; ensure_dir "$st/x"
+    arc="${st}/${name}"
+    download_file "$url" "$arc" "FFmpeg ${plat}" || { rm -rf "$st"; return 1; }
+    if [ "$(_ffmpeg_sha256 "$arc")" != "$sha" ]; then
+        log_error "ffmpeg ${plat}: sha256 mismatch for ${name} against the GitHub release digest - not used"
+        rm -rf "$st"; return 1
+    fi
+    case "$name" in
+        *.tar.xz) tar -xJf "$arc" -C "$st/x" --strip-components 1 2>/dev/null ;;
+        *.zip)    unzip -qo "$arc" -d "$st/x" >/dev/null 2>&1 && { local nd; nd="$(find "$st/x" -mindepth 1 -maxdepth 1 -type d | head -1)"
+                  [ -n "$nd" ] && [ ! -e "$st/x/bin" ] && mv "$nd"/* "$st/x/" 2>/dev/null && rmdir "$nd" 2>/dev/null; true; } ;;
+    esac
+    if [ ! -x "$st/x/bin/ffmpeg" ] && [ ! -f "$st/x/bin/ffmpeg.exe" ]; then
+        log_error "ffmpeg ${plat}: ${name} did not unpack to bin/ffmpeg - not used"; rm -rf "$st"; return 1
+    fi
+    echo "${sha}  ${name}" > "$st/x/${name}.sha256"
+    echo "$tag" > "$st/x/.version"
+    mkdir -p "$dest"
+    find "$dest" -mindepth 1 -maxdepth 1 ! -name '.dist' -exec rm -rf {} + 2>/dev/null
+    ( cd "$st/x" && find . -mindepth 1 -maxdepth 1 -exec mv -f {} "$dest/" \; )
+    rm -rf "$st"
+    log_success "FFmpeg ${plat} ${tag} mirrored"
+    DOWNLOAD_SUCCESS=$((DOWNLOAD_SUCCESS + 1))
+}
+
 download_ffmpeg() {
     log "Downloading ${TOOL_NAME}..."
 
-    # BtbN's "latest" download URLs never change, so gate linux/windows on the
-    # resolved autobuild release tag (fallback "master-latest") -- the marker
-    # then names the actual build on disk instead of a constant.
-    local btbn_tag
-    btbn_tag=$(github_latest_tag "BtbN/FFmpeg-Builds" "master-latest")
-
-    # "master-latest" is the FALLBACK placeholder (API rate-limited/offline),
-    # not a real build id. Never trade a stamped real build for it: a flapping
-    # API would otherwise wipe + re-download ~450MB per platform, twice per
-    # flap. First-ever mirror (no marker yet) still proceeds.
-    btbn_keep() {
-        [ "$btbn_tag" = "master-latest" ] && [ -s "$1/.version" ] \
-            && { log "ffmpeg $(basename "$(dirname "$1")"): keeping build $(cat "$1/.version") (tag lookup unavailable)"; return 0; } || return 1
-    }
-
-    # linux-arm64
-    local LINUX_ARM64_DIR="$TOOLS_DIR/linux-arm64/ffmpeg"
-    local LINUX_ARM64_URL="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linuxarm64-gpl.tar.xz"
-    if ! btbn_keep "$LINUX_ARM64_DIR"; then
-    version_gate "$LINUX_ARM64_DIR" "$btbn_tag"
-    download_and_extract "$LINUX_ARM64_URL" "$LINUX_ARM64_DIR" "FFmpeg linux-arm64" 1 \
-        && version_stamp "$LINUX_ARM64_DIR" "$btbn_tag"
-    fi
-
-    # linux-x86_64
-    local LINUX_X64_DIR="$TOOLS_DIR/linux-x86_64/ffmpeg"
-    local LINUX_X64_URL="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz"
-    if ! btbn_keep "$LINUX_X64_DIR"; then
-    version_gate "$LINUX_X64_DIR" "$btbn_tag"
-    download_and_extract "$LINUX_X64_URL" "$LINUX_X64_DIR" "FFmpeg linux-x86_64" 1 \
-        && version_stamp "$LINUX_X64_DIR" "$btbn_tag"
-    fi
-
-    # windows-x64
-    local WIN_DIR="$TOOLS_DIR/windows-x64/ffmpeg"
-    local WIN_URL="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
-    if ! btbn_keep "$WIN_DIR"; then
-    version_gate "$WIN_DIR" "$btbn_tag"
-    if download_and_extract "$WIN_URL" "$WIN_DIR" "FFmpeg windows-x64"; then
-        # unzip ignores --strip-components, so the win zip lands nested one
-        # level. Flatten it so bin/ffmpeg.exe sits at tools/windows-x64/ffmpeg/
-        # like the linux trees (also repairs mirrors extracted before this fix).
-        local wnest="$WIN_DIR/ffmpeg-master-latest-win64-gpl"
-        if [ -d "$wnest" ] && [ ! -f "$WIN_DIR/bin/ffmpeg.exe" ]; then
-            mv "$wnest"/* "$WIN_DIR/" 2>/dev/null && rmdir "$wnest" 2>/dev/null
-        fi
-        version_stamp "$WIN_DIR" "$btbn_tag"
-    fi
-    fi
+    # Linux and Windows: BtbN's FFmpeg builds (the repository moved to FFmpeg-Builds/FFmpeg-Builds,
+    # #460). The rolling "latest" release names no build, so take the newest dated
+    # autobuild-YYYY-MM-DD-HH-MM release: its tag is the stamp (dates compare correctly), and
+    # its files are fixed and carry a sha256 digest each. Every archive is checked, unpacked
+    # into a staging dir and swapped in only when complete. With no answer from the API, a
+    # mirrored build is kept and nothing unverified is downloaded.
+    local rel btbn_tag
+    rel="$(btbn_release)"
+    btbn_tag="$(printf '%s\n' "$rel" | awk '$1=="tag"{print $2}')"
+    btbn_platform linux-arm64 linuxarm64 "$rel" "$btbn_tag"
+    btbn_platform linux-x86_64 linux64 "$rel" "$btbn_tag"
+    btbn_platform windows-x64 win64 "$rel" "$btbn_tag"
 
     # macOS arm64: native Apple Silicon builds from osxexperts.net.
     # Each zip holds a single binary at the zip root (plus __MACOSX metadata).

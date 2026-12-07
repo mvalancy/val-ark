@@ -183,7 +183,7 @@ Add the tool ID to the `TOOL_IDS` array (the spec iterates it per tool and asser
 | `github_asset_url REPO TAG PATTERN` | Find asset URL matching grep pattern |
 | `download_file URL DEST` | Download single file (retry, `.part` resume, size-verify, atomic rename) |
 | `download_and_extract URL DEST LABEL STRIP` | Download + extract archive |
-| `version_gate DIR VERSION` | Before a re-mirror: keep DIR if its `.version` marker is current or newer (downgrade-safe), else clear stale artifacts (preserves `.dist/` history) |
+| `version_gate DIR VERSION` | Before a re-mirror: keep DIR if its `.version` marker is current or newer (downgrade-safe; a kept-newer DIR then refuses `download_file` writes, #443), else clear stale artifacts (preserves `.dist/` history) |
 | `version_stamp DIR VERSION` | After success: record VERSION in DIR's `.version` marker (never downgrades) |
 | `clone_repo URL REF DEST [LABEL] [submodules]` | Shallow git clone (`submodules`: with its submodules, shallow; an older clone gets them on the next run) |
 | `create_source_tarball SRC_DIR LABEL VERSION` | Pack a checked-out dir into a `.tar.gz` (excludes `.git`) |

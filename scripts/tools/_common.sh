@@ -236,6 +236,15 @@ download_file() {
     local label="${3:-$(basename "$dest_path")}"
     local attempt=1
 
+    # A version_gate that kept a NEWER mirror in this dir (the release lookup fell back to an
+    # older pin) means this URL is the older release: never write it over the newer one, or
+    # the file would be the old binary under the newer .version label (#443).
+    if _vg_kept_newer "$dest_path"; then
+        log_info "Keeping the newer mirror: ${label} - skipping"
+        DOWNLOAD_SKIPPED=$((DOWNLOAD_SKIPPED + 1))
+        return 0
+    fi
+
     ensure_dir "$(dirname "$dest_path")"
 
     # Expected size from the server (best-effort; empty when it won't say, e.g.
@@ -362,9 +371,25 @@ _version_newer() {
     case "$2" in v[0-9]*|[0-9]*) : ;; *) return 1 ;; esac
     [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
 }
+# Dirs where version_gate kept a newer mirror during this run, one per line (#443).
+_VG_KEPT_NEWER=""
+# Is PATH inside a dir whose newer mirror version_gate kept?
+_vg_kept_newer() {
+    local d
+    [ -n "$_VG_KEPT_NEWER" ] || return 1
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        case "$1" in "$d"/*) return 0 ;; esac
+    done <<< "$_VG_KEPT_NEWER"
+    return 1
+}
+
 version_gate() {
     local dir="$1" ver="$2"
     [ -n "$dir" ] && [ -n "$ver" ] || return 0
+    dir="${dir%/}"
+    # A new decision for this dir replaces any earlier one.
+    _VG_KEPT_NEWER="$(printf '%s\n' "$_VG_KEPT_NEWER" | grep -vxF -- "$dir" || true)"
     [ -d "$dir" ] || return 0
     local have="" content=""
     [ -f "${dir}/.version" ] && have=$(cat "${dir}/.version" 2>/dev/null)
@@ -379,6 +404,8 @@ version_gate() {
     # for an older pin on a flaky network.
     if [ -n "$content" ] && _version_newer "$have" "$ver"; then
         log_info "$(basename "$dir"): keeping ${have} (newer than requested ${ver})"
+        _VG_KEPT_NEWER="${_VG_KEPT_NEWER:+${_VG_KEPT_NEWER}
+}${dir}"
         return 0
     fi
     if [ -n "$content" ] || [ -f "${dir}/.version" ]; then

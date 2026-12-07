@@ -131,9 +131,10 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 - <a id="pin-fallback-label"></a>**A pin fallback can put an older binary under a newer `.version`.**
   When the latest-release lookup fails, a script falls back to its pin; `version_gate` keeps the
   newer mirror, but a following `download_file` of the pin's URL replaces the file, and
-  `version_stamp` refuses to downgrade the label. **Fix:** stop when the mirror is newer than the
-  requested version (headscale/git/docker do; #443 tracks the rest), and assemble multi-file
-  mirrors in a staging dir that replaces the old one only when every file checks out.
+  `version_stamp` refuses to downgrade the label. **Fixed centrally (#443):** `version_gate`
+  records each dir where it kept a newer mirror, and `download_file` refuses to write into one
+  (counted as already present). Still assemble multi-file mirrors in a staging dir that replaces
+  the old one only when every file checks out (headscale/git/docker).
 - **`github_asset_url` patterns are BASIC grep regexes** (`grep -i "$pattern"`): `(a|b)` matches
   the literal text "(a|b)". Write alternation as `\(a\|b\)`. Audacity 4.x renamed its assets
   (`-x86_64` / `-aarch64` / `.msi`), and the old `x64…AppImage` / `64bit.*exe` patterns silently

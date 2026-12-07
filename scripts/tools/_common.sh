@@ -165,7 +165,8 @@ github_latest_tag() {
     local api_url="https://api.github.com/repos/${repo}/releases/latest"
 
     local tag
-    tag=$(curl -sS --connect-timeout 5 --max-time 10 -H "$(github_api_header)" "$api_url" 2>/dev/null \
+    # -L: a moved or renamed repository answers 301 (BtbN/FFmpeg-Builds did, #460).
+    tag=$(curl -sSL --connect-timeout 5 --max-time 10 -H "$(github_api_header)" "$api_url" 2>/dev/null \
         | grep '"tag_name"' | head -1 | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')
 
     if [ -z "$tag" ]; then
@@ -205,7 +206,7 @@ github_asset_url() {
     local api_url="https://api.github.com/repos/${repo}/releases/tags/${tag}"
 
     local body rc
-    body=$(curl -sS --connect-timeout 5 --max-time 10 -H "$(github_api_header)" "$api_url" 2>/dev/null)
+    body=$(curl -sSL --connect-timeout 5 --max-time 10 -H "$(github_api_header)" "$api_url" 2>/dev/null)
     rc=$?
     if [ -z "$body" ]; then
         log_error "GitHub API unreachable for ${repo} (network/DNS/timeout, curl exit ${rc}) - cannot look up '${pattern}'" >&2
@@ -367,12 +368,23 @@ _http_probe() {
 # True when both strings look like versions AND the first is strictly newer.
 # Non-version-shaped strings (rolling build ids etc.) never compare "newer".
 _version_newer() {
-    case "$1" in v[0-9]*|[0-9]*) : ;; *) return 1 ;; esac
-    case "$2" in v[0-9]*|[0-9]*) : ;; *) return 1 ;; esac
+    # Tags that carry a name before the version (Audacity-3.7.6, server-2.7.11+cli-2.7.5)
+    # compare by the version after it, when both carry the SAME name (#455). A tag with no
+    # digits at all (master-latest) is never newer or older than anything.
+    # (A combined stamp such as influxdb's server-X+cli-Y ranks by the server first: a run
+    # whose CLI lookup fell back can keep or step back the CLI once; the next run with both
+    # lookups working puts it right.)
+    local pa="" pb="" a b
+    [[ $1 =~ ^([A-Za-z][A-Za-z_]*-) ]] && pa="${BASH_REMATCH[1]}"   # no subprocess: called often
+    [[ $2 =~ ^([A-Za-z][A-Za-z_]*-) ]] && pb="${BASH_REMATCH[1]}"
+    [ "$pa" = "$pb" ] || return 1
+    a="${1#"$pa"}"; b="${2#"$pb"}"
+    case "$a" in v[0-9]*|[0-9]*) : ;; *) return 1 ;; esac
+    case "$b" in v[0-9]*|[0-9]*) : ;; *) return 1 ;; esac
     # Compare without a leading v (sort -V ranks "v1.3" above "1.4"), and a release above its
     # own pre-release or packaging suffix (sort -V ranks "1.0.0-rc1" and "2.7.12-1" above
     # "1.0.0" and "2.7.12"): a wrong "newer" would keep a mirror stuck (#443).
-    local a="${1#v}" b="${2#v}"
+    a="${a#v}"; b="${b#v}"
     [ "$a" != "$b" ] || return 1
     case "$a" in "$b"-*) return 1 ;; esac
     case "$b" in "$a"-*) return 0 ;; esac

@@ -109,7 +109,7 @@ _sources() {
     read -r plat rel <<< "$(_platform)" || true
     [ -n "$rel" ] || return 1
     t="${TOOLS_DIR}/${plat}/headscale"
-    if [ -x "${t}/headscale" ]; then
+    if [ -s "${t}/headscale" ]; then   # -s, not -x: a noexec data disk is fine, we run a copy
         printf '%s %s\n' "$({ tr -dc '0-9A-Za-z.+-' < "${t}/.version"; } 2>/dev/null || true)" "${t}/headscale" | grep -v '^ '
     fi
     find "$DEVSTACK_DIR" -path '*/juanfont/headscale/*' -name "headscale_*_${rel}" 2>/dev/null | while read -r f; do
@@ -141,8 +141,15 @@ _hs_bin() {
         if cp "$src" "$tmp" 2>/dev/null && chmod +x "$tmp" && mv -f "$tmp" "${out}/headscale"; then :; else
             rm -f "$tmp"; _err "could not copy ${src}"; return 1
         fi
-        "${out}/headscale" version >/dev/null 2>&1 || { rm -rf "${out:?}"
+        local said
+        said="$("${out}/headscale" version 2>/dev/null)" || { rm -rf "${out:?}"
             _err "the copied headscale does not run (is the state disk mounted noexec?)"; return 1; }
+        # The label must match the program: a mirror whose .version disagrees with what the
+        # binary reports must never be pinned (an older binary on a migrated database).
+        said="$(printf '%s' "$said" | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+        if [ -n "$said" ] && [ "${said#v}" != "$ver" ]; then
+            rm -rf "${out:?}"; _err "${src} says it is ${said#v}, but is labelled ${ver}; not using it"; return 1
+        fi
     fi
     [ -n "$pin" ] || echo "$ver" > "$VER_FILE"
     echo "${out}/headscale"
@@ -363,6 +370,10 @@ cmd_upgrade() {
     newest="$(_sources_sorted | tail -1)"; [ -n "$newest" ] || { _err "headscale is not mirrored"; return 1; }
     nv="${newest%% *}"; pin="$({ cat "$VER_FILE"; } 2>/dev/null)"
     [ "$nv" != "$pin" ] || { _log "already on ${nv}"; return 0; }
+    # Never go back: the database has been migrated to the pinned version.
+    if [ -n "$pin" ] && [ "$(printf '%s\n%s\n' "$pin" "$nv" | sort -V | tail -1)" != "$nv" ]; then
+        _err "the newest mirrored release (${nv}) is older than the pinned ${pin}; not downgrading"; return 1
+    fi
     _is_running && { was=1; cmd_stop; }
     if [ -f "${DATA_DIR}/db.sqlite" ]; then
         cp -p "${DATA_DIR}/db.sqlite" "${DATA_DIR}/db.sqlite.before-${nv}" || { _err "could not back up the database"; return 1; }

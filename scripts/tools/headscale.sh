@@ -12,8 +12,8 @@
 #
 # Every file is sha256-checked against upstream's checksums.txt; a mismatch deletes
 # the file and logs an error. Version-gated, so the weekly loop refresh replaces an
-# old release in place. scripts/services/headscale.sh runs this copy on the Ark
-# (it prefers tools/<platform>/headscale/headscale over the developer-stack mirror).
+# old release in place. scripts/services/headscale.sh runs it on the Ark: the newest
+# of this mirror and the developer-stack one, as a pinned private copy.
 #
 # Knobs (tests and air-gapped re-mirrors): HEADSCALE_DL_BASE (default
 # https://github.com/juanfont/headscale/releases/download) and HEADSCALE_VERSION
@@ -59,6 +59,13 @@ headscale_mirror_platform() {
     url="${HEADSCALE_DL_BASE}/v${ver}/${asset}"
 
     version_gate "$dest" "$ver"
+    # version_gate keeps a NEWER mirror when the lookup fell back to the pin (rate limit,
+    # offline). Stop here too: downloading the older release over it would leave the
+    # newer .version label on an older binary (version_stamp never downgrades).
+    local have; have="$({ cat "${dest}/.version"; } 2>/dev/null)"
+    if [ -n "$have" ] && [ -s "${dest}/headscale" ] && _version_newer "$have" "$ver"; then
+        return 0
+    fi
     ensure_dir "$dest"
     # download_file logs its own error (with the URL and the reason) when a fetch fails.
     download_file "$url" "${dest}/headscale" "headscale ${plat}" || return 1

@@ -431,8 +431,9 @@ LAN with no internet at all.
   if it dies. By hand: `scripts/services/headscale.sh start | stop | restart | status | authkey [user] | nodes`.
 - **Program:** `scripts/tools/headscale.sh` mirrors it to `tools/<platform>/headscale/` (Library >
   Software > Headscale; `download-tools.sh all` and the weekly refresh keep it current, each file
-  sha256-checked against upstream). Failing that, the developer-stack copy (Library > Developer
-  stack > headscale) is used, copied under `<state>/services/headscale/bin/`. Nothing is downloaded. The version
+  sha256-checked against upstream); the developer stack holds it too (Library > Developer stack >
+  headscale). The newest of the two is copied under `<state>/services/headscale/bin/`; the
+  service itself downloads nothing. The version
   is pinned on first start: headscale updates its database on start with no way back, so a newer
   mirrored release is used only after `headscale.sh upgrade`, which backs the database up first.
   (`VALARK_HEADSCALE_BIN` points at another copy.)

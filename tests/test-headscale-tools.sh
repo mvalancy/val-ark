@@ -88,9 +88,17 @@ grep -q 'complete' "$T/tool.out" && fail "a partial mirror must not claim comple
 
 # No checksums.txt: nothing unverified is mirrored.
 mk_release 0.33.0; rm -f "$DL/v0.33.0/checksums.txt"
-run_tool 0.33.0
+run_tool 0.33.0; rc=$?
+[ "$rc" -ne 0 ] && grep -q 'ERROR' "$T/tool.out" && pass || fail "no checksums.txt must be a logged ERROR and a failed run (rc=$rc)"
 [ "$(cat "$T/tools/linux-x86_64/headscale/.version")" = "0.32.0" ] && ! grep -q 'GET /v0.33.0/headscale_0.33.0_linux_amd64 ' "$T/dl.log" \
     && pass || fail "with no checksums.txt nothing may be downloaded or replaced"
+
+# The lookup fell back to an older pin (rate limit): the newer mirror stays, untouched.
+: > "$T/dl.log"
+run_tool 0.30.0; rc=$?
+[ "$rc" = 0 ] && cmp -s "$T/tools/linux-x86_64/headscale/headscale" "$DL/v0.32.0/headscale_0.32.0_linux_amd64" \
+    && [ "$(cat "$T/tools/linux-x86_64/headscale/.version")" = 0.32.0 ] && ! grep -q 'GET /v0.30.0/headscale_0.30.0_linux_amd64 ' "$T/dl.log" \
+    && pass || fail "an older requested version must never replace a newer mirror (rc=$rc): $(grep -c GET "$T/dl.log") GETs"
 
 echo "headscale-tools: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -55,7 +55,9 @@ log = os.environ.get('STUB_LOG')
 if log:
     with open(log, 'a') as f: f.write('ARGV ' + ' '.join(rest) + '\n')
 if rest[:1] == ['version']:
-    print('headscale version v0.29.7'); sys.exit(0)
+    # A private copy lives in bin/<version>/; STUB_SAYS overrides (a mislabelled mirror).
+    m = re.search(r'/bin/([0-9][0-9.]*)/headscale$', os.path.abspath(sys.argv[0]))
+    print('headscale version v' + os.environ.get('STUB_SAYS', m.group(1) if m else '0.29.7')); sys.exit(0)
 if rest[:1] == ['serve']:
     host, port = key('listen_addr').rsplit(':', 1)
     class H(BaseHTTPRequestHandler):
@@ -202,7 +204,22 @@ if [ -z "$REALBIN" ]; then
     CMD=(upgrade); run VALARK_HEADSCALE_DIR="$T/hs3" > "$T/out" 2>&1
     [ "$(cat "$T/hs3/version")" = 0.41.0 ] && [ -x "$T/hs3/bin/0.41.0/headscale" ] && pass || fail "upgrade moves to the refreshed tools/ copy: $(cat "$T/out")"
     CMD=(stop); run VALARK_HEADSCALE_DIR="$T/hs3" > "$T/out" 2>&1
-    rm -rf "$T/tools"
+    # upgrade never goes back: only an older release left in the mirrors
+    rm -rf "$T/tools"; mkdir -p "$T/ds/cloud/juanfont/headscale/v0.39.0"; cp "$T/stub/headscale" "$T/ds/cloud/juanfont/headscale/v0.39.0/headscale_0.39.0_${REL}"
+    CMD=(upgrade); run VALARK_HEADSCALE_DIR="$T/hs3" > "$T/out" 2>&1; rc=$?
+    [ "$rc" -ne 0 ] && grep -q "not downgrading" "$T/out" && [ "$(cat "$T/hs3/version")" = 0.41.0 ] && pass || fail "upgrade must refuse an older release (rc=$rc): $(cat "$T/out")"
+    # both mirrors at once: the newest of the two is pinned on a first start
+    mkdir -p "$T/tools/$TP/headscale"; cp "$T/stub/headscale" "$T/tools/$TP/headscale/headscale"; echo 0.38.0 > "$T/tools/$TP/headscale/.version"
+    CMD=(config); run VALARK_HEADSCALE_DIR="$T/hs4" > "$T/out" 2>&1
+    CMD=(start); run VALARK_HEADSCALE_DIR="$T/hs4" > "$T/out" 2>&1
+    [ "$(cat "$T/hs4/version" 2>/dev/null)" = 0.39.0 ] && pass || fail "with both mirrors, the newest (dev-stack 0.39.0 over tools 0.38.0) is pinned: $(cat "$T/hs4/version" 2>/dev/null) $(cat "$T/out")"
+    CMD=(stop); run VALARK_HEADSCALE_DIR="$T/hs4" > "$T/out" 2>&1
+    # a mirror whose label disagrees with the program is never pinned
+    rm -rf "$T/ds/cloud/juanfont/headscale/v0.39.0"; echo 0.45.0 > "$T/tools/$TP/headscale/.version"
+    CMD=(start); STUB_SAYS=0.29.7 run VALARK_HEADSCALE_DIR="$T/hs5" > "$T/out" 2>&1; rc=$?
+    [ "$rc" -ne 0 ] && grep -q "labelled 0.45.0" "$T/out" && [ ! -f "$T/hs5/version" ] && [ ! -e "$T/hs5/bin/0.45.0" ] && pass \
+        || fail "a mislabelled mirror must be refused, not pinned (rc=$rc): $(cat "$T/out")"
+    rm -rf "$T/tools" "$T/ds/cloud/juanfont/headscale/v0.39.0"
 fi
 
 # The default bind (all interfaces): the LAN IP, kept across a DHCP change (own state dir).

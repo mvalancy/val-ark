@@ -2,7 +2,8 @@
 ###############################################################################
 # Val Ark - Download FFmpeg
 #
-# linux + windows: BtbN rolling "master latest" GPL builds -- current by design.
+# linux + windows: BtbN's GPL builds (github.com/FFmpeg-Builds/FFmpeg-Builds), the newest dated
+#   autobuild-YYYY-MM-DD-HH-MM release, each archive sha256-checked against GitHub's digest (#460).
 # macos-arm64: native Apple Silicon builds from osxexperts.net. (evermeet.cx
 # only ships x86_64 binaries, which would need Rosetta on M-series Macs.)
 ###############################################################################
@@ -18,13 +19,14 @@ MACOS_PINNED_TAG="81"
 # back to the pin. (The site rate-limits bursts, so this is a single fetch.)
 resolve_macos_tag() {
     local tag
-    tag=$(curl -fsSL --max-time 20 https://www.osxexperts.net/ 2>/dev/null \
+    tag=$(curl -fsSL --max-time 20 ${FFMPEG_MACOS_BASE}/ 2>/dev/null \
         | grep -oE 'ffmpeg[0-9]+arm\.zip' | sed 's/^ffmpeg//; s/arm\.zip$//' | sort -n | tail -1)
     [ -n "$tag" ] && echo "$tag" || echo "$MACOS_PINNED_TAG"
 }
 
 FFMPEG_BTBN_API="${FFMPEG_BTBN_API:-https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds}"
 FFMPEG_BTBN_DL="${FFMPEG_BTBN_DL:-https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/}"
+FFMPEG_MACOS_BASE="${FFMPEG_MACOS_BASE:-https://www.osxexperts.net}"
 
 # The newest dated BtbN build as lines: "tag <autobuild-...>" then "<key> <name> <url> <sha256>"
 # for linuxarm64, linux64 and win64 (GPL builds). Every field is validated (it comes from the
@@ -32,8 +34,11 @@ FFMPEG_BTBN_DL="${FFMPEG_BTBN_DL:-https://github.com/FFmpeg-Builds/FFmpeg-Builds
 # for that tag and name, a 64-hex digest. Nothing is printed when no build qualifies.
 btbn_release() {
     command -v python3 >/dev/null 2>&1 || return 0
-    curl -fsSL --retry 2 --connect-timeout 10 --max-time 60 -H "$(github_api_header)" \
-            "${FFMPEG_BTBN_API}/releases?per_page=15" 2>/dev/null \
+    local body
+    body="$(curl -sSL --retry 2 --connect-timeout 10 --max-time 60 -H "$(github_api_header)" \
+            "${FFMPEG_BTBN_API}/releases?per_page=15" 2>/dev/null)"
+    case "$body" in *"rate limit"*) log_warn "ffmpeg: GitHub API rate limit exceeded; set GITHUB_TOKEN in .env, or retry later" >&2 ;; esac
+    printf '%s' "$body" \
         | FFMPEG_BTBN_DL="$FFMPEG_BTBN_DL" python3 -I -c '
 import json, os, re, sys
 try:
@@ -88,29 +93,42 @@ btbn_platform() {
     if [ -n "$have" ] && _version_newer "$have" "$tag"; then
         log "ffmpeg ${plat}: keeping ${have} (newer than ${tag})"; DOWNLOAD_SKIPPED=$((DOWNLOAD_SKIPPED + 1)); return 0
     fi
-    st="${TOOLS_DIR}/${plat}/.ffmpeg-staging"; rm -rf "$st"; ensure_dir "$st/x"
+    # The staging dir keeps this build's archive (and its .part) across runs, so an interrupted
+    # download resumes; anything else in it (another build, an old unpack) goes.
+    st="${TOOLS_DIR}/${plat}/.ffmpeg-staging"
+    ensure_dir "$st" || return 1
+    find "$st" -mindepth 1 -maxdepth 1 ! -name "$name" ! -name "${name}.part" -exec rm -rf {} + 2>/dev/null
     arc="${st}/${name}"
-    download_file "$url" "$arc" "FFmpeg ${plat}" || { rm -rf "$st"; return 1; }
+    download_file "$url" "$arc" "FFmpeg ${plat}" || return 1
     if [ "$(_ffmpeg_sha256 "$arc")" != "$sha" ]; then
         log_error "ffmpeg ${plat}: sha256 mismatch for ${name} against the GitHub release digest - not used"
-        rm -rf "$st"; return 1
+        rm -f "$arc"; return 1
     fi
+    mkdir -p "$st/x" || return 1
     case "$name" in
         *.tar.xz) tar -xJf "$arc" -C "$st/x" --strip-components 1 2>/dev/null ;;
         *.zip)    unzip -qo "$arc" -d "$st/x" >/dev/null 2>&1 && { local nd; nd="$(find "$st/x" -mindepth 1 -maxdepth 1 -type d | head -1)"
                   [ -n "$nd" ] && [ ! -e "$st/x/bin" ] && mv "$nd"/* "$st/x/" 2>/dev/null && rmdir "$nd" 2>/dev/null; true; } ;;
     esac
     if [ ! -x "$st/x/bin/ffmpeg" ] && [ ! -f "$st/x/bin/ffmpeg.exe" ]; then
-        log_error "ffmpeg ${plat}: ${name} did not unpack to bin/ffmpeg - not used"; rm -rf "$st"; return 1
+        log_error "ffmpeg ${plat}: ${name} did not unpack to bin/ffmpeg - not used"; rm -rf "$st/x"; return 1
     fi
     echo "${sha}  ${name}" > "$st/x/${name}.sha256"
     echo "$tag" > "$st/x/.version"
-    mkdir -p "$dest"
-    find "$dest" -mindepth 1 -maxdepth 1 ! -name '.dist' -exec rm -rf {} + 2>/dev/null
-    ( cd "$st/x" && find . -mindepth 1 -maxdepth 1 -exec mv -f {} "$dest/" \; )
-    rm -rf "$st"
+    # Swap by renames: the old mirror moves aside (a plain file where the dir belongs, as the
+    # old update.sh wrote, too), the new one takes its place, and the old one goes only then;
+    # any failure puts the old one back. The old .dist/ archives are not carried over: the
+    # sha256 beside the new archive name replaces them (#462 review).
+    local old="${dest}.old.$$"
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+        mv "$dest" "$old" || { log_error "ffmpeg ${plat}: could not move the old mirror aside"; return 1; }
+    fi
+    if ! mv "$st/x" "$dest"; then
+        [ -e "$old" ] && mv "$old" "$dest"
+        log_error "ffmpeg ${plat}: could not put the new build in place"; return 1
+    fi
+    rm -rf "$old" "$arc" 2>/dev/null
     log_success "FFmpeg ${plat} ${tag} mirrored"
-    DOWNLOAD_SUCCESS=$((DOWNLOAD_SUCCESS + 1))
 }
 
 download_ffmpeg() {
@@ -122,12 +140,19 @@ download_ffmpeg() {
     # its files are fixed and carry a sha256 digest each. Every archive is checked, unpacked
     # into a staging dir and swapped in only when complete. With no answer from the API, a
     # mirrored build is kept and nothing unverified is downloaded.
-    local rel btbn_tag
+    # One run at a time (the loop, a web-UI job and update.sh's cron run can overlap; they would
+    # share the staging dirs). flock is not on stock macOS; there the loop is the only runner.
+    if command -v flock >/dev/null 2>&1; then
+        ensure_dir "$TOOLS_DIR"
+        exec 7>"${TOOLS_DIR}/.ffmpeg.lock"
+        flock -w 600 7 || { log_error "ffmpeg: another mirror run still holds ${TOOLS_DIR}/.ffmpeg.lock"; return 1; }
+    fi
+    local rel btbn_tag bad=0
     rel="$(btbn_release)"
     btbn_tag="$(printf '%s\n' "$rel" | awk '$1=="tag"{print $2}')"
-    btbn_platform linux-arm64 linuxarm64 "$rel" "$btbn_tag"
-    btbn_platform linux-x86_64 linux64 "$rel" "$btbn_tag"
-    btbn_platform windows-x64 win64 "$rel" "$btbn_tag"
+    btbn_platform linux-arm64 linuxarm64 "$rel" "$btbn_tag" || bad=$((bad + 1))
+    btbn_platform linux-x86_64 linux64 "$rel" "$btbn_tag" || bad=$((bad + 1))
+    btbn_platform windows-x64 win64 "$rel" "$btbn_tag" || bad=$((bad + 1))
 
     # macOS arm64: native Apple Silicon builds from osxexperts.net.
     # Each zip holds a single binary at the zip root (plus __MACOSX metadata).
@@ -144,7 +169,7 @@ download_ffmpeg() {
     local mac_ok=1 mac_bin mac_zip
     for mac_bin in ffmpeg ffprobe; do
         mac_zip="$MACOS_DIR/.dist/${mac_bin}${mac_tag}arm.zip"
-        download_file "https://www.osxexperts.net/${mac_bin}${mac_tag}arm.zip" \
+        download_file "${FFMPEG_MACOS_BASE}/${mac_bin}${mac_tag}arm.zip" \
             "$mac_zip" "FFmpeg macOS arm64 (${mac_bin} ${mac_tag})"
         if [ -s "$mac_zip" ] && [ ! -f "$MACOS_DIR/$mac_bin" ]; then
             unzip -o -q "$mac_zip" -x "__MACOSX/*" -d "$MACOS_DIR" 2>/dev/null \
@@ -152,9 +177,16 @@ download_ffmpeg() {
         fi
         [ -f "$MACOS_DIR/$mac_bin" ] || mac_ok=0
     done
-    [ "$mac_ok" = "1" ] && version_stamp "$MACOS_DIR" "$mac_tag"
+    if [ "$mac_ok" = "1" ]; then version_stamp "$MACOS_DIR" "$mac_tag"; else bad=$((bad + 1)); fi
 
-    log_success "FFmpeg download complete"
+    # Honest end: "complete" only when every platform is in place; otherwise a non-zero exit,
+    # which update.sh (no strict-exit mode) relies on to warn.
+    if [ "$bad" -eq 0 ]; then
+        log_success "FFmpeg download complete"
+    else
+        log_warn "FFmpeg: ${bad} of 4 platforms missing (see errors above)"
+        return 1
+    fi
 }
 
 # Run if called directly

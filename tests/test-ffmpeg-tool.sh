@@ -62,25 +62,34 @@ PY
 }
 cat > "$T/srv.py" <<'PY'
 import functools, http.server, sys
+import os, re
 class H(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/repos/BtbN/"):   # the moved repository: a 301, as GitHub answers
             self.send_response(301); self.send_header("Location", "/moved/releases/"); self.send_header("Content-Length", "0"); self.end_headers(); return
+        m = re.match(r"bytes=(\d+)-$", self.headers.get("Range") or "")
+        f = self.translate_path(self.path)
+        if m and os.path.isfile(f):   # a resumed download, as GitHub's storage serves it
+            data = open(f, "rb").read()[int(m.group(1)):]
+            self.log_request(206)
+            self.send_response_only(206); self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Range", "bytes %s-%d/%d" % (m.group(1), int(m.group(1)) + len(data) - 1, os.path.getsize(f)))
+            self.end_headers(); self.wfile.write(data); return
         return super().do_GET()
     def log_message(self, f, *a): sys.stderr.write((f % a) + "\n")
 http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), functools.partial(H, directory=sys.argv[1])).serve_forever()
 PY
+# macOS: osxexperts.net, a homepage naming the zips and one zip per binary
+mkdir -p "$T/srv/mac" "$T/mb"; printf '<a href="ffmpeg81arm.zip">ffmpeg</a> <a href="ffprobe81arm.zip">ffprobe</a>\n' > "$T/srv/mac/index.html"
+for b in ffmpeg ffprobe; do printf '#!/bin/sh\necho %s mac\n' "$b" > "$T/mb/$b"; ( cd "$T/mb" && python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.write(sys.argv[2]); z.close()' "$T/srv/mac/${b}81arm.zip" "$b" ); done
 mk_build autobuild-2026-12-05-12-43 100; mk_build autobuild-2026-12-06-12-40 101
 mk_api autobuild-2026-12-06-12-40 autobuild-2026-12-05-12-43
 python3 -I "$T/srv.py" "$T/srv" "$P" 2>"$T/dl.log" &
 for _ in $(seq 1 30); do curl -fs -o /dev/null "$BASE/moved/releases/" && break; sleep 0.2; done
-export FFMPEG_BTBN_API="$BASE/repos/BtbN/FFmpeg-Builds" FFMPEG_BTBN_DL="$BASE/dl/"
-# Only the BtbN half (Linux, Windows) is under test: source the script and run it directly.
-run_tool() { VALARK_STRICT_EXIT=1 bash -c '
-    . "$1/scripts/tools/ffmpeg.sh"
-    rel="$(btbn_release)"; tag="$(printf "%s\n" "$rel" | awk "\$1==\"tag\"{print \$2}")"
-    btbn_platform linux-arm64 linuxarm64 "$rel" "$tag"; btbn_platform linux-x86_64 linux64 "$rel" "$tag"; btbn_platform windows-x64 win64 "$rel" "$tag"' \
-    _ "$ROOT" > "$T/out" 2>&1; }
+export FFMPEG_BTBN_API="$BASE/repos/BtbN/FFmpeg-Builds" FFMPEG_BTBN_DL="$BASE/dl/" FFMPEG_MACOS_BASE="$BASE/mac"
+# The whole script, as download-tools.sh and update.sh run it (no strict-exit mode: the exit
+# status must be honest on its own).
+run_tool() { bash "$ROOT/scripts/tools/ffmpeg.sh" > "$T/out" 2>&1; RC=$?; }
 
 run_tool
 for pair in linux-arm64:linuxarm64 linux-x86_64:linux64; do
@@ -89,6 +98,7 @@ for pair in linux-arm64:linuxarm64 linux-x86_64:linux64; do
         && [ -s "$D/ffmpeg-N-101-gabc123-$key-gpl.tar.xz.sha256" ] && pass || fail "$plat holds build 101 at bin/ffmpeg, stamped: $(ls -a "$D" 2>/dev/null | tr '\n' ' ') $(cat "$T/out")"
 done
 grep -q "MZ 101" "$T/tools/windows-x64/ffmpeg/bin/ffmpeg.exe" 2>/dev/null && pass || fail "windows-x64: bin/ffmpeg.exe at the top (zip flattened)"
+[ "$RC" = 0 ] && grep -q "FFmpeg download complete" "$T/out" && [ -x "$T/tools/macos-arm64/ffmpeg/ffprobe" ] && pass || fail "a clean run (macOS too) exits 0 and says complete (rc=$RC): $(tail -3 "$T/out")"
 grep -q "GET /moved/releases/" "$T/dl.log" && pass || fail "the API's redirect for the moved repository is followed"
 ! grep -q "GET /dl/latest" "$T/dl.log" && ! grep -q "N-100" "$T/dl.log" && pass || fail "the rolling 'latest' release and the older build are never fetched"
 
@@ -103,17 +113,38 @@ mk_api autobuild-2026-12-05-12-43
 # A newer build with a bad digest for linux64: ERROR, linux-x86_64 keeps its build, the others update.
 mk_build autobuild-2026-12-07-12-40 102; mk_api autobuild-2026-12-07-12-40 autobuild-2026-12-06-12-40 -- linux64
 run_tool
+[ "$RC" != 0 ] && ! grep -q "FFmpeg download complete" "$T/out" && grep -q "1 of 4 platforms missing" "$T/out" && pass || fail "a failed platform makes the run fail, never 'complete' (rc=$RC): $(tail -2 "$T/out")"
 grep -q "ERROR.*ffmpeg linux-x86_64: sha256 mismatch" "$T/out" && [ "$(cat "$T/tools/linux-x86_64/ffmpeg/.version")" = autobuild-2026-12-06-12-40 ] \
-    && "$T/tools/linux-x86_64/ffmpeg/bin/ffmpeg" | grep -q N-101 && [ ! -e "$T/tools/linux-x86_64/.ffmpeg-staging" ] && pass \
+    && "$T/tools/linux-x86_64/ffmpeg/bin/ffmpeg" | grep -q N-101 && ! ls "$T/tools/linux-x86_64/.ffmpeg-staging/"*.tar.xz >/dev/null 2>&1 && pass \
     || fail "a digest mismatch keeps the old build: $(cat "$T/out")"
 [ "$(cat "$T/tools/linux-arm64/ffmpeg/.version")" = autobuild-2026-12-07-12-40 ] && "$T/tools/linux-arm64/ffmpeg/bin/ffmpeg" | grep -q N-102 && pass || fail "the platforms that check out update to the newer build"
 
+# A plain file where the mirror's folder belongs (what the old update.sh wrote), and stale
+# .dist/ archives from the old layout: the new build replaces both.
+mk_api autobuild-2026-12-07-12-40 autobuild-2026-12-06-12-40
+rm -rf "$T/tools/linux-x86_64/ffmpeg"; echo "old single ffmpeg file" > "$T/tools/linux-x86_64/ffmpeg"
+mkdir -p "$T/tools/linux-arm64/ffmpeg/.dist"; echo corrupt > "$T/tools/linux-arm64/ffmpeg/.dist/ffmpeg-master-latest-linuxarm64-gpl.tar.xz"
+echo autobuild-2026-12-06-12-40 > "$T/tools/linux-arm64/ffmpeg/.version"
+run_tool
+[ -d "$T/tools/linux-x86_64/ffmpeg" ] && "$T/tools/linux-x86_64/ffmpeg/bin/ffmpeg" | grep -q N-102 && [ ! -e "$T/tools/linux-x86_64/ffmpeg.old.$$" ] \
+    && pass || fail "a plain file where the folder belongs is replaced by the new build: $(ls -la "$T/tools/linux-x86_64/" | tail -3)"
+[ ! -e "$T/tools/linux-arm64/ffmpeg/.dist" ] && "$T/tools/linux-arm64/ffmpeg/bin/ffmpeg" | grep -q N-102 && pass || fail "stale .dist archives from the old layout are dropped"
+! ls "$T/tools"/*/ffmpeg.old.* >/dev/null 2>&1 && pass || fail "no old mirror is left beside the new one"
+# An interrupted download resumes: a .part of the right archive is kept between runs.
+mk_build autobuild-2026-12-08-12-40 103; mk_api autobuild-2026-12-08-12-40
+A="$T/srv/dl/autobuild-2026-12-08-12-40/ffmpeg-N-103-gabc123-linux64-gpl.tar.xz"
+mkdir -p "$T/tools/linux-x86_64/.ffmpeg-staging"; head -c 100 "$A" > "$T/tools/linux-x86_64/.ffmpeg-staging/$(basename "$A").part"
+echo junk > "$T/tools/linux-x86_64/.ffmpeg-staging/other-build.tar.xz"
+: > "$T/dl.log"; run_tool
+grep -q "linux64-gpl.tar.xz HTTP/1.1\" 206" "$T/dl.log" && pass || fail "the interrupted download is resumed (a 206), not fetched again: $(grep linux64 "$T/dl.log")"
+"$T/tools/linux-x86_64/ffmpeg/bin/ffmpeg" | grep -q N-103 && [ ! -e "$T/tools/linux-x86_64/.ffmpeg-staging/other-build.tar.xz" ] && pass || fail "a staged .part resumes into the build; other staged files go"
+
 # The API down: the mirrored builds stay, no error; with nothing mirrored, an ERROR and no download.
 FFMPEG_BTBN_API="$BASE/nothing" run_tool
-grep -q "keeping build autobuild-2026-12-07-12-40" "$T/out" && ! grep -q ERROR "$T/out" && pass || fail "an API outage keeps the mirrored build quietly: $(cat "$T/out")"
+grep -q "keeping build autobuild-2026-12-08-12-40" "$T/out" && ! grep -q ERROR "$T/out" && [ "$RC" = 0 ] && pass || fail "an API outage keeps the mirrored build quietly (rc=$RC): $(cat "$T/out")"
 rm -rf "$T/tools"; : > "$T/dl.log"
 FFMPEG_BTBN_API="$BASE/nothing" run_tool
-grep -q "ERROR.*ffmpeg linux-arm64: could not read the BtbN build list" "$T/out" && ! grep -q "GET /dl/" "$T/dl.log" && pass || fail "nothing mirrored and no API: an ERROR, nothing unverified downloaded"
+grep -q "ERROR.*ffmpeg linux-arm64: could not read the BtbN build list" "$T/out" && ! grep -q "GET /dl/" "$T/dl.log" && [ "$RC" != 0 ] && pass || fail "nothing mirrored and no API: an ERROR and a failed run, nothing unverified downloaded (rc=$RC)"
 
 # Hostile answers: an asset URL outside the release and a malformed tag are ignored.
 python3 -I - "$T/srv/moved/releases/index.html" <<'PY'

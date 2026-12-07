@@ -148,7 +148,7 @@ run_all() {
         piper onnxruntime dev-cli miniforge python-standalone influxdb
         ollama vscodium godot freecad bambu-studio
         # Largest tools last
-        sd-cpp whisper-cpp llama-cpp ffmpeg blender cad-agent
+        sd-cpp whisper-cpp llama-cpp docker ffmpeg blender cad-agent
         # Content mirrors: multi-GB, resumable across refreshes; never ahead of the apps
         lastbook
     )

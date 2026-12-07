@@ -149,6 +149,42 @@ verify_git() {
     rm -f "$lst"
 }
 
+verify_docker() {
+    # The Docker mirror (#348) for THIS host: every file still matches the upstream sha256
+    # it was checked against (<file>.sha256, from scripts/tools/docker.sh), and on Linux the
+    # mirrored docker CLI, compose and buildx run offline. Only docker/docker is unpacked,
+    # into a temp dir. Nothing mirrored: nothing to check.
+    local d="$1/docker" f want got tmp out
+    [ -d "$d" ] || return 0
+    for f in "$d"/docker-*.tgz "$d"/docker-*.zip "$d"/cli-plugins/docker-compose* "$d"/cli-plugins/docker-buildx*; do
+        [ -f "$f" ] || continue
+        case "$f" in *.sha256) continue ;; esac
+        want="$(awk 'NR==1{print $1}' "$f.sha256" 2>/dev/null)"
+        if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$f" | awk '{print $1}')"
+        else got="$(shasum -a 256 "$f" 2>/dev/null | awk '{print $1}')"; fi
+        if [ -z "$want" ]; then bad "docker mirror: ${f##*/} has no .sha256 beside it (re-run scripts/tools/docker.sh)"
+        elif [ "$got" != "$want" ]; then bad "docker mirror: ${f##*/} does not match its sha256 (damaged or truncated)"
+        else chk "docker mirror: ${f##*/} matches its sha256"; fi
+    done
+    case "${1##*/}" in linux-*) ;; *) return 0 ;; esac
+    f="$(ls "$d"/docker-*.tgz 2>/dev/null | head -1)"
+    if [ -n "$f" ]; then
+        tmp="$(mktemp -d "${TMPDIR:-/tmp}/verify-docker.XXXXXX")" || return 0
+        if tar -xzf "$f" -C "$tmp" docker/docker 2>/dev/null && out="$(timeout 30 "$tmp/docker/docker" --version 2>&1 </dev/null)" \
+            && printf '%s' "$out" | grep -q '^Docker version [0-9]'; then
+            chk "tool runs: docker CLI ($(printf '%s' "$out" | awk '{print $3}' | tr -d ,))"
+        else bad "tool present but won't run: docker CLI from ${f##*/} ($(printf '%s' "$out" | head -1 | cut -c1-100))"; fi
+        rm -rf "$tmp"
+    fi
+    for f in "$d"/cli-plugins/docker-compose "$d"/cli-plugins/docker-buildx; do
+        [ -f "$f" ] || continue
+        [ -x "$f" ] || chmod +x "$f" 2>/dev/null
+        out="$(timeout 30 "$f" version 2>&1 </dev/null)"
+        if [ $? -eq 0 ] && printf '%s' "$out" | grep -qiE '(compose|buildx).*v?[0-9]+\.[0-9]+'; then chk "tool runs: ${f##*/} ($(printf '%s' "$out" | head -1 | cut -c1-60))"
+        else bad "tool present but won't run: ${f##*/} ($(printf '%s' "$out" | head -1 | cut -c1-100))"; fi
+    done
+}
+
 # Put the program a dev-stack check names into DIR and print its path; on failure print why
 # and return 1. Only the named archive members are unpacked, and only as plain files: a name
 # that is a folder brings nothing with it ('*' wildcards allowed; the first member is the
@@ -299,6 +335,7 @@ verify_local() {
     [ "$any_tool" = 0 ] && skip "no native tool binaries in $td yet"
     verify_gitea "$td"
     verify_git "$(dirname "$td")"
+    verify_docker "$td"
     verify_devstack "${td##*/}"
 
     # 1b) cad-agent's mirrored wheelhouse installs OFFLINE (pip --no-index) into a

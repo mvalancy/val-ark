@@ -95,6 +95,25 @@ run_tool
 cmp -s "$T/tools/linux-arm64/gitea/gitea" "$DL/28.10.0/gitea-28.10.0-linux-arm64" \
   && [ "$(cat "$T/tools/linux-arm64/gitea/.version")" = "28.10.0" ] && pass || fail "a new release must replace the mirrored one"
 
+# The lookup answers an OLDER release (as a fallback to the pin does): the newer mirror stays,
+# file and label, and nothing is downloaded over it (#443). Before, version_gate kept the
+# newer dir but download_file then fetched the older binary into it, under the newer label.
+printf '{"latest":{"version":"28.9.0"}}\n' > "$DL/version.json"
+: > "$T/dl.log"; run_tool; rc=$?
+cmp -s "$T/tools/linux-arm64/gitea/gitea" "$DL/28.10.0/gitea-28.10.0-linux-arm64" \
+  && [ "$(cat "$T/tools/linux-arm64/gitea/.version")" = "28.10.0" ] && ! grep -q 'GET /28.9.0/gitea-28.9.0-linux-arm64 ' "$T/dl.log" \
+  && [ "$rc" = 0 ] && pass || fail "an older release must never replace the newer mirror or its label (rc=$rc): $(grep -c GET "$T/dl.log") GETs"
+grep -q "Gitea 28.10.0" "$T/tools/linux-arm64/gitea/INSTALL.txt" && ! grep -q "28.9.0" "$T/tools/linux-arm64/gitea/INSTALL.txt" \
+  && pass || fail "the kept newer mirror's INSTALL.txt must still name 28.10.0"
+# ... even when the mirror's checksum file is gone: the newer binary must not be removed.
+mv "$T/tools/linux-arm64/gitea/gitea.sha256" "$T/sha.keep"
+printf '{"latest":{"version":"28.9.0"}}\n' > "$DL/version.json"
+run_tool
+cmp -s "$T/tools/linux-arm64/gitea/gitea" "$DL/28.10.0/gitea-28.10.0-linux-arm64" && pass \
+  || fail "a kept newer mirror with no .sha256 must keep its binary (a refused download is not a checksum failure)"
+mv "$T/sha.keep" "$T/tools/linux-arm64/gitea/gitea.sha256"
+printf '{"latest":{"version":"28.10.0"}}\n' > "$DL/version.json"
+
 # Checksum mismatch on one platform, another missing upstream: ERRORs, bad file removed,
 # the rest still mirrored (a partial run, exit 0 under strict mode).
 mk_release 28.11.0

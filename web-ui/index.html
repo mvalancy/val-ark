@@ -1691,7 +1691,7 @@ const TOOLS = [
             cli: [
                 {cmd: 'scripts/tools/git.sh', desc: 'Mirror Git for Windows (PortableGit + MinGit) and the upstream source tarball'},
                 {cmd: 'PortableGit-<version>-64-bit.7z.exe', desc: 'Windows: run it, pick a folder (e.g. C:\\PortableGit), then start git-bash.exe'},
-                {cmd: 'setx PATH "%PATH%;C:\\PortableGit\\cmd"', desc: 'Windows: put git on PATH for cmd and PowerShell'},
+                {cmd: 'set PATH=%PATH%;C:\\PortableGit\\cmd', desc: 'Windows: git in this cmd window (to keep it, add the folder under Environment Variables; setx PATH truncates long paths)'},
                 {cmd: 'make prefix=$HOME/.local NO_RUST=YesPlease NO_OPENSSL=YesPlease NO_CURL=YesPlease NO_EXPAT=YesPlease NO_GETTEXT=YesPlease NO_TCLTK=YesPlease install', desc: 'Linux/macOS: build and install the mirrored source from inside git-<version>/ (needs only a C compiler, make and zlib; drop NO_CURL/NO_EXPAT for http(s) remotes)'},
                 {cmd: 'git clone <name>.bundle', desc: 'Clone one of the Ark\'s mirrored full-history bundles'}
             ]

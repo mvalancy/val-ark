@@ -159,8 +159,10 @@ upstream publishes; the `INSTALL.txt` in each `tools/<platform>/git/` says which
   internet or an Apple developer sign-in, so the Ark cannot mirror them. A Mac that has them
   builds the source as above.
 
-`scripts/verify.sh` checks the mirror each cycle: MinGit's zip holds `cmd/git.exe`, PortableGit is
-a Windows program, and the source tarball decompresses.
+Each file keeps the upstream sha256 it was checked against beside it (`<file>.sha256`), and
+`scripts/verify.sh` re-checks it every cycle, then looks inside what it can: MinGit's zip holds
+`cmd/git.exe`, PortableGit is a Windows program, the source tarball unpacks. A file that fails a
+check never replaces the mirror it would update.
 
 ---
 

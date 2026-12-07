@@ -2099,7 +2099,7 @@ BENTO_CELLS = (   # (title, file or source, how, x, y, w, h, filling)
     ('Windows, scripts', 'MinGit-<v>-64-bit.zip', 'just git.exe: unzip, add cmd\\ to PATH', 2, 0, 1, 1, 'egg'),
     ('Any compiler', 'git-<v>.tar.xz (kernel.org)', 'a minimal make needs only zlib', 0, 1, 1, 1, 'rice'),
     ('Linux', 'the dev-toolchain .deb set', 'apt-get install git, offline', 1, 1, 1, 1, 'green'),
-    ('macOS', 'the source, with Apple\'s', 'Command Line Tools (needs a sign-in)', 2, 1, 1, 1, 'nori'),
+    ('macOS', 'the source, with Apple\'s', 'Command Line Tools (online or sign-in)', 2, 1, 1, 1, 'nori'),
 )
 
 

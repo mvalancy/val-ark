@@ -112,31 +112,41 @@ verify_gitea() {
 }
 
 verify_git() {
-    # The git mirror (#352) is intact. Its Windows files cannot run on this host, so check
-    # what can be: MinGit's zip lists cmd/git.exe, PortableGit is a Windows program (MZ),
-    # and the upstream source tarball decompresses and holds its Makefile. Nothing
-    # mirrored: nothing to check. sha256 was checked against upstream when mirrored.
-    local root="$1" w="$1/windows-x64/git" f any=0 out
-    for f in "$w"/MinGit-*-64-bit.zip; do
-        [ -f "$f" ] || continue; any=1
-        if command -v unzip >/dev/null 2>&1; then out=$(unzip -l "$f" 2>/dev/null)
-        else out=$(python3 -I -c 'import sys, zipfile; print("\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))' "$f" 2>/dev/null); fi
-        if printf '%s' "$out" | grep -q 'cmd/git\.exe'; then chk "git mirror: ${f##*/} holds cmd/git.exe"
-        else bad "git mirror: ${f##*/} is damaged (no cmd/git.exe)"; fi
+    # The git mirror (#352) is intact. Every mirrored file keeps the upstream sha256 it was
+    # checked against as <file>.sha256 (scripts/tools/git.sh); re-check it, which also
+    # catches a truncated or damaged file. Then a sanity look at what this host can read:
+    # MinGit's zip lists cmd/git.exe, PortableGit starts as a Windows program (MZ), the
+    # source tarball holds its Makefile. Listings go to a file first: verify.sh runs with
+    # pipefail, and a `tar -t | grep -q` would fail on the SIGPIPE of a good archive.
+    # Nothing mirrored: nothing to check.
+    local root="$1" w="$1/windows-x64/git" f want got lst
+    lst="$(mktemp "${TMPDIR:-/tmp}/verify-git.XXXXXX")" || return 0
+    for f in "$w"/MinGit-*-64-bit.zip "$w"/PortableGit-*-64-bit.7z.exe "$root"/sources/git-[0-9]*-src/git-[0-9]*.tar.xz; do
+        [ -f "$f" ] || continue
+        want="$(awk 'NR==1{print $1}' "$f.sha256" 2>/dev/null)"
+        if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$f" | awk '{print $1}')"
+        else got="$(shasum -a 256 "$f" 2>/dev/null | awk '{print $1}')"; fi
+        if [ -z "$want" ]; then bad "git mirror: ${f##*/} has no .sha256 beside it (re-run scripts/tools/git.sh)"; continue; fi
+        if [ "$got" != "$want" ]; then bad "git mirror: ${f##*/} does not match its sha256 (damaged or truncated)"; continue; fi
+        case "$f" in
+            *.zip)
+                : > "$lst"
+                if command -v unzip >/dev/null 2>&1; then unzip -l "$f" > "$lst" 2>/dev/null
+                elif command -v python3 >/dev/null 2>&1; then python3 -I -c 'import sys, zipfile; print("\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))' "$f" > "$lst" 2>/dev/null
+                else chk "git mirror: ${f##*/} matches its sha256 (no unzip to list it)"; continue; fi
+                if grep -q 'cmd/git\.exe' "$lst"; then chk "git mirror: ${f##*/} matches its sha256 and holds cmd/git.exe"
+                else bad "git mirror: ${f##*/} holds no cmd/git.exe"; fi ;;
+            *.exe)
+                if [ "$(head -c 2 "$f" 2>/dev/null)" = MZ ]; then chk "git mirror: ${f##*/} matches its sha256 (a Windows program)"
+                else bad "git mirror: ${f##*/} is not a Windows program"; fi ;;
+            *.tar.xz)
+                if ! command -v xz >/dev/null 2>&1; then chk "git mirror: ${f##*/} (source) matches its sha256 (no xz to list it)"; continue; fi
+                xz -dc "$f" 2>/dev/null | tar -tf - > "$lst" 2>/dev/null
+                if grep -q '^git-[0-9.]*/Makefile$' "$lst"; then chk "git mirror: ${f##*/} (source) matches its sha256 and is intact"
+                else bad "git mirror: ${f##*/} (source) does not unpack"; fi ;;
+        esac
     done
-    for f in "$w"/PortableGit-*-64-bit.7z.exe; do
-        [ -f "$f" ] || continue; any=1
-        if [ "$(head -c 2 "$f" 2>/dev/null)" = MZ ]; then chk "git mirror: ${f##*/} is a Windows program"
-        else bad "git mirror: ${f##*/} is not a Windows program (damaged)"; fi
-    done
-    for f in "$root"/sources/git-*-src/git-*.tar.xz; do
-        [ -f "$f" ] || continue; any=1
-        if command -v xz >/dev/null 2>&1 && xz -t "$f" 2>/dev/null && xz -dc "$f" 2>/dev/null | tar -t 2>/dev/null | grep -q '^git-[0-9.]*/Makefile$'; then
-            chk "git mirror: ${f##*/} (source) is intact"
-        elif ! command -v xz >/dev/null 2>&1; then skip "git mirror: xz not found, ${f##*/} not checked"
-        else bad "git mirror: ${f##*/} (source) is damaged"; fi
-    done
-    [ "$any" = 1 ] || return 0
+    rm -f "$lst"
 }
 
 # Put the program a dev-stack check names into DIR and print its path; on failure print why

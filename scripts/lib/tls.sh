@@ -127,6 +127,9 @@ _tls_info() {
     if [ -s "$dir/ca.crt" ]; then
         echo "CA      : $dir/ca.crt"
         openssl x509 -in "$dir/ca.crt" -noout -subject -enddate 2>/dev/null | sed 's/^/          /'
+        # Every Ark's CA has the same subject: the fingerprint is what tells this one apart
+        # (compare it on a client before trusting a downloaded ca.crt).
+        openssl x509 -in "$dir/ca.crt" -noout -fingerprint -sha256 2>/dev/null | sed 's/^/          /'
     else
         echo "CA      : (not generated yet)"
     fi

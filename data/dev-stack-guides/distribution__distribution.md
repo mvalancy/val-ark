@@ -2,6 +2,7 @@
 
 A container image registry: the place `docker pull` and `docker push` talk to. Offline it
 replaces Docker Hub, so every box on the LAN can pull the same images from one machine.
+**On a Val Ark:** add `registry` to `VALARK_SERVICES` (Community guide); `registry.sh status` says the rest.
 
 ## Install
 

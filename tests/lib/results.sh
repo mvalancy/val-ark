@@ -37,7 +37,9 @@ results_case() {
     case "$status" in passed) echo "  [PASS] $name";; failed) echo "  [FAIL] $name${detail:+ — $detail}";; *) echo "  [SKIP] $name${detail:+ — $detail}";; esac
 }
 
-# results_run <name> <command...> : run, time it, record pass/fail (stderr tail as detail on fail)
+# results_run <name> <command...> : run, time it, record pass/fail. On a fail the detail is the
+# first FAIL: lines (what broke; a test's last lines are often an expected-failure check) and
+# then the output's last 3 lines (the summary).
 results_run() {
     local name="$1"; shift
     local start end ms out rc
@@ -46,7 +48,7 @@ results_run() {
     end=$(date +%s%3N 2>/dev/null || echo 0)
     ms=$(( end > start ? end - start : 0 ))
     if [ "$rc" -eq 0 ]; then results_case "$name" pass "$ms"
-    else results_case "$name" fail "$ms" "$(printf '%s' "$out" | tail -3)"; fi
+    else results_case "$name" fail "$ms" "$( { printf '%s\n' "$out" | grep -a -m 8 '^FAIL' | cut -c1-400; printf '%s' "$out" | tail -3; } )"; fi
     return "$rc"
 }
 

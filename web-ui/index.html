@@ -1221,6 +1221,42 @@ const TOOLS = [
         }
     },
     {
+        id: 'docker', name: 'Docker', category: 'infrastructure', icon: 'D', iconBg: '#1d63ed', logo: 'logos/docker.svg', downloadTarget: 'docker',
+        desc: 'Static Docker engine for Linux, the CLI for macOS and Windows, plus the compose and buildx plugins: docker run with no internet',
+        screenshots: ['screenshots/docker-1.png'],
+        size: '~400 MB',
+        platforms: { jetson: 'prebuilt', ubuntu: 'prebuilt', mac: 'prebuilt', windows: 'prebuilt' },
+        downloads: {
+            source: 'https://github.com/moby/moby',
+            releases: 'https://download.docker.com/linux/static/stable/',
+            binaries: {
+                'jetson': 'tools/linux-arm64/docker/',
+                'ubuntu': 'tools/linux-x86_64/docker/',
+                'mac': 'tools/macos-arm64/docker/',
+                'windows': 'tools/windows-x64/docker/'
+            }
+        },
+        details: {
+            overview: 'Most self-hosting guides, and Coolify, n8n, Open WebUI and Milvus among them, start with docker run. Docker publishes static builds that need no package manager, so a Linux box with no internet can install the engine from the Ark: unpack the archive into /usr/local/bin, add a systemd unit, and drop the compose and buildx plugins into the CLI plugin folder; INSTALL.txt has every step, the unit file included.\n\nmacOS and Windows get the docker CLI and the same plugins: they cannot run Linux containers themselves without a VM, so the CLI drives an engine on a Linux box over ssh (DOCKER_HOST=ssh://<user>@<linux-box>). Every file is checked against the sha256 upstream publishes (download.docker.com .sha256 files, the compose and buildx checksums.txt, or GitHub\'s per-file digest where checksums.txt leaves a build out) and keeps it beside it; verify.sh re-checks the Ark\'s own platform and runs its mirrored CLI and plugins each cycle.',
+            features: [
+                'Static engine + CLI for Linux x86_64 and arm64 (Jetson, GB10): dockerd, containerd, runc, docker',
+                'The docker CLI for macOS (Apple silicon) and Windows, to drive a Linux engine over ssh',
+                'Compose and Buildx CLI plugins for all four platforms',
+                'INSTALL.txt per platform: binaries, the systemd unit, the plugin folder, the docker group',
+                'Every file checked against upstream sha256; a bad file never replaces the working mirror, and a refresh never downgrades',
+                'Images with no internet: docker load -i image.tar (scripts/lib/oci_pull.py writes those)'
+            ],
+            cli: [
+                {cmd: 'scripts/tools/docker.sh', desc: 'Mirror the static Docker builds and the compose + buildx plugins for all four platforms'},
+                {cmd: 'tar -xzf docker-<version>.tgz && sudo install -m 0755 docker/* /usr/local/bin/', desc: 'Linux: install the engine and CLI with no package manager'},
+                {cmd: 'sudo mkdir -p /usr/local/lib/docker/cli-plugins && sudo install -m 0755 cli-plugins/docker-compose cli-plugins/docker-buildx /usr/local/lib/docker/cli-plugins/', desc: 'Linux: docker compose and docker buildx (the two programs only, not their .sha256 files)'},
+                {cmd: 'sudo systemctl enable --now docker', desc: 'Linux: start it at boot (save the unit from INSTALL.txt first)'},
+                {cmd: 'export DOCKER_HOST=ssh://<user>@<linux-box>', desc: 'macOS/Windows: drive a Linux engine from the mirrored CLI'},
+                {cmd: 'docker load -i <image>.tar', desc: 'Load an image saved on the Ark, with no registry and no internet'}
+            ]
+        }
+    },
+    {
         id: 'coolify', name: 'Coolify', category: 'infrastructure', icon: 'C', iconBg: '#6b21a8', logo: 'logos/coolify.png', downloadTarget: 'coolify',
         desc: 'Self-hosted PaaS - deploy apps, databases, and services with a simple UI (Heroku/Vercel alternative)',
         size: '~200 MB',
@@ -2418,6 +2454,7 @@ const TOOL_META = {
     'comfyui': { maker: 'Comfy Org', website: 'https://www.comfy.org', license: 'GPL-3.0', licenseUrl: 'https://github.com/comfyanonymous/ComfyUI/blob/master/LICENSE' },
     'seaweedfs': { maker: 'Chris Lu / SeaweedFS', website: 'https://seaweedfs.com', license: 'Apache-2.0', licenseUrl: 'https://github.com/seaweedfs/seaweedfs/blob/master/LICENSE' },
     'syncthing': { maker: 'Syncthing Foundation', website: 'https://syncthing.net', license: 'MPL-2.0', licenseUrl: 'https://github.com/syncthing/syncthing/blob/main/LICENSE' },
+    'docker': { maker: 'Docker, Inc. and the Moby project', website: 'https://docs.docker.com/engine/install/binaries/', license: 'Apache-2.0', licenseUrl: 'https://github.com/moby/moby/blob/master/LICENSE' },
     'coolify': { maker: 'coollabs', website: 'https://coolify.io', license: 'Apache-2.0', licenseUrl: 'https://github.com/coollabsio/coolify/blob/v4.x/LICENSE' },
     'btop': { maker: 'aristocratos', website: 'https://github.com/aristocratos/btop', license: 'Apache-2.0', licenseUrl: 'https://github.com/aristocratos/btop/blob/main/LICENSE' },
     'tmux': { maker: 'tmux Project', website: 'https://github.com/tmux/tmux', license: 'ISC', licenseUrl: 'https://github.com/tmux/tmux/blob/master/COPYING' },

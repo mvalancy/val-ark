@@ -10,7 +10,7 @@ const TOOL_IDS = [
   'llama-cpp', 'whisper-cpp', 'piper-tts', 'sd-cpp', 'ffmpeg',
   'onnxruntime', 'vosk', 'bitnet', 'ollama', 'blender',
   'freecad', 'kicad', 'cad-agent', 'bambu-studio', 'godot', 'vlc', 'n8n',
-  'influxdb', 'grafana', 'milvus', 'comfyui', 'seaweedfs', 'syncthing', 'coolify',
+  'influxdb', 'grafana', 'milvus', 'comfyui', 'seaweedfs', 'syncthing', 'docker', 'coolify',
   'kiwix', 'tailscale', 'headscale', 'mosquitto', 'mqtt-explorer', 'redis',
   'chat', 'mail', 'forum', 'paste', 'gitea',
   'postgresql', 'telegraf', 'btop', 'tmux', 'git', 'helix', 'vscodium',

@@ -2153,6 +2153,154 @@ def bento(t, theme, h):
     return ''.join(p)
 
 
+STAMPS = {   # a sheet of postage stamps on an album page
+    'dark': dict(page='#1f2430', page2='#262c3a', paper='#f1e6cc', perf='#1f2430', ink='#1f2328', post='#c2410c',
+                 c0='#1d63ed', c1='#0f766e', c2='#7c3aed', c3='#b45309', c4='#be123c'),
+    'light': dict(page='#f4ecdc', page2='#ebe0c9', paper='#fffaf0', perf='#f4ecdc', ink='#1f2328', post='#c2410c',
+                  c0='#1d63ed', c1='#0f766e', c2='#7c3aed', c3='#b45309', c4='#be123c'),
+}
+STAMP_SET = (   # (platform, what it carries, how)
+    ('Linux x86_64', 'engine + CLI', 'unpack to /usr/local/bin'),
+    ('Linux arm64', 'engine + CLI', 'Jetson and GB10 too'),
+    ('macOS', 'the CLI', 'DOCKER_HOST=ssh://<linux box>'),
+    ('Windows', 'the CLI', 'DOCKER_HOST=ssh://<linux box>'),
+)
+
+
+def stamps(t, theme, h):
+    """Docker, offline: a sheet of postage stamps on an album page. One big stamp per platform,
+    each saying what it carries (Linux: the engine + CLI; macOS, Windows: the CLI that drives a
+    Linux engine over ssh), a strip of small stamps for the compose and buildx plugins, and a
+    postmark across them all: sha256 checked."""
+    c = STAMPS[theme]
+    ink = t['ink']
+    p = [f'<defs><clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath>'
+         f'<pattern id="album" width="40" height="40" patternUnits="userSpaceOnUse"><rect width="40" height="40" fill="{c["page"]}"/>'
+         f'<path d="M0 40H40" stroke="{c["page2"]}" stroke-width="2"/></pattern></defs>',
+         '<style>.stampin{animation:stampin 7s ease-in-out infinite}@keyframes stampin{0%,10%{opacity:0;transform:translate(0,-30px) rotate(-14deg)}25%,100%{opacity:.85;transform:none}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#album)"/>']
+
+    def stamp(x, y, w, hh, col, big, title, sub, note, k):
+        r = 7   # perforation holes
+        holes = ''.join(f'<circle cx="{x + i}" cy="{y}" r="{r}" fill="{c["perf"]}"/><circle cx="{x + i}" cy="{y + hh}" r="{r}" fill="{c["perf"]}"/>'
+                        for i in range(0, w + 1, 18))
+        holes += ''.join(f'<circle cx="{x}" cy="{y + j}" r="{r}" fill="{c["perf"]}"/><circle cx="{x + w}" cy="{y + j}" r="{r}" fill="{c["perf"]}"/>'
+                         for j in range(0, hh + 1, 18))
+        art = ''
+        if big:   # a container stack, in the stamp's colour
+            cx, cy = x + w / 2, y + 112
+            art = ''.join(f'<rect x="{cx - 66 + i * 46 + (23 if row else 0):.0f}" y="{cy - row * 34:.0f}" width="40" height="28" rx="3" fill="{col}" opacity="{.95 - row * .25}"/>'
+                          for row in (0, 1) for i in range(3 - row))
+            art += f'<path d="M{x + 24} {cy + 40}H{x + w - 24}" stroke="{col}" stroke-width="3"/>'
+        return (f'<g transform="rotate({(-2, 1.5, -1, 2, -1.5, 1)[k % 6]} {x + w / 2} {y + hh / 2})">'
+                f'<rect x="{x + 5}" y="{y + 7}" width="{w}" height="{hh}" fill="#000" opacity=".18"/>'
+                f'<rect x="{x}" y="{y}" width="{w}" height="{hh}" fill="{c["paper"]}"/>{holes}'
+                f'<rect x="{x + 14}" y="{y + 14}" width="{w - 28}" height="{hh - 28}" fill="none" stroke="{col}" stroke-width="3"/>'
+                f'{art}'
+                f'<text x="{x + w / 2}" y="{y + hh - (78 if big else 40)}" class="m" style="font:italic 700 {19 if big else 14}px Georgia,serif;fill:{c["ink"]}">{esc(title)}</text>'
+                f'<text x="{x + w / 2}" y="{y + hh - (54 if big else 22)}" class="m" style="font:700 {13 if big else 11}px system-ui,sans-serif;fill:{col}">{esc(sub)}</text>'
+                + (f'<text x="{x + w / 2}" y="{y + hh - 32}" class="m" style="font:11px ui-monospace,Menlo,monospace;fill:#4b5563">{esc(note)}</text>' if note else '')
+                + '</g>')
+    cols = (c['c0'], c['c1'], c['c2'], c['c3'])
+    for k, (title, sub, note) in enumerate(STAMP_SET):
+        p.append(stamp(70 + k * 270, 120, 240, 300, cols[k], True, title, sub, note, k))
+    # the plugin strip: small stamps
+    for k, (title, sub) in enumerate((('compose', 'plugin, all four'), ('buildx', 'plugin, all four'))):
+        p.append(stamp(330 + k * 230, 470, 190, 100, c['c4'] if k == 0 else c['c1'], False, title, sub, '', k + 4))
+    # the postmark across them: circle + wavy cancel lines
+    p.append(f'<g class="stampin" style="transform-origin:930px 470px"><g transform="rotate(-12 930 470)" opacity=".85">'
+             f'<circle cx="930" cy="470" r="70" fill="none" stroke="{c["post"]}" stroke-width="4"/>'
+             f'<circle cx="930" cy="470" r="58" fill="none" stroke="{c["post"]}" stroke-width="1.5"/>'
+             f'<text x="930" y="462" class="m" style="font:700 15px system-ui,sans-serif;fill:{c["post"]};letter-spacing:.08em">SHA256</text>'
+             f'<text x="930" y="484" class="m" style="font:700 15px system-ui,sans-serif;fill:{c["post"]};letter-spacing:.08em">CHECKED</text>'
+             + ''.join(f'<path d="M1000 {446 + i * 16}q20 -10 40 0t40 0t40 0" fill="none" stroke="{c["post"]}" stroke-width="3"/>' for i in range(4))
+             + '</g></g>')
+    p.append(text(600, h - 58, 'lb h m', 'docker run with no internet: the static engine for Linux, the CLI everywhere, compose + buildx')
+             + text(600, h - 34, 'cp h m', 'scripts/tools/docker.sh mirrors them; tools/<platform>/docker/INSTALL.txt has the steps, the systemd unit included'))
+    p.append('</g>')
+    return ''.join(p)
+
+
+VEND = {   # a vending machine in a hallway, seen face on
+    'dark': dict(wall='#1b2230', floor='#2a2420', body='#1d4ed8', body2='#1e3a8a', glass='#0b1220', shelf='#64748b',
+                 coil='#cbd5e1', panel='#111827', led='#4ade80', sign='#fde68a', card='#f1e6cc'),
+    'light': dict(wall='#eef2f7', floor='#cbbfa8', body='#2563eb', body2='#1e40af', glass='#e0f2fe', shelf='#94a3b8',
+                  coil='#475569', panel='#1f2937', led='#16a34a', sign='#fef3c7', card='#fffaf0'),
+}
+VEND_ITEMS = (('postgres', '#0ea5e9'), ('redis', '#ef4444'), ('nginx', '#22c55e'), ('n8n', '#f97316'),
+              ('open-webui', '#a855f7'), ('ollama', '#e5e7eb'), ('gitea', '#16a34a'), ('milvus', '#06b6d4'), ('python', '#facc15'))
+
+
+def vending(t, theme, h):
+    """The LAN registry: a vending machine seen face on. Each slot holds an image named
+    <ark>:5000/<name>; `docker pull` is the coin slot, and a pulled image drops into the tray.
+    The front is locked (read-only); it is restocked from the back with VALARK_REGISTRY_WRITABLE=1.
+    The key on the hook is the Ark's CA certificate, which each client puts in
+    /etc/docker/certs.d/<ark>:5000/. The internet's Docker Hub is crossed out."""
+    c = VEND[theme]
+    ink = t['ink']
+    fy = h - 90
+    p = [f'<defs><clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<style>.drop{animation:drop 6s ease-in infinite}@keyframes drop{0%,30%{transform:translateY(0);opacity:1}60%{transform:translateY(250px);opacity:1}61%,100%{transform:translateY(250px);opacity:0}}'
+         '.blink{animation:blink 1.4s steps(2) infinite}@keyframes blink{to{opacity:.25}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="{c["wall"]}"/>',
+         f'<rect y="{fy}" width="{W}" height="{h - fy}" fill="{c["floor"]}"/><path d="M0 {fy}H{W}" stroke="{ink}" stroke-width="2"/>']
+    # Docker Hub on the internet, crossed out
+    p.append(f'<g transform="translate(1040 160)" opacity=".85"><g fill="{t["cloud"]}" stroke="{t["cloudline"]}" stroke-width="2">'
+             f'<ellipse cx="-30" cy="8" rx="34" ry="22"/><ellipse cx="22" cy="6" rx="40" ry="26"/><ellipse cx="-2" cy="-12" rx="32" ry="24"/></g>'
+             f'<path d="M-62 -34L62 40M-62 40L62 -34" stroke="#dc2626" stroke-width="5" stroke-linecap="round"/>'
+             f'<text x="0" y="66" class="xs m h">Docker Hub: not needed</text></g>')
+    # the machine
+    mx, my, mw, mh = 330, 92, 470, fy - 92
+    p.append(f'<rect x="{mx + 8}" y="{my + 10}" width="{mw}" height="{mh}" rx="16" fill="#000" opacity=".2"/>'
+             f'<rect x="{mx}" y="{my}" width="{mw}" height="{mh}" rx="16" fill="{c["body"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="{mx + 16}" y="{my + 14}" width="{mw - 32}" height="40" rx="8" fill="{c["body2"]}"/>'
+             f'<text x="{mx + mw / 2}" y="{my + 41}" class="m" style="font:italic 700 20px Georgia,serif;fill:#fff">The Ark: registry :5000</text>')
+    gx, gy, gw, gh = mx + 22, my + 68, 300, 330
+    p.append(f'<rect x="{gx}" y="{gy}" width="{gw}" height="{gh}" rx="8" fill="{c["glass"]}" stroke="{ink}" stroke-width="2"/>')
+    for i, (name, col) in enumerate(VEND_ITEMS):
+        r_, k = divmod(i, 3)
+        x, y = gx + 18 + k * 94, gy + 18 + r_ * 104
+        coil = ''.join(f'<ellipse cx="{x + 38}" cy="{y + 66 + j * 0}" rx="{30 - j * 4}" ry="5" fill="none" stroke="{c["coil"]}" stroke-width="1.5"/>' for j in range(2))
+        box = (f'<g{" class=\"drop\"" if i == 4 else ""}><rect x="{x + 14}" y="{y + 10}" width="48" height="52" rx="5" fill="{col}" stroke="{ink}" stroke-width="1.5"/>'
+               f'<rect x="{x + 20}" y="{y + 18}" width="36" height="12" rx="2" fill="#fff" opacity=".75"/></g>')
+        p.append(f'{coil}{box}<path d="M{x} {y + 74}H{x + 80}" stroke="{c["shelf"]}" stroke-width="3"/>'
+                 f'<text x="{x + 38}" y="{y + 90}" class="m" style="font:10px ui-monospace,monospace;fill:{ink}">{esc(name)}</text>')
+    # the panel: display, the coin slot (docker pull), the lock (read-only front)
+    px, pw = gx + gw + 14, mw - gw - 58
+    p.append(f'<rect x="{px}" y="{gy}" width="{pw}" height="{gh}" rx="8" fill="{c["panel"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<rect x="{px + 10}" y="{gy + 12}" width="{pw - 20}" height="40" rx="4" fill="#022c22"/>'
+             f'<text x="{px + pw / 2}" y="{gy + 37}" class="m blink" style="font:700 12px ui-monospace,monospace;fill:{c["led"]}">READ-ONLY</text>'
+             f'<rect x="{px + pw / 2 - 26}" y="{gy + 74}" width="52" height="10" rx="5" fill="#000" stroke="{c["coil"]}" stroke-width="2"/>'
+             f'<text x="{px + pw / 2}" y="{gy + 104}" class="m" style="font:10px ui-monospace,monospace;fill:#e5e7eb">docker pull</text>'
+             f'<text x="{px + pw / 2}" y="{gy + 118}" class="m" style="font:9px ui-monospace,monospace;fill:#9ca3af">&lt;ark&gt;:5000/&lt;name&gt;</text>'
+             f'<g transform="translate({px + pw / 2} {gy + 190})"><path d="M-12 0v-12a12 12 0 0 1 24 0v12" fill="none" stroke="{c["sign"]}" stroke-width="4"/>'
+             f'<rect x="-18" y="0" width="36" height="28" rx="4" fill="{c["sign"]}"/></g>'
+             f'<text x="{px + pw / 2}" y="{gy + 250}" class="m" style="font:9.5px system-ui,sans-serif;fill:#e5e7eb">front locked:</text>'
+             f'<text x="{px + pw / 2}" y="{gy + 264}" class="m" style="font:9.5px system-ui,sans-serif;fill:#e5e7eb">no pushes</text>')
+    # the tray at the bottom
+    ty = gy + gh + 24
+    p.append(f'<rect x="{gx}" y="{ty}" width="{gw}" height="54" rx="6" fill="{c["panel"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<text x="{gx + gw / 2}" y="{ty + 33}" class="m" style="font:11px system-ui,sans-serif;fill:#9ca3af">pull here: every layer\'s digest checked</text>')
+    # the key on its hook: the CA certificate
+    p.append(f'<g transform="translate(170 300)"><path d="M0 -50v26" stroke="{ink}" stroke-width="3"/>'
+             f'<circle cx="0" cy="0" r="22" fill="none" stroke="{t["lit"]}" stroke-width="7"/>'
+             f'<path d="M0 22v62M0 62h16M0 76h12" stroke="{t["lit"]}" stroke-width="7" stroke-linecap="round"/>'
+             + text(0, 120, 'sm h m', 'the key: the Ark\'s CA')
+             + text(0, 138, 'xs h m', '/etc/docker/certs.d/<ark>:5000/ca.crt') + '</g>')
+    # the restocking door at the back, labelled
+    p.append(f'<g transform="translate(940 380)"><rect x="-90" y="-60" width="180" height="120" rx="8" fill="{c["card"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<text x="0" y="-30" class="m" style="font:italic 700 15px Georgia,serif;fill:#1f2328">Restock from the back</text>'
+             f'<text x="0" y="-6" class="m" style="font:10.5px ui-monospace,monospace;fill:#374151">VALARK_REGISTRY_</text>'
+             f'<text x="0" y="10" class="m" style="font:10.5px ui-monospace,monospace;fill:#374151">WRITABLE=1</text>'
+             f'<text x="0" y="34" class="m" style="font:italic 11px Georgia,serif;fill:#4b5563">on 127.0.0.1 only, then</text>'
+             f'<text x="0" y="48" class="m" style="font:italic 11px Georgia,serif;fill:#4b5563">lock it again</text></g>')
+    p.append(text(600, h - 50, 'lb h m', 'docker pull with no internet: the Ark serves images to the LAN, read-only, over its own TLS')
+             + text(600, h - 28, 'cp h m', 'Enable it with VALARK_SERVICES="... registry"; scripts/services/registry.sh status prints each machine\'s setup'))
+    p.append('</g>')
+    return ''.join(p)
+
+
 SCENES = {
     'voyage': dict(
         chapter='Chapter 1', title='One Ark, end to end', h=560, draw=voyage, site_chapter='The whole Ark',
@@ -2306,6 +2454,26 @@ SCENES = {
              'is checked against the sha256 upstream publishes (GitHub release digests, kernel.org sha256sums.asc). '
              'scripts/tools/git.sh mirrors it; the INSTALL.txt in each tools/<platform>/git/ says which to use.',
         used=['docs/TOOLS.md']),
+    'stamps': dict(
+        chapter='Software', title='The stamp sheet', h=660, draw=stamps,
+        desc='A sheet of postage stamps on an album page, one big stamp per platform: '
+             + '; '.join(f'{t}: {s}, {n}' for t, s, n in STAMP_SET) + '. A strip of small stamps holds the '
+             'compose and buildx plugins, for all four platforms. A postmark across the sheet reads SHA256 '
+             'CHECKED: every file is checked against the sha256 upstream publishes. scripts/tools/docker.sh '
+             'mirrors them; tools/<platform>/docker/INSTALL.txt has the steps, the systemd unit included.',
+        used=['docs/TOOLS.md']),
+    'vending': dict(
+        chapter='Community', title='The vending machine', h=700, draw=vending,
+        desc='A vending machine in a hallway, seen face on: the Ark\'s container registry on port 5000. Behind its '
+             'glass, rows of slots hold images such as ' + ', '.join(n for n, _ in VEND_ITEMS) + ' (it starts empty '
+             'until it is filled), each pulled as '
+             '<ark>:5000/<name>; the coin slot is docker pull, and a pulled image drops into the tray, every layer\'s '
+             'digest checked. The front is locked and the display reads READ-ONLY: no pushes. A card says it is '
+             'restocked from the back with VALARK_REGISTRY_WRITABLE=1, on 127.0.0.1 only, then locked again. On a '
+             'hook hangs the key, the Ark\'s CA certificate, which each client puts in /etc/docker/certs.d/<ark>:5000/. '
+             'Docker Hub on the internet is crossed out. Enable it with VALARK_SERVICES="... registry"; '
+             'scripts/services/registry.sh status prints each machine\'s setup.',
+        used=['docs/COMMUNITY.md']),
     'recipe': dict(
         chapter='Build from source', title='The recipe card', h=700, draw=recipe,
         desc='A recipe card pinned to a kitchen wall, with a pantry shelf and a stove. The card is titled GPU llama.cpp, '

@@ -48,7 +48,7 @@ a = sys.argv[1:]
 cfg = a[a.index('-c') + 1] if '-c' in a else ''
 rest = [x for i, x in enumerate(a) if x != '-c' and (i == 0 or a[i - 1] != '-c')]
 conf = open(cfg).read() if cfg else ''
-def key(k): m = re.search(r'^\s*' + k + r':\s*(\S+)', conf, re.M); return m.group(1) if m else ''
+def key(k): m = re.search(r'^\s*' + k + r':\s*(\S+)', conf, re.M); return m.group(1).strip('"') if m else ''
 db = os.path.join(os.path.dirname(cfg) or '.', 'stub-db.json')
 st = json.load(open(db)) if os.path.exists(db) else {'users': [], 'creates': 0}
 log = os.environ.get('STUB_LOG')
@@ -63,7 +63,9 @@ if rest[:1] == ['serve']:
     class H(BaseHTTPRequestHandler):
         def do_GET(self):
             b = b'{"status":"pass"}' if self.path == '/health' else b'{}'
-            self.send_response(200); self.end_headers(); self.wfile.write(b)
+            # Content-Length, as real headscale sends (curl + OpenSSL 3.5 fail on a body that ends
+            # with the connection and no TLS close_notify).
+            self.send_response(200); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
         def log_message(self, *x): pass
     s = HTTPServer((host.strip('[]'), int(port)), H)
     c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(key('tls_cert_path'), key('tls_key_path'))
@@ -97,7 +99,7 @@ run() { env VAL_ARK_CONFIG="$T/none.env" VAL_ARK_DATA="$T/data" VALARK_TOOLS_DIR
             VALARK_HEADSCALE_METRICS_PORT="$MET" VALARK_HEADSCALE_GRPC_PORT="$GRPC" STUB_LOG="$T/stub.log" \
             ${REALBIN:+VALARK_HEADSCALE_BIN="$REALBIN"} "$@" bash "$ROOT/scripts/services/headscale.sh" "${CMD[@]}"; }
 c() { CMD=("$@"); run > "$T/out" 2>&1; }
-y() { sed -n "s/^ *$1: *//p" "$T/hs/config.yaml" | head -1; }
+y() { sed -n "s/^ *$1: *//p" "$T/hs/config.yaml" | head -1 | tr -d '"'; }
 
 c start; rc=$?
 ! grep -q "No such file" "$T/out" && pass || fail "a first start must print no stray errors: $(cat "$T/out")"
@@ -225,7 +227,7 @@ fi
 # The default bind (all interfaces): the LAN IP, kept across a DHCP change (own state dir).
 cb() { CMD=("$@"); run VALARK_BIND=0.0.0.0 VALARK_HEADSCALE_DIR="$T/hs2" > "$T/out" 2>&1; }
 VALARK_LAN_IP=10.0.0.5 cb config
-z() { sed -n "s/^ *$1: *//p" "$T/hs2/config.yaml" | head -1; }
+z() { sed -n "s/^ *$1: *//p" "$T/hs2/config.yaml" | head -1 | tr -d '"'; }
 [ "$(z server_url)" = "https://10.0.0.5:$PORT" ] && [ "$(z ipv4)" = 10.0.0.5 ] && [ "$(z listen_addr)" = "0.0.0.0:$PORT" ] && pass \
     || fail "all interfaces: server_url and DERP on the LAN IP: $(z server_url) $(z ipv4) $(z listen_addr)"
 [ "$(z unix_socket)" != "$SOCK" ] && pass || fail "two state dirs must get two sockets"

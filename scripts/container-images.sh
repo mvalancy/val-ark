@@ -38,11 +38,13 @@ _safe_ref() { printf '%s' "$1" | grep -qE '^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9_][A
 _free_gb() { df -Pk "$1" 2>/dev/null | awk 'NR==2 {printf "%d", $4/1048576}'; }
 
 cmd_pull() {
-    local only="" max_gb=0
+    local only="" max_mb=0
     while [ $# -gt 0 ]; do
         case "$1" in
-            --only) only="$2"; shift 2 ;;
-            --max-gb) max_gb="$2"; shift 2 ;;
+            --only) [ -n "${2:-}" ] || { _err "--only needs an image name"; return 2; }; only="$2"; shift 2 ;;
+            --max-gb)
+                printf '%s' "${2:-}" | grep -qE '^[0-9]+(\.[0-9]+)?$' || { _err "--max-gb needs a number of GB"; return 2; }
+                max_mb=$(awk -v g="$2" 'BEGIN {printf "%d", g * 1024}'); shift 2 ;;
             *) _err "unknown option $1"; return 2 ;;
         esac
     done
@@ -53,11 +55,14 @@ cmd_pull() {
         [ -z "$only" ] || [ "$only" = "$image" ] || continue
         _safe_ref "$ref" || { _err "bad ref '${ref}' for ${image}"; bad=$((bad + 1)); continue; }
         dir="${OUT}/${ref/:/\/}"
-        if [ "$max_gb" != 0 ] && [ $((new_bytes / 1073741824)) -ge "$max_gb" ]; then _log "stopping: --max-gb ${max_gb} reached"; break; fi
+        if [ "$max_mb" != 0 ] && [ $((new_bytes / 1048576)) -ge "$max_mb" ]; then _log "stopping: --max-gb reached"; break; fi
         if [ "$(_free_gb "$OUT")" -lt $(( RESERVE_GB + ${gb%%.*} + 1 )) ]; then
             _log "stopping before ${image} (~${gb} GB): it would leave less than ${RESERVE_GB} GB free"; break
         fi
         mkdir -p "$dir" || { bad=$((bad + 1)); continue; }
+        # No ref while the archives change: an interrupted re-pull of a moving tag must not
+        # leave a new amd64 and an old arm64 for seed to tag together as one image.
+        rm -f "${dir}/ref"
         local ok=1
         for plat in $PLATFORMS; do
             arch="${plat#linux/}"
@@ -73,7 +78,7 @@ cmd_pull() {
         if [ "$ok" = 1 ]; then
             echo "$ref" > "${dir}/ref"; got=$((got + 1)); _log "${image}: ready as ${ref}"
         else
-            rm -f "${dir}/ref"; bad=$((bad + 1))   # seed skips an image with a platform missing
+            bad=$((bad + 1))   # no ref: seed skips an image with a platform missing
         fi
         done_n=$((done_n + 1))
     done < <(_rows)

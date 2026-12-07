@@ -30,14 +30,21 @@ INDEX_TYPE = "application/vnd.oci.image.index.v1+json"
 MANIFEST_TYPES = ("application/vnd.oci.image.manifest.v1+json",
                   "application/vnd.docker.distribution.manifest.v2+json")
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
-REPO = re.compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$")
+# The distribution spec's repository name grammar (separators ., _, __ and runs of -).
+REPO = re.compile(r"^[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*)*$")
 TAG = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 
 
 class Registry:
     def __init__(self, base, ca=None, timeout=600):
         self.base = base.rstrip("/")
-        self.ctx = ssl.create_default_context(cafile=ca) if base.startswith("https://") else None
+        ctx = ssl.create_default_context(cafile=ca) if base.startswith("https://") else None
+        # No proxy, ever: this talks to the Ark's own registry (127.0.0.1 or the LAN), and an
+        # http(s)_proxy set for the internet would send the pushes there.
+        handlers = [urllib.request.ProxyHandler({})]
+        if ctx:
+            handlers.append(urllib.request.HTTPSHandler(context=ctx))
+        self.opener = urllib.request.build_opener(*handlers)
         self.timeout = timeout
 
     def req(self, method, path_or_url, data=None, headers=None):
@@ -46,7 +53,7 @@ class Registry:
             raise RuntimeError("registry sent us elsewhere: %s" % url)
         r = urllib.request.Request(url, data=data, method=method, headers=headers or {})
         try:
-            with urllib.request.urlopen(r, context=self.ctx, timeout=self.timeout) as resp:
+            with self.opener.open(r, timeout=self.timeout) as resp:
                 return resp.status, dict(resp.headers), resp.read()
         except urllib.error.HTTPError as e:
             return e.code, dict(e.headers), e.read()
@@ -79,6 +86,8 @@ def load_archive(path):
     if "sha256:" + hashlib.sha256(raw).hexdigest() != d:
         raise RuntimeError("%s: manifest does not match its digest" % path)
     doc = json.loads(raw)
+    if not isinstance(doc, dict) or not isinstance(doc.get("config"), dict) or not isinstance(doc.get("layers", []), list):
+        raise RuntimeError("%s: not an image manifest" % path)
     mt = doc.get("mediaType") or m.get("mediaType") or MANIFEST_TYPES[0]
     if mt not in MANIFEST_TYPES:
         raise RuntimeError("%s: unsupported manifest type %s" % (path, mt))
@@ -88,13 +97,25 @@ def load_archive(path):
     return t, raw, doc, d, mt, plat
 
 
+HAVE = {}   # digest -> a repository this run already pushed it to (for a cross-repo mount)
+
+
 def push_blob(reg, repo, t, desc, path):
+    if not isinstance(desc, dict):
+        raise RuntimeError("%s: bad blob descriptor %r" % (path, desc))
     d, size = desc.get("digest", ""), int(desc.get("size", -1))
     if not DIGEST.match(d) or size < 0:
         raise RuntimeError("%s: bad blob descriptor %r" % (path, desc))
     st, _, _ = reg.req("HEAD", "/v2/%s/blobs/%s" % (repo, d))
     if st == 200:
         return "present"
+    # A blob pushed to another repository this run (a shared base layer): ask the registry
+    # to mount it instead of uploading it again. 201 = mounted; 202 = it starts an upload.
+    if d in HAVE and HAVE[d] != repo:
+        st, _, _ = reg.req("POST", "/v2/%s/blobs/uploads/?mount=%s&from=%s" % (repo, urllib.parse.quote(d), HAVE[d]))
+        if st == 201:
+            HAVE.setdefault(d, repo)
+            return "present"
     member = t.getmember("blobs/sha256/" + d[7:])
     if member.size != size:
         raise RuntimeError("%s: blob %s is %d bytes, the manifest says %d" % (path, d[:19], member.size, size))
@@ -110,6 +131,7 @@ def push_blob(reg, repo, t, desc, path):
         raise RuntimeError("%s: blob %s does not match its digest" % (path, d[:19]))
     if st != 201:
         raise RuntimeError("upload of %s: HTTP %s %s" % (d[:19], st, body[:200]))
+    HAVE.setdefault(d, repo)
     return "uploaded"
 
 
@@ -163,6 +185,6 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (RuntimeError, urllib.error.URLError, OSError, KeyError, ValueError, tarfile.TarError) as e:
+    except Exception as e:   # every failure is one clean line and exit 1, never a traceback
         print("oci_push: %s" % e, file=sys.stderr)
         sys.exit(1)

@@ -67,6 +67,18 @@ python3 -I "$PUSH" --registry "http://127.0.0.1:$UP" --ref x/demo:1 "$T/fx/linux
     && grep -q '"uploaded": 0, "present": 4' "$T/p2" && pass || fail "a re-push uploads nothing: $(cat "$T/p2")"
 curl -fs -H 'Accept: application/vnd.oci.image.index.v1+json' "http://127.0.0.1:$UP/v2/x/demo/manifests/1" | grep -q '"architecture": "arm64"' \
     && pass || fail "the tag is an index naming both platforms"
+python3 -I "$PUSH" --registry "http://127.0.0.1:$UP" --ref x/demo2:1 "$T/fx/linux-amd64.tar" "$T/fx/linux-arm64.tar" > "$T/pm" 2>&1 \
+    && grep -q '"uploaded": 4' "$T/pm" && pass || fail "a separate run uploads to a new repository: $(cat "$T/pm")"
+# the same blobs to two repositories in one run: the second mounts them
+python3 -I - "$PUSH" "http://127.0.0.1:$UP" "$T/fx" > "$T/pm2" 2>&1 <<'PY' && grep -q "mounted ok" "$T/pm2" && pass || fail "a shared blob is mounted, not uploaded again: $(cat "$T/pm2")"
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("oci_push", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+reg = m.Registry(sys.argv[2]); m.HAVE.clear()
+t, raw, doc, d, mt, plat = m.load_archive(sys.argv[3] + "/linux-amd64.tar")
+r1 = [m.push_blob(reg, "x/m1", t, b, "a") for b in [doc["config"]] + doc["layers"]]
+r2 = [m.push_blob(reg, "x/m2", t, b, "a") for b in [doc["config"]] + doc["layers"]]
+print("mounted ok" if r1 == ["uploaded", "uploaded"] and r2 == ["present", "present"] else (r1, r2))
+PY
 python3 -I "$PUSH" --registry "http://127.0.0.1:$UP" --ref 'Bad Ref' "$T/fx/linux-amd64.tar" > "$T/p3" 2>&1 && fail "a bad ref must be refused" || grep -q "bad --ref" "$T/p3" && pass || fail "bad ref message"
 # a corrupt archive: its layer no longer matches the digest the manifest names
 python3 -I - "$T/fx/linux-amd64.tar" "$T/fx/bad.tar" <<'PY'
@@ -89,15 +101,21 @@ rm -f "$T/up/EVIL_LOCATION"
 
 # --- 3. container-images.sh pull, from the stub upstream ----------------------------
 printf '# test list\n900|x/demo:1|demo:1|0.01|fixture\n800|x/missing:1|missing:1|0.01|not upstream\n' > "$T/list.tsv"
-pull() { env VAL_ARK_CONFIG="$T/none.env" VAL_ARK_DATA="$T/data" VALARK_CONTAINER_LIST="$T/list.tsv" VALARK_CONTAINER_DIR="$T/c" \
+C="$T/my disk's/c"   # a data root on a removable disk: a space and a quote in the path
+pull() { env VAL_ARK_CONFIG="$T/none.env" VAL_ARK_DATA="$T/data" VALARK_CONTAINER_LIST="$T/list.tsv" VALARK_CONTAINER_DIR="$C" \
              VALARK_CONTAINER_UPSTREAM="http://127.0.0.1:$UP" VALARK_CONTAINER_RESERVE_GB=0 bash "$ROOT/scripts/container-images.sh" "$@"; }
 pull pull > "$T/o1" 2>&1; rc=$?
 [ "$rc" -ne 0 ] && grep -q "x/missing:1 linux/amd64" "$T/o1" && grep -q "pulled 1 image(s), 1 failed" "$T/o1" && pass || fail "pull: one image, one honest failure (rc=$rc): $(cat "$T/o1")"
-[ "$(cat "$T/c/demo/1/ref")" = demo:1 ] && [ -s "$T/c/demo/1/linux-amd64.tar" ] && [ -s "$T/c/demo/1/linux-arm64.tar" ] && [ -s "$T/c/demo/1/linux-arm64.tar.digest" ] \
-    && [ ! -e "$T/c/missing/1/ref" ] && pass || fail "pull layout: $(find "$T/c" -type f | sed "s|$T/||" | tr '\n' ' ')"
+[ "$(cat "$C/demo/1/ref")" = demo:1 ] && [ -s "$C/demo/1/linux-amd64.tar" ] && [ -s "$C/demo/1/linux-arm64.tar" ] && [ -s "$C/demo/1/linux-arm64.tar.digest" ] \
+    && [ ! -e "$C/missing/1/ref" ] && pass || fail "pull layout: $(find "$C" -type f | sed "s|$T/||" | tr '\n' ' ')"
 pull status | grep -q "^demo:1 *ready" && pull status | grep -q "^missing:1 *not pulled" && pass || fail "status lists ready and not pulled"
 pull pull --only x/demo:1 > "$T/o2" 2>&1
-grep -q '"status": "current"' "$T/c/demo/1/.pull-amd64.log" && pass || fail "a re-pull of the same digest fetches nothing"
+grep -q '"status": "current"' "$C/demo/1/.pull-amd64.log" && grep -q '"status": "current"' "$C/demo/1/.pull-arm64.log" && [ -f "$C/demo/1/ref" ] \
+    && pass || fail "a re-pull of the same digests fetches nothing, for either platform"
+pull pull --only > "$T/o3" 2>&1; rc=$?
+[ "$rc" = 2 ] && grep -q "needs an image name" "$T/o3" && pass || fail "--only with no value is an error, not a hang (rc=$rc)"
+pull pull --max-gb 0.5x > "$T/o4" 2>&1; rc=$?
+[ "$rc" = 2 ] && pull pull --max-gb 0.5 --only x/demo:1 > "$T/o5" 2>&1 && pass || fail "--max-gb takes a number, decimals too (rc=$rc): $(cat "$T/o4" "$T/o5")"
 
 # --- 4. registry.sh seed into the Ark's registry (the stub plays the mirrored binary) -----
 DS="$T/ds/containers/distribution/distribution/v3.1.2"; mkdir -p "$DS" "$T/bin"
@@ -106,16 +124,40 @@ tar -C "$T/bin" -czf "$DS/registry_3.1.2_${ARCH}.tar.gz" registry
 ( cd "$DS" && sha256sum "registry_3.1.2_${ARCH}.tar.gz" > "registry_3.1.2_${ARCH}.tar.gz.sha256" )
 RP=$(free_port)
 reg() { env VAL_ARK_CONFIG="$T/none.env" VAL_ARK_DATA="$T/data" VALARK_DEVSTACK_DIR="$T/ds" VALARK_REGISTRY_DIR="$T/reg" \
-            VALARK_TLS_DIR="$T/tls" VALARK_BIND=0.0.0.0 VALARK_REGISTRY_BIND=127.0.0.1 VALARK_REGISTRY_PORT="$RP" bash "$ROOT/scripts/services/registry.sh" "$@"; }
+            VALARK_TLS_DIR="$T/tls" VALARK_BIND=127.0.0.1 VALARK_REGISTRY_BIND=0.0.0.0 VALARK_REGISTRY_PORT="$RP" bash "$ROOT/scripts/services/registry.sh" "$@"; }
+addr() { sed -n 's/^  addr: "\(.*\)"$/\1/p' "$T/reg/config.yml"; }
 reg start > "$T/r1" 2>&1 && pass || fail "the registry starts: $(cat "$T/r1")"
-reg seed "$T/c" > "$T/r2" 2>&1; rc=$?
+reg seed "$C" > "$T/r2" 2>&1; rc=$?
 [ "$rc" -eq 0 ] && grep -q "pushed demo:1" "$T/r2" && grep -q "seeded 1 image(s), 0 failed" "$T/r2" && pass || fail "seed pushes the pulled image (rc=$rc): $(cat "$T/r2")"
 curl -fs --cacert "$T/tls/ca.crt" -H 'Accept: application/vnd.oci.image.index.v1+json' "https://127.0.0.1:$RP/v2/demo/manifests/1" > "$T/idx" \
     && grep -q '"amd64"' "$T/idx" && grep -q '"arm64"' "$T/idx" && pass || fail "the Ark's registry serves demo:1 for both platforms: $(cat "$T/idx")"
-reg status > "$T/r3" 2>&1; grep -q "read-only" "$T/r3" && pass || fail "read-only again after seeding: $(head -1 "$T/r3")"
+reg status > "$T/r3" 2>&1
+head -1 "$T/r3" | grep -q "(read-only)$" && [ "$(addr)" = "0.0.0.0:$RP" ] && pass || fail "read-only again, on its own address, after seeding: $(head -1 "$T/r3") $(addr)"
 python3 -I "$PUSH" --registry "https://127.0.0.1:$RP" --ca "$T/tls/ca.crt" --ref demo:2 "$T/fx/linux-amd64.tar" > "$T/p5" 2>&1 \
     && fail "after seeding a push must be refused" || grep -q "HTTP 405" "$T/p5" && pass || fail "the refusal is a 405: $(cat "$T/p5")"
+# Interrupted mid-push (SIGTERM): the registry is still put back, read-only on its address.
+touch "$T/reg/data/SLOW"
+reg seed "$C" > "$T/r4" 2>&1 & SP=$!
+for _ in $(seq 1 40); do grep -q "seeding from" "$T/r4" 2>/dev/null && break; sleep 0.25; done
+sleep 1
+# $! is the subshell running reg(); signal the registry.sh seed process itself (by its pid).
+SEEDPID=$(pgrep -f -- "registry.sh seed $C" | head -1)
+[ -n "$SEEDPID" ] && kill -TERM "$SEEDPID"
+wait "$SP" 2>/dev/null
+rm -f "$T/reg/data/SLOW"
+reg status > "$T/r5" 2>&1
+head -1 "$T/r5" | grep -q "(read-only)$" && [ "$(addr)" = "0.0.0.0:$RP" ] && pass || fail "a seed killed mid-push still restores the registry: $(head -1 "$T/r5") $(addr) / $(cat "$T/r4")"
+# The seed-mode start fails: the original registry comes back, and seed says why.
+touch "$T/reg/data/FAIL_WRITABLE"
+reg seed "$C" > "$T/r6" 2>&1; rc=$?
+rm -f "$T/reg/data/FAIL_WRITABLE"
+reg status > "$T/r7" 2>&1
+[ "$rc" -ne 0 ] && grep -q "could not start the registry for seeding" "$T/r6" && head -1 "$T/r7" | grep -q "(read-only)$" \
+    && pass || fail "a failed seed start leaves the registry running as before (rc=$rc): $(head -1 "$T/r7")"
 reg stop >/dev/null 2>&1
+# A registry that was not running stays stopped after a seed.
+reg seed "$C" > "$T/r8" 2>&1
+reg status > "$T/r9" 2>&1; grep -q "^registry: stopped" "$T/r9" && pass || fail "seed must not start a registry that was not running: $(head -1 "$T/r9")"
 
 bash -n "$ROOT/scripts/container-images.sh" && python3 -m py_compile "$PUSH" && pass || fail "syntax"
 echo "container-images: $PASS passed, $FAIL failed"

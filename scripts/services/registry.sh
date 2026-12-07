@@ -31,8 +31,10 @@
 #   - seed [DIR] fills it from the image archives scripts/container-images.sh pulled
 #     (default <installers>/containers): it holds the start lock throughout, restarts the
 #     registry writable on 127.0.0.1 only, pushes every image (scripts/lib/oci_push.py: all
-#     platforms under one tag, blobs it already has skipped), then restarts it as configured.
-#     LAN pulls pause while it runs; a loop start meanwhile waits on the lock.
+#     platforms under one tag, blobs it already has skipped), then puts it back as configured
+#     (running if it was, on its own address and mode), also after a failure or a signal.
+#     LAN pulls pause while it runs. A loop start meanwhile waits 30 s for the lock and then
+#     gives up for that cycle (the loop logs "not started"); stop waits 10 s.
 #   - Enable it with VALARK_SERVICES="... registry" in .env: the loop then starts it and
 #     respawns it each cycle.
 ###############################################################################
@@ -68,6 +70,8 @@ _writable() { [ "${_REG_SEEDING:-0}" = 1 ] || _truthy "${VALARK_REGISTRY_WRITABL
 _loopback() { case "$REG_BIND" in 127.*|::1|localhost) return 0 ;; esac; return 1; }
 # The mode the running registry was started with (from its config), or nothing.
 _running_mode() { sed -n '/readonly:/{n;s/^ *enabled: *//p;}' "$CONFIG" 2>/dev/null | head -1; }
+# The address the running registry listens on (from its config), e.g. 127.0.0.1:5000.
+_running_addr() { sed -n 's/^  addr: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$CONFIG" 2>/dev/null | head -1; }
 
 _arch() {   # upstream publishes Linux builds only
     case "$(uname -s)-$(uname -m)" in
@@ -211,9 +215,13 @@ _start_locked() {
     if _is_running; then
         local want=true; _writable && want=false
         [ "${_REG_SEEDING:-0}" = 1 ] && want=seed
-        if [ "$want" != seed ] && [ "$(_running_mode)" = "$want" ]; then _log "already running (pid $(_our_pid))"; return 0; fi
-        _log "mode changed ($([ "$want" = true ] && echo 'now read-only' || echo 'now writable')): restarting"
-        cmd_stop >/dev/null
+        # Same mode AND same address: a seed interrupted mid-run (writable on 127.0.0.1) is
+        # put right by the next start even when the configured mode is writable too.
+        if [ "$want" != seed ] && [ "$(_running_mode)" = "$want" ] && [ "$(_running_addr)" = "$(_hostport "$REG_BIND" "$REG_PORT")" ]; then
+            _log "already running (pid $(_our_pid))"; return 0
+        fi
+        _log "mode or address changed ($([ "$want" = true ] && echo 'read-only' || echo writable) on $(_hostport "$REG_BIND" "$REG_PORT")): restarting"
+        _stop_unlocked >/dev/null
     fi
     rm -f "$PID_FILE"
     command -v curl >/dev/null 2>&1 || { _err "curl is needed for the health check"; return 1; }
@@ -247,11 +255,14 @@ _start_locked() {
     fi
     _err "failed to start; see $LOG_FILE"
     tail -5 "$LOG_FILE" 2>/dev/null | sed 's/^/    /' >&2
-    cmd_stop >/dev/null 2>&1
+    _stop_unlocked >/dev/null 2>&1
     return 1
 }
 
-cmd_stop() {
+# stop takes the lock (briefly), so it never kills a seed in the middle of its pushes.
+cmd_stop() { _lock 10 || { _err "a seed (or start) holds the lock; try again when it ends"; return 1; }; _stop_unlocked; }
+
+_stop_unlocked() {
     local pid i
     if ! pid="$(_our_pid)"; then _log "not running"; rm -f "$PID_FILE"; return 0; fi
     _log "stopping (pid $pid)"
@@ -285,19 +296,41 @@ cmd_status() {
     return 1
 }
 
-# seed [DIR]: push every pulled image into the registry (see the header).
+# seed [DIR]: push every pulled image into the registry (see the header). Whatever happens
+# (a push fails, a start fails, Ctrl-C, SIGTERM), the registry is put back as configured:
+# running on its own address and mode if it was running before, stopped if it was not.
+_seed_restore() {
+    [ "${_SEED_ACTIVE:-0}" = 1 ] || return 0
+    _SEED_ACTIVE=0
+    # Finish the restore whatever arrives meanwhile: a second signal mid-restart would
+    # otherwise leave the registry stopped.
+    trap '' INT TERM
+    _stop_unlocked >/dev/null 2>&1
+    _REG_SEEDING=0; REG_BIND="$_SEED_KEEP_BIND"
+    if [ "${_SEED_WAS_RUNNING:-0}" = 1 ]; then
+        _start_locked >/dev/null || _err "could not restart the registry after seeding; see $LOG_FILE"
+    fi
+}
+
 cmd_seed() {
     local dir="${1:-${INSTALLERS_DIR:-${PROJECT_ROOT}/installers}/containers}" ref imgdir n=0 bad=0 out
     [ -d "$dir" ] || { _err "no image archives in ${dir} (scripts/container-images.sh pull)"; return 1; }
     command -v python3 >/dev/null 2>&1 || { _err "python3 is needed to push images"; return 1; }
     _lock 120 || return 1
-    local was=0; _is_running && was=1
-    cmd_stop >/dev/null
-    local keep_bind="$REG_BIND"
+    _SEED_WAS_RUNNING=0; _is_running && _SEED_WAS_RUNNING=1
+    _SEED_KEEP_BIND="$REG_BIND"; _SEED_ACTIVE=1
+    trap '_seed_restore' EXIT
+    trap '_seed_restore; exit 130' INT
+    trap '_seed_restore; exit 143' TERM
+    _stop_unlocked >/dev/null
     REG_BIND=127.0.0.1; _REG_SEEDING=1
-    _start_locked >/dev/null || { _REG_SEEDING=0; REG_BIND="$keep_bind"; _err "could not start the registry for seeding"; return 1; }
+    if ! _start_locked >/dev/null; then
+        _err "could not start the registry for seeding (is 127.0.0.1:${REG_PORT} taken?)"
+        _seed_restore; return 1
+    fi
     _log "seeding from ${dir} (writable on 127.0.0.1 only while it runs)"
-    while IFS= read -r imgdir; do
+    while IFS= read -r -d '' imgdir; do
+        imgdir="${imgdir%/ref}"
         ref="$(head -1 "${imgdir}/ref" 2>/dev/null | tr -d '[:space:]')"
         printf '%s' "$ref" | grep -qE '^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9_][A-Za-z0-9_.-]*$' || { _err "bad or missing ref in ${imgdir}"; bad=$((bad + 1)); continue; }
         set -- "$imgdir"/linux-*.tar
@@ -308,18 +341,18 @@ cmd_seed() {
         else
             bad=$((bad + 1)); _err "${ref}: $(printf '%s' "$out" | tail -1)"
         fi
-    done < <(find "$dir" -name ref -type f 2>/dev/null | xargs -r -n1 dirname | sort)
-    cmd_stop >/dev/null
-    _REG_SEEDING=0; REG_BIND="$keep_bind"
-    if [ "$was" = 1 ] || [ "${VALARK_REGISTRY_SEED_START:-1}" = 1 ]; then _start_locked >/dev/null || _err "could not restart the registry after seeding"; fi
+    done < <(find "$dir" -name ref -type f -print0 2>/dev/null | sort -z)
+    _seed_restore
+    trap - EXIT INT TERM
     _log "seeded ${n} image(s), ${bad} failed"
+    [ "$n" -gt 0 ] || [ "$bad" -gt 0 ] || _log "nothing to seed in ${dir}"
     [ "$bad" -eq 0 ]
 }
 
 case "${1:-status}" in
     start)   cmd_start ;;
     stop)    cmd_stop ;;
-    restart) cmd_stop; cmd_start ;;
+    restart) cmd_stop && cmd_start ;;
     status)  cmd_status ;;
     config)  write_config && echo "$CONFIG" ;;
     seed)    cmd_seed "${2:-}" ;;

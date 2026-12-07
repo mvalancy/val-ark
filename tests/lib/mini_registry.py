@@ -25,6 +25,9 @@ if ARGS[:1] == ["serve"]:
 else:
     a = dict(zip(ARGS[::2], ARGS[1::2])); HOST = "127.0.0.1"; PORT = a["--port"]; ROOT = a["--root"]
     CERT, KEY = a.get("--cert", ""), a.get("--key", ""); RO = "--readonly" in ARGS
+# Test switches (files in ROOT): FAIL_WRITABLE = refuse to start writable; SLOW = slow uploads.
+if not RO and os.path.exists(os.path.join(ROOT, "FAIL_WRITABLE")):
+    print("mini_registry: refusing to start writable (test switch)", file=sys.stderr); sys.exit(1)
 os.makedirs(os.path.join(ROOT, "blobs"), exist_ok=True); os.makedirs(os.path.join(ROOT, "manifests"), exist_ok=True)
 UPLOADS = {}
 D = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -53,6 +56,13 @@ class H(http.server.BaseHTTPRequestHandler):
         if u and self.command in ("POST", "PUT"):
             if RO: return self.send(405, b'{"errors":[{"code":"UNSUPPORTED"}]}')
             if self.command == "POST":
+                if os.path.exists(os.path.join(ROOT, "SLOW")):
+                    import time; time.sleep(2)
+                q = dict(x.split("=", 1) for x in self.path.split("?", 1)[1].split("&") if "=" in x) if "?" in self.path else {}
+                md, mf = q.get("mount", "").replace("%3A", ":"), q.get("from", "")
+                if md and mf and self.has(mf, md):   # a cross-repository mount
+                    open(self.link(u.group(1), md), "w").close()
+                    return self.send(201, b"", {"Docker-Content-Digest": md})
                 uid = uuid.uuid4().hex; UPLOADS[uid] = True
                 if os.path.exists(os.path.join(ROOT, "EVIL_LOCATION")):   # test switch: send the client elsewhere
                     return self.send(202, b"", {"Location": "http://elsewhere.example/v2/upload/" + uid})
@@ -67,6 +77,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if not m: return self.send(404, b"{}")
         repo, kind, ref = m.groups()
         if kind == "blobs":
+            if os.path.exists(os.path.join(ROOT, "SLOW")):
+                import time; time.sleep(1)
             if self.command in ("GET", "HEAD") and self.has(repo, ref):
                 return self.send(200, open(os.path.join(ROOT, "blobs", ref[7:]), "rb").read(), {"Docker-Content-Digest": ref})
             return self.send(404 if self.command in ("GET", "HEAD") else 405, b"{}")

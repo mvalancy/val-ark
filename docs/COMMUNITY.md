@@ -509,14 +509,17 @@ itself comes from Library > Software > Docker.
   them to a bigger disk), which the librarian's `VALARK_MAX_GB` does not count.
 - **Filling it (#381):** `data/container-images.tsv` is a curated set (base images, Python, Node,
   Postgres, Redis, nginx, Vaultwarden, Gitea, Uptime Kuma, Ollama, Open WebUI, n8n, Milvus;
-  about 12 GB for both platforms, compressed). `scripts/container-images.sh pull` fetches each for
+  about 13 GB for both platforms, compressed). `scripts/container-images.sh pull` fetches each for
   linux/amd64 and linux/arm64 with `scripts/lib/oci_pull.py` (no Docker; every blob checked
   against its sha256; an image already current is not fetched again; it stops before leaving
   less than `VALARK_CONTAINER_RESERVE_GB`, default 20, free) into `<installers>/containers/`.
   Each archive also loads on its own with `docker load -i`. Then `scripts/services/registry.sh
   seed` pushes them all (`scripts/lib/oci_push.py`: both platforms under one tag, blobs the
   registry has skipped). It holds the registry's start lock throughout, runs it writable on
-  127.0.0.1 only while it pushes, and restarts it as configured; LAN pulls pause meanwhile.
+  127.0.0.1 only while it pushes, and then puts it back as configured (running on its own
+  address and mode if it was running, stopped if not), also after a failed push, Ctrl-C or a
+  SIGTERM. LAN pulls pause meanwhile; a loop start that comes along waits 30 s for the lock and
+  then skips that cycle, and `stop` waits 10 s.
   `scripts/container-images.sh status` shows what is pulled. After that, on any LAN machine:
   `docker pull <ark>:5000/postgres:17`.
 - **Tested** with registry 3.1.2 through its HTTP API (no Docker daemon on the test box): a push to

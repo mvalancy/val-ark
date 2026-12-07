@@ -31,27 +31,42 @@ download_llama_cpp() {
     local TAG; TAG=$(llama_build_tag)
     local BASE_URL="${LLAMA_DL_BASE:-https://github.com/ggml-org/llama.cpp/releases/download}/${TAG}"
 
-    # macOS arm64: prebuilt binary
-    download_and_extract "${BASE_URL}/llama-${TAG}-bin-macos-arm64.tar.gz" \
-        "$TOOLS_DIR/macos-arm64/llama-cpp" "llama.cpp macOS arm64"
+    # Prebuilt archives: version-gated on the build tag, so the weekly refresh moves an
+    # existing mirror to a new build (before #465 a folder with files was never replaced,
+    # and a b7824 mirror stayed on b7824, unable to run Qwen4).
+    llama_prebuilt() {   # PLATFORM ARCHIVE LABEL
+        local dest="$TOOLS_DIR/$1/llama-cpp"
+        version_gate "$dest" "$TAG"
+        download_and_extract "${BASE_URL}/$2" "$dest" "$3" && version_stamp "$dest" "$TAG"
+    }
+    llama_prebuilt macos-arm64 "llama-${TAG}-bin-macos-arm64.tar.gz" "llama.cpp macOS arm64"
+    llama_prebuilt windows-x64 "llama-${TAG}-bin-win-cpu-x64.zip" "llama.cpp Windows x64"
+    llama_prebuilt linux-x86_64 "llama-${TAG}-bin-ubuntu-x64.tar.gz" "llama.cpp Linux x86_64"
 
-    # Windows x64: prebuilt CPU binary
-    download_and_extract "${BASE_URL}/llama-${TAG}-bin-win-cpu-x64.zip" \
-        "$TOOLS_DIR/windows-x64/llama-cpp" "llama.cpp Windows x64"
-
-    # Linux x86_64: prebuilt binary
-    download_and_extract "${BASE_URL}/llama-${TAG}-bin-ubuntu-x64.tar.gz" \
-        "$TOOLS_DIR/linux-x86_64/llama-cpp" "llama.cpp Linux x86_64"
-
-    # Linux arm64: clone source (build from source on Jetson)
-    clone_repo "https://github.com/ggml-org/llama.cpp.git" "$TAG" \
-        "$TOOLS_DIR/linux-arm64/llama-cpp" "llama.cpp source (linux-arm64)"
+    # Source clones (arm64 builds from source with CUDA on Jetson/GB10). A clone on an older
+    # tag is moved to the new one IN PLACE (fetch + checkout): never cleared, because a CUDA
+    # build the owner compiled lives in it (build/, untracked, kept). Rebuild after a move.
+    llama_clone() {   # DEST LABEL
+        local dest="$1" have
+        have="$({ cat "${dest}/.version"; } 2>/dev/null)"
+        if [ -d "${dest}/.git" ] && [ "$have" != "$TAG" ] && ! _version_newer "$have" "$TAG"; then
+            if git -C "$dest" fetch -q --depth 1 origin "refs/tags/${TAG}:refs/tags/${TAG}" 2>/dev/null \
+                && git -C "$dest" checkout -q "$TAG" 2>/dev/null; then
+                log_info "$2: moved to ${TAG} (rebuild to use it)"
+                echo "$TAG" > "${dest}/.version"
+            else
+                log_error "$2: could not move the clone to ${TAG}"
+            fi
+            return 0
+        fi
+        clone_repo "${LLAMA_GIT_URL:-https://github.com/ggml-org/llama.cpp.git}" "$TAG" "$dest" "$2" \
+            && { [ -n "$have" ] || echo "$TAG" > "${dest}/.version"; }
+    }
+    llama_clone "$TOOLS_DIR/linux-arm64/llama-cpp" "llama.cpp source (linux-arm64)"
     cuda_build_hint "$TOOLS_DIR/linux-arm64/llama-cpp" "llama.cpp" aarch64 "-DGGML_CUDA=ON" \
-        "llama-cli, llama-server, llama-mtmd-cli"
-
+        "llama-completion, llama-cli, llama-server, llama-mtmd-cli"
     # Clone source to sources dir for web-ui detection
-    clone_repo "https://github.com/ggml-org/llama.cpp.git" "$TAG" \
-        "$PROJECT_ROOT/sources/llama.cpp" "llama.cpp source"
+    llama_clone "$PROJECT_ROOT/sources/llama.cpp" "llama.cpp source"
 
     log_success "llama.cpp download complete"
 }

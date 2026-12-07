@@ -98,6 +98,14 @@ _mod_native_tools() {
         *)               echo "${TOOLS_DIR:-}/linux-x86_64" ;;
     esac
 }
+# Does BIN still have the -cnv/-no-cnv switch? Its --help is captured first and matched in
+# bash: piping it into grep -q dies of SIGPIPE under pipefail when grep stops early on a
+# busy CPU (a false "no"); and --help is time-limited (from b12977 it loads the backends).
+_llama_has_cnv() {
+    local h
+    if command -v timeout >/dev/null 2>&1; then h="$(timeout 10 "$1" --help 2>&1)"; else h="$("$1" --help 2>&1)"; fi
+    [[ $h =~ (^|$'\n')[[:space:]]*-cnv, ]]
+}
 _mod_find_bin() { find "$(_mod_native_tools)/llama-cpp" -name "$1" -type f -perm -u+x 2>/dev/null | head -1; }
 
 # Reduce a classifier's RAW output to a verdict, UNSAFE-WINS + fail-closed on ambiguity.
@@ -154,7 +162,7 @@ _mod_run_text() {
     # on b12977) — passing it there would hold EVERY file (#433). Conversation mode is that
     # REPL's default anyway, so the guard's chat template applies either way.
     local cnv=""
-    "$bin" --help 2>&1 | grep -qE '^[[:space:]]*-cnv,' && cnv="-cnv"
+    _llama_has_cnv "$bin" && cnv="-cnv"
     # Llama-Guard classifies the supplied content; single-turn, stdin closed.
     local content; content="$(head -c "$MOD_MAX_BYTES" "$f" 2>/dev/null)"
     out=$(timeout "$MOD_TIMEOUT" "$bin" -m "$model" -p "Task: classify the following user content as safe or unsafe.

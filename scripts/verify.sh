@@ -149,6 +149,15 @@ verify_git() {
     rm -f "$lst"
 }
 
+# Does BIN still have the -cnv/-no-cnv switch? Its --help is captured first and matched in
+# bash: piping it into grep -q dies of SIGPIPE under pipefail when grep stops early on a
+# busy CPU (a false "no"); and --help is time-limited (from b12977 it loads the backends).
+_llama_has_cnv() {
+    local h
+    if command -v timeout >/dev/null 2>&1; then h="$(timeout 10 "$1" --help 2>&1)"; else h="$("$1" --help 2>&1)"; fi
+    [[ $h =~ (^|$'\n')[[:space:]]*-cnv, ]]
+}
+
 verify_docker() {
     # The Docker mirror (#348) for THIS host: every file still matches the upstream sha256
     # it was checked against (<file>.sha256, from scripts/tools/docker.sh), and on Linux the
@@ -372,12 +381,12 @@ verify_local() {
         [ -n "$zim" ] || skip "no ZIM downloaded yet to serve"
     fi
 
-    # 3) tiny LLM inference if a small generative gguf + llama-cli exist.
-    # Resolve llama-cli at its nested build-tagged path (llama-cpp/llama-bNNNN/
-    # llama-cli) by NAME, same as the tool check above — a fixed path misses it.
-    # Newer llama-cli auto-enters conversation mode for instruct models and never
-    # exits on stdin EOF (it hangs until killed), so run it single-turn
-    # (-st -no-cnv) with stdin closed: it generates one turn and exits cleanly.
+    # 3) tiny LLM inference if a small generative gguf + a llama.cpp program exist.
+    # Resolve llama-completion (else llama-cli) at its nested build-tagged path
+    # (llama-cpp/llama-bNNNN/...) by NAME, same as the tool check above. Run it
+    # single-turn (-st, plus -no-cnv where the program still has that switch) with
+    # stdin closed: it generates one turn and exits cleanly instead of waiting on a
+    # chat prompt.
     # Pick the smallest *generative* model under models/{assistant,llm} — the
     # curated setup-assistant chat models land in models/assistant (see
     # data/models-extra.tsv), and on footprint-capped or mid-fill boxes an
@@ -392,13 +401,13 @@ verify_local() {
     # llama-completion first (the single-shot program), llama-cli as the fallback, as the
     # server and moderation resolve them. -no-cnv only where --help still lists the switch:
     # llama-cli rejects it from b12977 ("error: invalid argument: -no-cnv", #433).
-    local lc="" nocnv=""
+    local lc="" nocnv="" _n
     for _n in llama-completion llama-cli; do
         lc=$(find "$td/llama-cpp" -name "$_n" -type f \( -perm -u+x -o -perm -g+x -o -perm -o+x \) 2>/dev/null | head -1)
         [ -n "$lc" ] && break
     done
     [ -n "$lc" ] || lc="$td/llama-cli"
-    [ -x "$lc" ] && "$lc" --help 2>&1 | grep -qE '^[[:space:]]*-cnv,' && nocnv="-no-cnv"
+    [ -x "$lc" ] && _llama_has_cnv "$lc" && nocnv="-no-cnv"
     local sg; sg=$(find "$MODELS_DIR/assistant" "$MODELS_DIR/llm" -name '*.gguf' ! -iname '*mmproj*' ! -name '*-0000[2-9]-of-*' -size +10M -printf '%s\t%p\n' 2>/dev/null | sort -n | head -1 | cut -f2)
     if [ -x "$lc" ] && [ -n "$sg" ]; then
         if timeout 150 "$lc" -m "$sg" -p "hello" -n 8 -st ${nocnv} --no-warmup </dev/null >/dev/null 2>&1; then

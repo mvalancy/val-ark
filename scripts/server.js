@@ -3175,12 +3175,30 @@ function _findAskExec(dir, name, depth) {
     }
     return null;
 }
-// Prefer llama-completion, fall back to llama-cli — the same pair moderation resolves.
+// Does this llama binary still have the -cnv/-no-cnv switch? From b12977 llama-cli is a
+// chat-only REPL without it: it rejects -no-cnv, and run without it, it writes its whole
+// screen (spinner, logo, menu, the echoed prompt) to stdout, which Ask would stream as the
+// answer (#465). --help is probed once per binary + mtime, time-limited.
+const _cnvCache = new Map();
+function _llamaHasCnv(bin) {
+    let key = bin;
+    try { key = bin + ':' + fs.statSync(bin).mtimeMs; } catch (_) {}
+    if (_cnvCache.has(key)) return _cnvCache.get(key);
+    let out = '';
+    try {
+        out = execFileSync(bin, ['--help'], { timeout: 10000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) { out = String(e.stdout || '') + String(e.stderr || ''); }
+    const has = /^\s*-cnv,/m.test(out);
+    _cnvCache.set(key, has);
+    return has;
+}
+// Prefer llama-completion (single-shot), fall back to llama-cli — the same pair moderation
+// resolves — but only a llama-cli that still has a single-shot mode (see above).
 function findLlamaBin() {
     const base = path.join(_askToolsDir(), _askPlatformDir(), 'llama-cpp');
     for (const name of ['llama-completion', 'llama-cli']) {
         const hit = _findAskExec(base, name);
-        if (hit) return hit;
+        if (hit && (name === 'llama-completion' || _llamaHasCnv(hit))) return hit;
     }
     return null;
 }
@@ -3307,11 +3325,10 @@ function handleAsk(req, res, body) {
     // Proven single-shot invocation (verify.sh:104 / moderation.sh): single-turn,
     // conversation mode off, stdin closed, warmup off. --no-display-prompt keeps stdout
     // to the answer only. ARGV ARRAY — no shell, ever.
-    // llama-cli (the fallback) became a chat-only REPL that REJECTS -no-cnv from b12977
-    // ("error: invalid argument: -no-cnv", #433): pass it only to llama-completion.
-    const args = ['-m', model.path, '-p', prompt, '-n', String(ASK_N_TOKENS), '-st',
-                  ...(path.basename(bin) === 'llama-cli' ? [] : ['-no-cnv']),
-                  '--no-warmup', '--no-display-prompt', '--temp', '0'];
+    // Single-turn, conversation mode off (findLlamaBin only returns a binary that has the
+    // switch: llama-completion, or an older llama-cli), stdin closed, warmup off.
+    const args = ['-m', model.path, '-p', prompt, '-n', String(ASK_N_TOKENS),
+                  '-st', '-no-cnv', '--no-warmup', '--no-display-prompt', '--temp', '0'];
 
     let child, released = false;
     const release = () => { if (released) return; released = true; askInFlight--; };

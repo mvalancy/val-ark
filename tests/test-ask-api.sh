@@ -217,20 +217,36 @@ curl -s -c "$T/cjD" -X POST -H 'Content-Type: application/json' -d '{"password":
 
 
 ###############################################################################
-# Server L — the only runtime is a llama-cli as of b12977: a chat REPL that REJECTS -no-cnv
-# (#433). Ask must leave that flag out for llama-cli and still answer.
+# Server L — the only runtime is a llama-cli as of b12977: a chat-only REPL with no -cnv
+# switch, which would stream its screen output as the answer (#465). Ask must not use it:
+# not ready, a soft reason, and never its output.
 ###############################################################################
 mkdir -p "$T/tools-cli/$PLAT/llama-cpp"
 cat > "$T/tools-cli/$PLAT/llama-cpp/llama-cli" <<'EOF'
 #!/bin/bash
-for a in "$@"; do case "$a" in -cnv|-no-cnv) echo "error: invalid argument: $a" >&2; exit 1 ;; esac; done
-echo "CLIANSWER"
+[ "$1" = --help ] && { echo "-st,   --single-turn"; exit 0; }
+echo "Loading model... REPLSCREEN"
 EOF
 chmod +x "$T/tools-cli/$PLAT/llama-cpp/llama-cli"
+# and an older llama-cli that still has the switch: used, with -no-cnv
+mkdir -p "$T/tools-oldcli/$PLAT/llama-cpp"
+cat > "$T/tools-oldcli/$PLAT/llama-cpp/llama-cli" <<'EOF'
+#!/bin/bash
+[ "$1" = --help ] && { echo "-cnv,  --conversation, -no-cnv, --no-conversation"; exit 0; }
+case " $* " in *" -no-cnv "*) echo OLDCLIANSWER ;; *) echo "missing -no-cnv" ;; esac
+EOF
+chmod +x "$T/tools-oldcli/$PLAT/llama-cpp/llama-cli"
 PL=$(free_port)
 if boot L "$PL" "$T/tools-cli" "$T/models" "$T/stateL"; then
+    S="$(curl -s --max-time 6 "http://127.0.0.1:$PL/api/status/ask")"
+    echo "$S" | grep -q '"ready":false' && pass || fail "a chat-only llama-cli is not a usable Ask runtime (got: $S)"
     O="$(curl -s -N --max-time 15 -X POST -H 'Content-Type: application/json' -d '{"question":"hello?"}' "http://127.0.0.1:$PL/api/ask")"
-    echo "$O" | grep -q 'CLIANSWER' && pass || fail "ask via llama-cli (no -no-cnv switch) must answer, not fail on the flag (got: $O)"
+    ! echo "$O" | grep -q 'REPLSCREEN' && pass || fail "Ask must never stream a REPL's screen output (got: $O)"
+fi
+PO=$(free_port)
+if boot O "$PO" "$T/tools-oldcli" "$T/models" "$T/stateO"; then
+    O="$(curl -s -N --max-time 15 -X POST -H 'Content-Type: application/json' -d '{"question":"hello?"}' "http://127.0.0.1:$PO/api/ask")"
+    echo "$O" | grep -q 'OLDCLIANSWER' && pass || fail "an older llama-cli with the switch is used, with -no-cnv (got: $O)"
 fi
 
 echo "ask-api: ${PASS} passed, ${FAIL} failed"

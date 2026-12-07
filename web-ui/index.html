@@ -204,7 +204,7 @@ const TOOLS = [
             cli: [
                 {cmd: 'llama-server -m model.gguf -ngl 999 -c 4096 --port 8080', desc: 'Start API server with full GPU offload, 4K context'},
                 {cmd: 'llama-server -m model.gguf -ngl 999 -c 8192 --parallel 4 --cont-batching', desc: 'Multi-user server with 4 parallel slots'},
-                {cmd: 'llama-cli -m model.gguf -ngl 999 -p "Hello" -n 256', desc: 'Single-shot text generation'},
+                {cmd: 'llama-completion -m model.gguf -ngl 999 -p "Hello" -n 256 -no-cnv', desc: 'Single-shot text generation (llama-cli is the interactive chat)'},
                 {cmd: 'llama-server -m model.gguf --lora adapter.gguf -ngl 999', desc: 'Load with LoRA adapter'},
                 {cmd: 'llama-quantize model-f16.gguf model-q4km.gguf Q4_K_M', desc: 'Quantize a model to Q4_K_M'}
             ],
@@ -6633,7 +6633,7 @@ function renderQuickStart() {
     html += `<div class="detail-section" style="border-color:var(--accent)">
         <h2>Stuck &amp; offline? The Ark can help you</h2>
         <p>Val Ark prioritizes <strong>Linux &amp; shell docs</strong> in the <a href="#/content" style="color:var(--accent)">Library</a> (archlinux, alpine, Ubuntu, askubuntu, unix.stackexchange, bash/git/docker) and ships a tiny <strong>setup assistant</strong> — a small chat model good at shell commands. Mirror the assistant + llama.cpp, then ask it your setup questions with no internet:</p>
-        <div class="code-block" onclick="copyText(this)"><span class="copy-hint">click to copy</span>llama-cli -m models/assistant/qwen2.5-1.5b-instruct/*.gguf -p "How do I mount a disk and set VAL_ARK_DATA on Ubuntu?"</div>
+        <div class="code-block" onclick="copyText(this)"><span class="copy-hint">click to copy</span>llama-completion -m models/assistant/qwen2.5-1.5b-instruct/*.gguf -p "How do I mount a disk and set VAL_ARK_DATA on Ubuntu?" -no-cnv</div>
         <div class="code-label">Request the assistant model + Linux docs from the Models &amp; Library pages, or <code>./scripts/librarian.sh fill</code>.</div>
     </div>`;
 

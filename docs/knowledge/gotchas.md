@@ -913,7 +913,12 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   `-cnv` and `-no-cnv` ("error: invalid argument: -cnv"), while `llama-completion` still takes
   `-st -cnv` / `-st -no-cnv`. So never hard-code the conversation switch for whichever binary
   was found: pass `-cnv`/`-no-cnv` only when that binary's `--help` lists `-cnv,` (moderation.sh,
-  verify.sh) or only to `llama-completion` (server.js Ask). Also: llama.cpp's "latest" release
+  verify.sh, Ask). That check is a heuristic that holds because b12977's `llama-cli` dropped
+  the switch from `--help` as well; b7824's `llama-cli` LISTED `-no-cnv` yet answered it with
+  "not supported by llama-cli" (exit 0), which is harmless only because every b7824 archive
+  also ships `llama-completion`, preferred everywhere. Capture `--help` into a variable and
+  match in bash (`[[ $h =~ ... ]]`), time-limited: `--help | grep -q` dies of SIGPIPE under
+  pipefail on a busy CPU (31/100 detected on one core), a false "no switch". Also: llama.cpp's "latest" release
   is now a stable `vX.Y.Z` holding only `nightly-tag.txt` (the bNNNN builds are prereleases), so
   `scripts/tools/llama-cpp.sh` reads the build tag from that file.
 - **The sweep must enumerate symlinks, and quarantine the LINK — never read through it** (#52,

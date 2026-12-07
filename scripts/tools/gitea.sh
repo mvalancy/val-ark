@@ -69,6 +69,10 @@ gitea_mirror_platform() {
     sums="${dest}/${bin}.sha256"
 
     version_gate "$dest" "$ver"
+    # A newer mirror kept by version_gate (the lookup fell back to an older pin): leave it as
+    # it is. Its checksum check and INSTALL.txt would otherwise judge or describe the older
+    # release, and could remove the newer binary (#443).
+    if version_kept_newer "$dest"; then return 0; fi
     ensure_dir "$dest"
     # download_file logs its own error (with the URL and the reason) when a fetch fails.
     download_file "${url}.sha256" "$sums" "gitea ${plat} checksum" || return 1

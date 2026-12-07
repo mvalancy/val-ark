@@ -369,14 +369,23 @@ _http_probe() {
 _version_newer() {
     case "$1" in v[0-9]*|[0-9]*) : ;; *) return 1 ;; esac
     case "$2" in v[0-9]*|[0-9]*) : ;; *) return 1 ;; esac
-    [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
+    # Compare without a leading v (sort -V ranks "v1.3" above "1.4"), and a release above its
+    # own pre-release or packaging suffix (sort -V ranks "1.0.0-rc1" and "2.7.12-1" above
+    # "1.0.0" and "2.7.12"): a wrong "newer" would keep a mirror stuck (#443).
+    local a="${1#v}" b="${2#v}"
+    [ "$a" != "$b" ] || return 1
+    case "$a" in "$b"-*) return 1 ;; esac
+    case "$b" in "$a"-*) return 0 ;; esac
+    [ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | tail -1)" = "$a" ]
 }
 # Dirs where version_gate kept a newer mirror during this run, one per line (#443).
 _VG_KEPT_NEWER=""
-# Is PATH inside a dir whose newer mirror version_gate kept?
+# Is PATH inside a dir whose newer mirror version_gate kept? (A path with /../ is never
+# treated as inside: it could point anywhere.)
 _vg_kept_newer() {
     local d
     [ -n "$_VG_KEPT_NEWER" ] || return 1
+    case "$1" in */../*|*/..) return 1 ;; esac
     while IFS= read -r d; do
         [ -n "$d" ] || continue
         case "$1" in "$d"/*) return 0 ;; esac
@@ -384,12 +393,19 @@ _vg_kept_newer() {
     return 1
 }
 
+# version_kept_newer DIR: true when version_gate kept a NEWER mirror in DIR this run. A
+# script with work after its downloads (checksum checks, an INSTALL.txt naming the version)
+# should return early on it: the downloads were refused, and that work would describe or
+# judge the older release (#443).
+version_kept_newer() { _vg_kept_newer "${1%/}/x"; }
+
 version_gate() {
     local dir="$1" ver="$2"
-    [ -n "$dir" ] && [ -n "$ver" ] || return 0
-    dir="${dir%/}"
+    while [ "${dir%/}" != "$dir" ]; do dir="${dir%/}"; done
+    [ -n "$dir" ] || return 0
     # A new decision for this dir replaces any earlier one.
     _VG_KEPT_NEWER="$(printf '%s\n' "$_VG_KEPT_NEWER" | grep -vxF -- "$dir" || true)"
+    [ -n "$ver" ] || return 0
     [ -d "$dir" ] || return 0
     local have="" content=""
     [ -f "${dir}/.version" ] && have=$(cat "${dir}/.version" 2>/dev/null)
@@ -432,6 +448,14 @@ download_and_extract() {
     local dest_dir="$2"
     local label="${3:-$(basename "$url")}"
     local strip="${4:-0}"
+
+    # A dir whose newer mirror version_gate kept: leave it (the download would be refused
+    # anyway, and a single-file archive would then look like a failed extract).
+    if version_kept_newer "$dest_dir"; then
+        log_info "Keeping the newer mirror: ${label} - skipping"
+        DOWNLOAD_SKIPPED=$((DOWNLOAD_SKIPPED + 1))
+        return 0
+    fi
 
     ensure_dir "$dest_dir"
 

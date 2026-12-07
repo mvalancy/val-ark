@@ -11,9 +11,9 @@ const TOOL_IDS = [
   'onnxruntime', 'vosk', 'bitnet', 'ollama', 'blender',
   'freecad', 'kicad', 'cad-agent', 'bambu-studio', 'godot', 'vlc', 'n8n',
   'influxdb', 'grafana', 'milvus', 'comfyui', 'seaweedfs', 'syncthing', 'coolify',
-  'kiwix', 'tailscale', 'mosquitto', 'mqtt-explorer', 'redis',
+  'kiwix', 'tailscale', 'headscale', 'mosquitto', 'mqtt-explorer', 'redis',
   'chat', 'mail', 'forum', 'paste', 'gitea',
-  'postgresql', 'telegraf', 'btop', 'tmux', 'helix', 'vscodium',
+  'postgresql', 'telegraf', 'btop', 'tmux', 'git', 'helix', 'vscodium',
   'sqlite', 'miniforge', 'python-standalone', 'dev-cli', 'claude-code',
   'audacity', 'kdenlive', 'gimp', 'inkscape', 'yt-dlp', 'open-webui', 'calibre'
 ];
@@ -529,6 +529,10 @@ const TOOL_BINARIES: Record<string, string[]> = {
   'tailscale': [
     'tools/linux-x86_64/tailscale/tailscale',
     'tools/linux-arm64/tailscale/tailscale',
+  ],
+  'headscale': [
+    'tools/linux-x86_64/headscale/headscale',
+    'tools/linux-arm64/headscale/headscale',
   ],
   'mqtt-explorer': [
     'tools/linux-x86_64/mqtt-explorer/MQTT-Explorer.AppImage',

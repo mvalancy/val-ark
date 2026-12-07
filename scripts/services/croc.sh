@@ -124,7 +124,7 @@ _ensure_credentials() {
 # unrelated process that reused the number.
 _our_pid() {
     local pid args
-    pid="$(tr -dc 0-9 < "$PID_FILE" 2>/dev/null)"
+    pid="$({ tr -dc 0-9 < "$PID_FILE"; } 2>/dev/null)"
     [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
     args="$(ps -o args= -p "$pid" 2>/dev/null)"
     case " $args " in *croc*" relay "*) echo "$pid" ;; *) return 1 ;; esac

@@ -2011,6 +2011,148 @@ def recipe(t, theme, h):
     return ''.join(p)
 
 
+SWITCH = {   # a telephone exchange: panelled wall, a walnut switchboard, brass jacks, cords
+    'dark': dict(wall='#1a2230', panel='#232d3d', board='#3a2a1e', board2='#2b1f16', face='#1d1712', brass='#c9a24a',
+                 cord0='#ef4444', cord1='#38bdf8', cord2='#a3e635', lamp='#fcd34d', lampoff='#4b3a24', card='#f1e6cc'),
+    'light': dict(wall='#efe6d4', panel='#e4d8bf', board='#8a5a34', board2='#6b4426', face='#3b2a1d', brass='#b8862b',
+                  cord0='#dc2626', cord1='#0284c7', cord2='#65a30d', lamp='#f59e0b', lampoff='#7a5c3c', card='#fffaf0'),
+}
+SWITCH_JACKS = (('laptop', '100.64.0.1'), ('phone', '100.64.0.2'), ('desktop', '100.64.0.3'), ('the Ark', '100.64.0.4'))
+
+
+def switchboard(t, theme, h):
+    """Headscale: a telephone exchange switchboard seen face on. The operator (Headscale) knows
+    every machine's line and introduces them, with patch cords; once introduced, two machines talk
+    directly (WireGuard, peer to peer), and the built-in DERP relay is the party line they fall back
+    on when no direct path works. The internet's control plane is crossed out."""
+    c = SWITCH[theme]
+    ink = t['ink']
+    p = [f'<defs><clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath>'
+         f'<pattern id="pnl" width="120" height="160" patternUnits="userSpaceOnUse"><rect width="120" height="160" fill="{c["wall"]}"/>'
+         f'<rect x="8" y="8" width="104" height="144" rx="4" fill="{c["panel"]}"/></pattern></defs>',
+         '<style>.lamp{animation:lamp 1.8s ease-in-out infinite alternate}@keyframes lamp{from{opacity:.45}to{opacity:1}}'
+         '.plug{animation:plug 6s ease-in-out infinite}@keyframes plug{0%,15%{opacity:0}30%,100%{opacity:1}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#pnl)"/>',
+         f'<rect y="{h - 80}" width="{W}" height="80" fill="{t["wood2"]}"/><rect y="{h - 84}" width="{W}" height="8" fill="{t["wood"]}"/>']
+    # the internet's control server, crossed out, top right
+    p.append(f'<g transform="translate(1040 150)" opacity=".85"><g fill="{t["cloud"]}" stroke="{t["cloudline"]}" stroke-width="2">'
+             f'<ellipse cx="-30" cy="8" rx="34" ry="22"/><ellipse cx="22" cy="6" rx="40" ry="26"/><ellipse cx="-2" cy="-12" rx="32" ry="24"/></g>'
+             f'<path d="M-62 -34L62 40M-62 40L62 -34" stroke="{c["cord0"]}" stroke-width="5" stroke-linecap="round"/>'
+             f'<text x="0" y="66" class="xs m h">the internet control server:</text><text x="0" y="81" class="xs m h">not needed</text></g>')
+    # the switchboard
+    bx, by, bw, bh = 300, 104, 600, 420
+    p.append(f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="12" fill="{c["board"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="{bx + 18}" y="{by + 16}" width="{bw - 36}" height="48" rx="6" fill="{c["board2"]}" stroke="{c["brass"]}" stroke-width="1.5"/>'
+             f'<text x="{bx + bw / 2}" y="{by + 48}" class="m" style="font:italic 700 22px Georgia,serif;fill:{c["brass"]}">The Ark: Headscale exchange</text>'
+             f'<rect x="{bx + 18}" y="{by + 80}" width="{bw - 36}" height="250" rx="6" fill="{c["face"]}"/>')
+    # one jack per machine: a lamp, a brass socket, a name card with its tailnet address
+    jx = [bx + 90 + k * 140 for k in range(len(SWITCH_JACKS))]
+    jy = by + 230
+    for k, (name, ip) in enumerate(SWITCH_JACKS):
+        x = jx[k]
+        p.append(f'<circle cx="{x}" cy="{by + 112}" r="11" fill="{c["lamp"]}" class="lamp" style="animation-delay:{k * .4:.1f}s"/>'
+                 f'<text x="{x}" y="{by + 142}" class="m" style="font:10px system-ui,sans-serif;fill:{c["card"]}">online</text>'
+                 f'<circle cx="{x}" cy="{jy}" r="15" fill="{c["brass"]}" stroke="{ink}" stroke-width="2"/><circle cx="{x}" cy="{jy}" r="6" fill="{c["face"]}"/>'
+                 f'<rect x="{x - 56}" y="{jy + 34}" width="112" height="44" rx="3" fill="{c["card"]}" stroke="{c["brass"]}" stroke-width="1.5"/>'
+                 f'<text x="{x}" y="{jy + 53}" class="m" style="font:italic 700 14px Georgia,serif;fill:#1f2328">{esc(name)}</text>'
+                 f'<text x="{x}" y="{jy + 70}" class="m" style="font:11px ui-monospace,monospace;fill:#374151">{ip}</text>')
+    # patch cords: the operator connects laptop-desktop and phone-the Ark
+    for (a, b), col, d in (((0, 2), c['cord0'], 0), ((1, 3), c['cord1'], 2.5)):
+        x1, x2 = jx[a], jx[b]
+        p.append(f'<path d="M{x1} {jy}C{x1} {jy - 76} {x2} {jy - 76} {x2} {jy}" fill="none" stroke="{col}" stroke-width="5" '
+                 f'stroke-linecap="round" class="plug" style="animation-delay:{d}s"/>')
+    # the DERP party line: a jack on the side, labelled
+    p.append(f'<g transform="translate({bx + bw - 70} {by + 372})"><rect x="-58" y="-24" width="116" height="48" rx="6" fill="{c["board2"]}" stroke="{c["brass"]}" stroke-width="1.5"/>'
+             f'<text x="0" y="-4" class="m" style="font:700 12px system-ui,sans-serif;fill:{c["brass"]}">DERP relay</text>'
+             f'<text x="0" y="13" class="m" style="font:10px system-ui,sans-serif;fill:{c["card"]}">the party line</text></g>')
+    # the key hook: a reusable join key
+    p.append(f'<g transform="translate({bx + 70} {by + 372})"><path d="M0 -22v10" stroke="{c["brass"]}" stroke-width="3"/>'
+             f'<circle cx="0" cy="0" r="12" fill="none" stroke="{c["brass"]}" stroke-width="4"/>'
+             f'<path d="M12 0h34M36 0v10M44 0v8" stroke="{c["brass"]}" stroke-width="4" stroke-linecap="round"/>'
+             f'<text x="90" y="-2" class="m" style="font:10px system-ui,sans-serif;fill:{c["card"]}">authkey: a reusable</text>'
+             f'<text x="90" y="12" class="m" style="font:10px system-ui,sans-serif;fill:{c["card"]}">key, valid 24h</text></g>')
+    # below: two machines, once introduced, talking directly
+    fy = h - 84
+    for lx, who in ((70, 'laptop'), (1010, 'desktop')):
+        p.append(f'<rect x="{lx - 30}" y="{fy - 34}" width="180" height="12" rx="3" fill="{t["wood"]}" stroke="{ink}" stroke-width="2"/>'
+                 f'<path d="M{lx - 18} {fy - 22}V{fy}M{lx + 138} {fy - 22}V{fy}" stroke="{ink}" stroke-width="4"/>'
+                 + laptop(lx, fy - 125, 120, t) + text(lx + 60, fy - 141, 'lb h m', who))
+    direct = f'M196 {fy - 75}C420 {fy - 20} 780 {fy - 20} 1004 {fy - 75}'
+    p.append(f'<path d="{direct}" fill="none" stroke="{c["cord0"]}" stroke-width="2.5" stroke-dasharray="8 6"/>'
+             + text(600, fy - 62, 'sm h m', 'then they talk directly: WireGuard, peer to peer, encrypted end to end'))
+    for k in range(2):
+        p.append(f'<circle r="6" fill="{c["lamp"]}" class="go" style="offset-path:path(\'{direct}\');animation-duration:5s;animation-delay:{k * 2.5}s"/>')
+    p.append(text(600, h - 50, 'lb h m', 'The Tailscale apps the Ark mirrors log in here instead: a private mesh VPN with no internet')
+             + text(600, h - 28, 'cp h m', 'Enable it with VALARK_SERVICES="... headscale"; scripts/services/headscale.sh authkey prints the tailscale up command'))
+    p.append('</g>')
+    return ''.join(p)
+
+
+BENTO = {   # a lacquered lunch box seen from straight above, on a wooden table
+    'dark': dict(table='#3a2a1e', table2='#33251a', box='#7f1d1d', box2='#5b1515', rim='#c9a24a', cell='#1c2330',
+                 rice='#e9e4d4', nori='#1f2a1f', egg='#f2c14e', salmon='#f08a5d', green='#7cb342', card='#f1e6cc'),
+    'light': dict(table='#d9b98f', table2='#cfad80', box='#b91c1c', box2='#991b1b', rim='#b8862b', cell='#fff8ec',
+                  rice='#fffdf6', nori='#2e3b2e', egg='#f6c445', salmon='#f4895f', green='#7cb342', card='#fffaf0'),
+}
+BENTO_CELLS = (   # (title, file or source, how, x, y, w, h, filling)
+    ('Windows', 'PortableGit-<v>-64-bit.7z.exe', 'run it, pick a folder: git, Git Bash, GUI', 0, 0, 2, 1, 'salmon'),
+    ('Windows, scripts', 'MinGit-<v>-64-bit.zip', 'just git.exe: unzip, add cmd\\ to PATH', 2, 0, 1, 1, 'egg'),
+    ('Any compiler', 'git-<v>.tar.xz (kernel.org)', 'a minimal make needs only zlib', 0, 1, 1, 1, 'rice'),
+    ('Linux', 'the dev-toolchain .deb set', 'apt-get install git, offline', 1, 1, 1, 1, 'green'),
+    ('macOS', 'the source, with Apple\'s', 'Command Line Tools (online or sign-in)', 2, 1, 1, 1, 'nori'),
+)
+
+
+def bento(t, theme, h):
+    """Git for every machine: a bento box seen from straight above. Each compartment is one way
+    to get git with no internet: PortableGit and MinGit for Windows, the upstream source for any
+    box with a compiler, the dev-toolchain .deb set for Linux, and the source again for a Mac that
+    has Apple's Command Line Tools. Every file was checked against upstream's sha256."""
+    c = BENTO[theme]
+    ink = t['ink']
+    p = [f'<defs><clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath>'
+         f'<pattern id="grain" width="240" height="40" patternUnits="userSpaceOnUse"><rect width="240" height="40" fill="{c["table"]}"/>'
+         f'<path d="M0 12C60 6 120 18 240 10M0 30C80 24 160 36 240 28" fill="none" stroke="{c["table2"]}" stroke-width="3"/></pattern></defs>',
+         '<style>.steam{animation:steam 4s ease-out infinite}@keyframes steam{0%{opacity:0;transform:translateY(6px)}40%{opacity:.7}100%{opacity:0;transform:translateY(-22px)}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#grain)"/>']
+    bx, by, bw, bh = 150, 120, 900, 470
+    p.append(f'<rect x="{bx + 10}" y="{by + 14}" width="{bw}" height="{bh}" rx="26" fill="#000" opacity=".25"/>'
+             f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="26" fill="{c["box"]}" stroke="{ink}" stroke-width="2.5"/>'
+             f'<rect x="{bx + 10}" y="{by + 10}" width="{bw - 20}" height="{bh - 20}" rx="20" fill="none" stroke="{c["rim"]}" stroke-width="2"/>')
+    cw, ch, pad = (bw - 40) / 3, (bh - 40) / 2, 10
+    for k, (title, f, how, gx, gy, gw, gh, fill) in enumerate(BENTO_CELLS):
+        x, y = bx + 20 + gx * cw + pad / 2, by + 20 + gy * ch + pad / 2
+        w, hh = gw * cw - pad, gh * ch - pad
+        p.append(f'<rect x="{x:.0f}" y="{y:.0f}" width="{w:.0f}" height="{hh:.0f}" rx="12" fill="{c["cell"]}" stroke="{c["box2"]}" stroke-width="4"/>')
+        # the food: a few pieces in the compartment's colour, top left
+        for j in range(3):
+            fx, fy = x + 34 + j * 30, y + 38 + (j % 2) * 8
+            if fill == 'rice':
+                p.append(f'<ellipse cx="{fx:.0f}" cy="{fy:.0f}" rx="14" ry="10" fill="{c["rice"]}" stroke="{ink}" stroke-width="1"/>')
+            elif fill == 'nori':
+                p.append(f'<rect x="{fx - 12:.0f}" y="{fy - 10:.0f}" width="24" height="20" rx="3" fill="{c["nori"]}" stroke="{ink}" stroke-width="1"/>'
+                         f'<ellipse cx="{fx:.0f}" cy="{fy:.0f}" rx="7" ry="6" fill="{c["rice"]}"/>')
+            elif fill == 'green':
+                p.append(f'<path d="M{fx - 12:.0f} {fy + 8:.0f}Q{fx:.0f} {fy - 18:.0f} {fx + 12:.0f} {fy + 8:.0f}Z" fill="{c["green"]}" stroke="{ink}" stroke-width="1"/>')
+            else:
+                p.append(f'<rect x="{fx - 13:.0f}" y="{fy - 9:.0f}" width="26" height="18" rx="6" fill="{c[fill]}" stroke="{ink}" stroke-width="1"/>')
+        # the label card tucked in the compartment
+        lx, ly = x + 16, y + hh - 112
+        p.append(f'<rect x="{lx:.0f}" y="{ly:.0f}" width="{w - 32:.0f}" height="96" rx="6" fill="{c["card"]}" stroke="{c["rim"]}" stroke-width="1.5"/>'
+                 f'<text x="{lx + 14:.0f}" y="{ly + 28:.0f}" style="font:italic 700 18px Georgia,serif;fill:#1f2328">{esc(title)}</text>'
+                 f'<text x="{lx + 14:.0f}" y="{ly + 52:.0f}" style="font:12px ui-monospace,Menlo,monospace;fill:#374151">{esc(f)}</text>'
+                 f'<text x="{lx + 14:.0f}" y="{ly + 76:.0f}" style="font:italic 12.5px Georgia,serif;fill:#4b5563">{esc(how)}</text>')
+    # steam over the box (animated; the scene is complete without it), and chopsticks
+    p.append(''.join(f'<path d="M{430 + k * 170} {by - 8}q-8 -14 0 -28q8 -14 0 -28" fill="none" stroke="{t["muted"]}" stroke-width="2.5" '
+                     f'stroke-linecap="round" class="steam" style="animation-delay:{k * 1.1:.1f}s"/>' for k in range(3)))
+    p.append(f'<g transform="rotate(-8 1110 360)"><rect x="1090" y="140" width="10" height="420" rx="4" fill="{t["wood"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<rect x="1112" y="150" width="10" height="410" rx="4" fill="{t["wood"]}" stroke="{ink}" stroke-width="1.5"/></g>')
+    p.append(text(600, h - 58, 'lb h m', 'One git for every machine, no internet: every mirrored file checked against upstream\'s sha256')
+             + text(600, h - 34, 'cp h m', 'scripts/tools/git.sh mirrors it; the INSTALL.txt in each tools/<platform>/git/ says which to use'))
+    p.append('</g>')
+    return ''.join(p)
+
+
 SCENES = {
     'voyage': dict(
         chapter='Chapter 1', title='One Ark, end to end', h=560, draw=voyage, site_chapter='The whole Ark',
@@ -2146,6 +2288,24 @@ SCENES = {
              'internet\'s public relay is crossed out: not needed. Enable it with VALARK_SERVICES="... croc"; '
              'scripts/services/croc.sh creds prints the address and password.',
         used=['docs/COMMUNITY.md']),
+    'switchboard': dict(
+        chapter='Community', title='The exchange', h=700, draw=switchboard,
+        desc='A telephone exchange switchboard seen face on: the Ark running Headscale, the control server Tailscale '
+             'clients log in to. Each machine has a lit "online" lamp, a brass jack and a name card with its tailnet address ('
+             + ', '.join(f'{n} {ip}' for n, ip in SWITCH_JACKS) + '). The operator connects them with patch cords; '
+             'a reusable join key (authkey, valid 24h) hangs on a hook, and a side jack is the built-in DERP relay, the '
+             'party line machines fall back on when no direct path works. Below, a laptop and a desktop, once introduced, '
+             'talk directly: WireGuard, peer to peer, encrypted end to end. Up in the corner the internet control server '
+             'is crossed out: not needed. Enable it with VALARK_SERVICES="... headscale"; scripts/services/headscale.sh '
+             'authkey prints the tailscale up command.',
+        used=['docs/COMMUNITY.md']),
+    'bento': dict(
+        chapter='Software', title='The lunch box', h=700, draw=bento,
+        desc='A lacquered bento box seen from straight above on a wooden table, one compartment for each way to get git '
+             'with no internet: ' + '; '.join(f'{t}: {f}, {how}' for t, f, how, *_ in BENTO_CELLS) + '. Every file '
+             'is checked against the sha256 upstream publishes (GitHub release digests, kernel.org sha256sums.asc). '
+             'scripts/tools/git.sh mirrors it; the INSTALL.txt in each tools/<platform>/git/ says which to use.',
+        used=['docs/TOOLS.md']),
     'recipe': dict(
         chapter='Build from source', title='The recipe card', h=700, draw=recipe,
         desc='A recipe card pinned to a kitchen wall, with a pantry shelf and a stove. The card is titled GPU llama.cpp, '

@@ -143,7 +143,7 @@ run_all() {
         # Small/fast tools first
         bitnet claude-code kicad vlc n8n milvus coolify comfyui mosquitto tmux
         # Medium tools
-        vosk btop helix sqlite kiwix mqtt-explorer tailscale syncthing redis postgresql
+        vosk btop git helix sqlite kiwix mqtt-explorer tailscale headscale syncthing redis postgresql
         # Larger tools
         piper onnxruntime dev-cli miniforge python-standalone influxdb
         ollama vscodium godot freecad bambu-studio

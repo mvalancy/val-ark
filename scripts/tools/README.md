@@ -106,7 +106,9 @@ GPU-accelerated tools (`llama-cpp`, `whisper-cpp`, `sd-cpp`, `bitnet`) ship preb
 | `seaweedfs.sh` | SeaweedFS | linux-arm64, linux-x86_64, macos-arm64, windows-x64 |
 | `sqlite.sh` | SQLite | linux-arm64, linux-x86_64, windows-x64 |
 | `syncthing.sh` | Syncthing | linux-arm64, linux-x86_64, macos-arm64, windows-x64 |
+| `git.sh` | Git (PortableGit + MinGit for Windows, upstream source + build hints for Linux/macOS) | windows-x64, sources; hints for linux-arm64, linux-x86_64, macos-arm64 |
 | `tailscale.sh` | Tailscale | linux-arm64, linux-x86_64, macos-arm64, windows-x64 |
+| `headscale.sh` | Headscale (Tailscale control server, run on the Ark by `scripts/services/headscale.sh`) | linux-arm64, linux-x86_64, macos-arm64 (no Windows server build) |
 | `telegraf.sh` | Telegraf | linux-arm64, linux-x86_64, macos-arm64, windows-x64 |
 | `tmux.sh` | tmux | linux-arm64, linux-x86_64, macos-arm64 |
 | `vlc.sh` | VLC | linux-arm64, linux-x86_64, macos-arm64, windows-x64 |

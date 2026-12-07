@@ -149,11 +149,17 @@ _mod_run_text() {
     [ -x "$bin" ] || return 3
     model=$(find "${MODELS_DIR:-}/safety" -iname '*guard*.gguf' -size +10M 2>/dev/null | head -1)
     [ -n "$model" ] || return 3
+    # -cnv only where the binary still has it: llama-completion does (b7824, b12977), but
+    # llama-cli dropped it when it became a chat-only REPL ("error: invalid argument: -cnv"
+    # on b12977) — passing it there would hold EVERY file (#433). Conversation mode is that
+    # REPL's default anyway, so the guard's chat template applies either way.
+    local cnv=""
+    "$bin" --help 2>&1 | grep -qE '^[[:space:]]*-cnv,' && cnv="-cnv"
     # Llama-Guard classifies the supplied content; single-turn, stdin closed.
     local content; content="$(head -c "$MOD_MAX_BYTES" "$f" 2>/dev/null)"
     out=$(timeout "$MOD_TIMEOUT" "$bin" -m "$model" -p "Task: classify the following user content as safe or unsafe.
 Content: ${content}
-Answer only: safe or unsafe." -n 16 -st -cnv --no-warmup --no-display-prompt --temp 0 </dev/null 2>/dev/null) || return 4
+Answer only: safe or unsafe." -n 16 -st ${cnv} --no-warmup --no-display-prompt --temp 0 </dev/null 2>/dev/null) || return 4
     printf '%s' "$out"
 }
 

@@ -3307,8 +3307,11 @@ function handleAsk(req, res, body) {
     // Proven single-shot invocation (verify.sh:104 / moderation.sh): single-turn,
     // conversation mode off, stdin closed, warmup off. --no-display-prompt keeps stdout
     // to the answer only. ARGV ARRAY — no shell, ever.
-    const args = ['-m', model.path, '-p', prompt, '-n', String(ASK_N_TOKENS),
-                  '-st', '-no-cnv', '--no-warmup', '--no-display-prompt', '--temp', '0'];
+    // llama-cli (the fallback) became a chat-only REPL that REJECTS -no-cnv from b12977
+    // ("error: invalid argument: -no-cnv", #433): pass it only to llama-completion.
+    const args = ['-m', model.path, '-p', prompt, '-n', String(ASK_N_TOKENS), '-st',
+                  ...(path.basename(bin) === 'llama-cli' ? [] : ['-no-cnv']),
+                  '--no-warmup', '--no-display-prompt', '--temp', '0'];
 
     let child, released = false;
     const release = () => { if (released) return; released = true; askInFlight--; };

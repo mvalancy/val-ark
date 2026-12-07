@@ -909,6 +909,13 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   the text AFTER its last occurrence, so an echoing build degrades to hold, never to mass
   false-positives (and never to allow). Flag support differs per binary in the SAME build — test
   each binary's argv against the mirrored build, not just "llama.cpp".
+  **Then b12977 (v1.1.1, #433) changed it again:** `llama-cli` is chat-only and rejects BOTH
+  `-cnv` and `-no-cnv` ("error: invalid argument: -cnv"), while `llama-completion` still takes
+  `-st -cnv` / `-st -no-cnv`. So never hard-code the conversation switch for whichever binary
+  was found: pass `-cnv`/`-no-cnv` only when that binary's `--help` lists `-cnv,` (moderation.sh,
+  verify.sh) or only to `llama-completion` (server.js Ask). Also: llama.cpp's "latest" release
+  is now a stable `vX.Y.Z` holding only `nightly-tag.txt` (the bNNNN builds are prereleases), so
+  `scripts/tools/llama-cpp.sh` reads the build tag from that file.
 - **The sweep must enumerate symlinks, and quarantine the LINK — never read through it** (#52,
   adversarial-review). `find -H "$d" -type f` skips every symlink found during traversal (with `-H`
   they aren't followed → they fail `-type f`), so a store `innocent.txt → /outside/flagged` was

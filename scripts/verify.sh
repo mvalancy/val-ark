@@ -389,15 +389,23 @@ verify_local() {
     # text-generate (false FAIL); the >10M filter also skips zero-byte/stub
     # ggufs. Cold loads off NTFS are slow, hence the generous timeout; the fast
     # inference path is the fleet GPU.
-    local lc; lc=$(find "$td/llama-cpp" -name 'llama-cli' -type f \( -perm -u+x -o -perm -g+x -o -perm -o+x \) 2>/dev/null | head -1)
+    # llama-completion first (the single-shot program), llama-cli as the fallback, as the
+    # server and moderation resolve them. -no-cnv only where --help still lists the switch:
+    # llama-cli rejects it from b12977 ("error: invalid argument: -no-cnv", #433).
+    local lc="" nocnv=""
+    for _n in llama-completion llama-cli; do
+        lc=$(find "$td/llama-cpp" -name "$_n" -type f \( -perm -u+x -o -perm -g+x -o -perm -o+x \) 2>/dev/null | head -1)
+        [ -n "$lc" ] && break
+    done
     [ -n "$lc" ] || lc="$td/llama-cli"
+    [ -x "$lc" ] && "$lc" --help 2>&1 | grep -qE '^[[:space:]]*-cnv,' && nocnv="-no-cnv"
     local sg; sg=$(find "$MODELS_DIR/assistant" "$MODELS_DIR/llm" -name '*.gguf' ! -iname '*mmproj*' ! -name '*-0000[2-9]-of-*' -size +10M -printf '%s\t%p\n' 2>/dev/null | sort -n | head -1 | cut -f2)
     if [ -x "$lc" ] && [ -n "$sg" ]; then
-        if timeout 150 "$lc" -m "$sg" -p "hello" -n 8 -st -no-cnv --no-warmup </dev/null >/dev/null 2>&1; then
+        if timeout 150 "$lc" -m "$sg" -p "hello" -n 8 -st ${nocnv} --no-warmup </dev/null >/dev/null 2>&1; then
             chk "llama.cpp inference works ($(basename "$sg"))"
         else bad "llama.cpp inference failed on $(basename "$sg")"; fi
     else
-        skip "llama-cli or a small generative gguf not available for inference check"
+        skip "llama.cpp (llama-completion or llama-cli) or a small generative gguf not available for inference check"
     fi
 
     # 4) web API health — validate it's ACTUALLY the Val Ark server (a bare 200

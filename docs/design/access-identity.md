@@ -78,6 +78,13 @@ In Open mode a neighbour can read and download everything already on the box. Wh
 
 The choice is saved as `requests` in `state/settings.json` (`POST /api/setup/requests`, admin-only; each change is written to the server log). `VALARK_REQUESTS=admin` (or `anyone`) in the environment or `.env` overrides it and locks the toggle, for a box run as a shared base station. `/api/auth/status` reports `requests`, `requestsLocked` and `canRequest` for the caller.
 
+What a visitor who can't start downloads sees (the admin sees everything): no "Mirror", "Mirror all platforms" or "Use Mirror on this page" wording; a tool's Download section lists only the platforms whose files are on the box; no "Add more" catalog on the Library or Models pages; no "Run self-heal" on the Health page (`POST /api/maintenance/repair` is admin-only anyway); and a Community service that is not enabled says "Not offered on this box yet" instead of the operator's `.env` how-to.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../img/story/theatre-dark.svg">
+  <img src="../img/story/theatre-light.svg" width="100%" alt="Storybook scene: Front of house. A small theatre in cross-section. The stage holds what is already on the box (Wikipedia as it is here, apps for your platform, model files that are here) and the audience, anonymous neighbours, can walk up and take a copy without signing in. Behind a Staff only door in the wings stand the levers: Mirror all platforms, Add more to the library, Run self-heal and the .env how-to for a service. When only the admin starts downloads, a visitor never sees those levers; a platform with no files is not on the stage at all, and a service that is off says Not offered on this box yet. The admin, signed in or at the box, sees everything.">
+</picture>
+
 ## How it maps to what exists today
 
 - The **LAN/tailnet/localhost POST gate** and **rate limiter** are already built — they become Layer 1.

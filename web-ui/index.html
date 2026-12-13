@@ -5627,12 +5627,20 @@ const _SHELL_CSS = `<style>
 .ask-getbtn:hover{background:rgba(224,96,58,.1)}
 </style>`;
 
+// The home page's size figure, from what the box really holds: the measured library
+// total once every tree has been sized, else the data disk's used space (a big library
+// can take longer to size than the page waits). Never the static catalog estimate:
+// "~416 GB mirrored" on a 45 TB box was that estimate. '' when nothing is known.
+function homeLibrarySize() {
+    const st = _storageData;
+    if (st && st.total > 0 && !(st.incomplete && st.incomplete.length)) return formatBytes(st.total) + ' mirrored';
+    const d = (_diskData && _diskData.used > 0) ? _diskData : (st && st.disk);
+    if (d && d.used > 0) return formatBytes(d.used) + ' on the data disk';
+    return '';
+}
 function renderHome() {
     const totalModels = MODEL_FAMILIES.reduce((s, f) => s + f.variants.length, 0);
-    // Live mirrored total when the storage API has reported, else static estimate.
-    const totalStorageLabel = (_storageData && _storageData.total)
-        ? formatBytes(_storageData.total)
-        : '~' + STORAGE_DATA.reduce((s, d) => s + d.size, 0) + ' GB';
+    const libSize = homeLibrarySize();
 
     let html = '<div class="container" id="main-content">';
 
@@ -5652,7 +5660,7 @@ function renderHome() {
         <h1>Val Ark</h1>
         <p class="subtitle">Complete Offline Software Toolkit</p>
         <p class="hero-intro">Run AI chatbots, generate images, transcribe audio, and browse a whole offline library — Wikipedia, StackExchange, wikis, textbooks and courses — all running locally, no internet required. Perfect for privacy, remote locations, or unreliable connections.</p>
-        <p class="stats">${totalModels}+ Models | ${TOOLS.length} Tools | ${Object.keys(PLATFORMS).length} Platforms | ${totalStorageLabel} mirrored</p>
+        <p class="stats">${totalModels}+ Models | ${TOOLS.length} Tools | ${Object.keys(PLATFORMS).length} Platforms${libSize ? ' | ' + esc(libSize) : ''}</p>
         <div class="hero-actions">
             <a href="#/quickstart" class="btn btn-primary">New Here? Start Guide</a>
             <a href="#/content" class="btn btn-secondary">Browse the Library</a>
@@ -7503,10 +7511,11 @@ function renderStorageBreakdown() {
         cats = _storageData.categories.map(c => ({ label: c.label, bytes: c.bytes, color: c.color }));
         total = _storageData.total || cats.reduce((s, c) => s + c.bytes, 0);
         totalLabel = formatBytes(total);
+        if (_storageData.incomplete && _storageData.incomplete.length) totalLabel = 'at least ' + totalLabel + ' measured';
     } else {
         cats = STORAGE_DATA.map(d => ({ label: d.label, bytes: d.size * 1073741824, color: d.color }));
         total = cats.reduce((s, c) => s + c.bytes, 0);
-        totalLabel = '~' + STORAGE_DATA.reduce((s, d) => s + d.size, 0) + ' GB';
+        totalLabel = '~' + STORAGE_DATA.reduce((s, d) => s + d.size, 0) + ' GB catalog estimate';
     }
     if (total <= 0) return '';
     let html = `<div class="storage-section"><h3>Storage Breakdown (${totalLabel} total)</h3>`;

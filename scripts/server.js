@@ -361,7 +361,7 @@ function makeToolVerifier(target) {
         // du — the scan's own size only counts what it visited and would understate.
         const real = have.filter(p => p.state !== 'hint');
         let sz = 0;
-        for (const p of real) { p.diskBytes = await duAsync(path.join(toolsDir, p.platform, name)); sz += p.diskBytes; }
+        for (const p of real) { p.diskBytes = (await duAsync(path.join(toolsDir, p.platform, name))) || 0; sz += p.diskBytes; }
         const hintOnly = have.filter(p => p.state === 'hint').map(p => p.platform);
         const summary = (out.alreadyMirrored ? 'Already mirrored — nothing new to download. ' : (real.length ? 'Mirrored ' : 'Install guide only for ')) +
             (real.length ? real.map(p => p.platform).join(', ') : hintOnly.join(', ')) +
@@ -883,7 +883,9 @@ function duAsync(dir) {
         try { if (!fs.existsSync(dir)) return resolve(0); real = fs.realpathSync(dir); }
         catch { return resolve(0); }
         execFile('du', ['-sb', real], { timeout: 120000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
-            if (err) return resolve(0);
+            // A walk that failed or timed out is unknown (null), not empty: the total
+            // must not silently leave out a tree it couldn't size.
+            if (err) return resolve(null);
             resolve(parseInt(String(stdout).trim().split(/\s+/)[0], 10) || 0);
         });
     });
@@ -905,14 +907,15 @@ async function computeStorage() {
         { key: 'sources',    label: 'Source Code',             color: '#f472b6', dir: path.join(ROOT, 'sources') },
         { key: 'devstack',   label: 'Developer Stack',         color: '#22d3ee', dir: DEVSTACK_DIR },
     ];
-    const categories = [];
+    const categories = [], incomplete = [];
     for (const d of defs) {
         const bytes = await duAsync(d.dir);     // one at a time: kind to the FUSE mount
-        if (bytes > 0) categories.push({ key: d.key, label: d.label, color: d.color, bytes });
+        if (bytes === null) incomplete.push(d.label);
+        else if (bytes > 0) categories.push({ key: d.key, label: d.label, color: d.color, bytes });
     }
     const zimCount = readdirSafe(path.join(ROOT, 'content', 'zim')).filter(f => f.endsWith('.zim')).length;
     const total = categories.reduce((s, c) => s + c.bytes, 0);
-    const data = { categories, total, zimCount, disk: getDiskStatus() };
+    const data = { categories, total, zimCount, incomplete, disk: getDiskStatus() };
     _storageCache = { data, timestamp: Date.now() };
     return data;
 }

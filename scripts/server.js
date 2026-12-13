@@ -604,6 +604,12 @@ async function scanModels() {
             if (!stat) continue;
             if (stat.isDirectory()) {
                 models[category][entry] = shallowDirInfo(fullPath);
+                // The finished files in it, so the UI links only to a file that is here
+                // (a catalog entry whose file is absent shows "not on this box", not a 404).
+                const names = (await readdirAsync(fullPath)).slice(0, 2000);
+                const busy = new Set(names.filter(n => n.endsWith('.aria2')).map(n => n.slice(0, -6)));
+                models[category][entry].files = names.filter(n => !n.startsWith('.') && !busy.has(n)
+                    && !/\.(part|aria2|tmp)$/i.test(n)).slice(0, 500);
             } else if (stat.isFile()) {
                 models[category][entry] = {
                     size: stat.size,

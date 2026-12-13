@@ -2302,6 +2302,90 @@ def vending(t, theme, h):
     return ''.join(p)
 
 
+SORTER = {   # a child's wooden shape-sorter box, seen from the front
+    'dark': dict(bg0='#121822', bg1='#1d2633', table='#3a2a1e', table2='#2d2017', box='#b4533a', box2='#8f3f2b',
+                 hole='#120d0a', round='#3b82f6', tri='#a855f7', sq='#22c55e', star='#f59e0b', tag='#f1e6cc',
+                 tagink='#1f2328', ok='#4ade80', no='#f87171'),
+    'light': dict(bg0='#f6efe2', bg1='#eadcc4', table='#b07a45', table2='#8a5a2e', box='#d9623f', box2='#b44c2f',
+                  hole='#2b1d14', round='#2563eb', tri='#9333ea', sq='#16a34a', star='#d97706', tag='#fffaf0',
+                  tagink='#1f2328', ok='#15803d', no='#b91c1c'),
+}
+
+
+def _shape(kind, x, y, r, fill, extra=''):
+    if kind == 'round':
+        return f'<circle cx="{x}" cy="{y}" r="{r}" fill="{fill}"{extra}/>'
+    if kind == 'tri':
+        return (f'<path d="M{x} {y - r}L{x + r * .95:.1f} {y + r * .7:.1f}H{x - r * .95:.1f}Z" fill="{fill}"{extra}/>')
+    return f'<rect x="{x - r * .85:.1f}" y="{y - r * .85:.1f}" width="{r * 1.7:.1f}" height="{r * 1.7:.1f}" rx="4" fill="{fill}"{extra}/>'
+
+
+def sorter(t, theme, h):
+    """Which model Ask runs: a wooden shape-sorter. Each hole in the lid is a runtime the box
+    has: the round hole is the stock llama.cpp build for this platform; the triangle hole is a
+    BitNet build, drawn as a pencil outline because the box usually has none (bitnet.sh
+    mirrors source only). Blocks are model files: round ones are mainstream instruct GGUFs in
+    a normal quant (Qwen, Llama, Gemma, Phi), and drop in; the triangle is a BitNet i2_s file,
+    which no round hole takes, so Ask skips it. With no hole for this platform at all, the
+    lid says not ready, in words, and /api/ask says the same instead of an empty answer."""
+    c = SORTER[theme]
+    ink = t['ink']
+    ty = h - 150
+    p = [f'<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["bg0"]}"/>'
+         f'<stop offset="1" stop-color="{c["bg1"]}"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<style>.drop{animation:drop 6s cubic-bezier(.5,0,.7,.4) infinite}'
+         '@keyframes drop{0%,25%{transform:translateY(0);opacity:1}60%{transform:translateY(96px);opacity:1}'
+         '61%,100%{transform:translateY(96px);opacity:0}}'
+         '.nudge{animation:nudge 6s ease-in-out infinite}'
+         '@keyframes nudge{0%,30%{transform:translateX(0)}40%{transform:translateX(-10px)}50%{transform:translateX(10px)}60%,100%{transform:translateX(0)}}'
+         '@media (prefers-reduced-motion:reduce){.drop{opacity:1!important;transform:none!important}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#sg)"/>',
+         f'<rect y="{ty}" width="{W}" height="{h - ty}" fill="{c["table"]}"/>'
+         f'<path d="M0 {ty + 34}H{W}M0 {ty + 78}H{W}" stroke="{c["table2"]}" stroke-width="3"/>']
+    # the box: front face and lid (a parallelogram), holes in the lid
+    bx, bw, by, bh = 380, 440, ty - 190, 190
+    p.append(f'<path d="M{bx} {by}L{bx + 50} {by - 70}H{bx + bw + 50}L{bx + bw} {by}Z" fill="{c["box2"]}"/>'
+             f'<path d="M{bx + bw} {by}L{bx + bw + 50} {by - 70}V{by + bh - 70}L{bx + bw} {by + bh}Z" fill="{c["box2"]}" opacity=".8"/>'
+             f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" fill="{c["box"]}" stroke="{ink}" stroke-width="2"/>')
+    hy = by - 35
+    p.append(f'<ellipse cx="{bx + 150}" cy="{hy}" rx="44" ry="18" fill="{c["hole"]}"/>'
+             f'<path d="M{bx + 330} {hy - 20}L{bx + 372} {hy + 14}H{bx + 288}Z" fill="none" stroke="{c["hole"]}" '
+             f'stroke-width="2.5" stroke-dasharray="6 5"/>')
+    p.append(text(bx + 150, by + 44, 'lb h m', 'llama.cpp') + text(bx + 150, by + 64, 'cp h m', 'built for this platform'))
+    p.append(text(bx + 330, by + 44, 'lb h m', 'BitNet build') + text(bx + 330, by + 64, 'cp h m', 'usually absent (source only)'))
+    p.append(text(bx + bw / 2, by + 120, 'it h m', 'Ask only runs a block that fits a hole')
+             + text(bx + bw / 2, by + 146, 'cp h m', 'GET /api/status/ask names the pair, or says why there is none'))
+    # the round block drops in (traveller-free: the block is drawn at rest above the hole)
+    p.append(f'<g class="drop">{_shape("round", bx + 150, hy - 100, 34, c["round"], f" stroke=\"{ink}\" stroke-width=\"2\"")}'
+             + f'<text x="{bx + 150}" y="{hy - 96}" class="m" style="font:700 13px system-ui,sans-serif;fill:#fff">Qwen</text></g>')
+    p.append(text(bx + 150, hy - 150, 'sm h m', 'instruct, Q4_K_M'))
+    # waiting blocks on the table, left: the mainstream ones
+    for k, (lab, x) in enumerate((('Llama', 120), ('Gemma', 210), ('Phi', 300))):
+        p.append(_shape('round', x, ty + 2 - 30, 28, c['round'], f' stroke="{ink}" stroke-width="2" opacity=".9"')
+                 + f'<text x="{x}" y="{ty - 24}" class="m" style="font:700 12px system-ui,sans-serif;fill:#fff">{lab}</text>')
+    p.append(text(210, ty + 30, 'cp h m', 'mainstream instruct models: picked first'))
+    # the triangle block, right, refused: it nudges at the round hole and stays out
+    tx = 980
+    p.append(f'<g class="nudge">{_shape("tri", tx, ty - 40, 44, c["tri"], f" stroke=\"{ink}\" stroke-width=\"2\"")}</g>'
+             + f'<text x="{tx}" y="{ty - 28}" class="m" style="font:700 13px system-ui,sans-serif;fill:#fff">i2_s</text>')
+    p.append(text(tx, ty - 110, 'lb h m', 'BitNet 1-bit model') + text(tx, ty - 90, 'cp h m', 'stock llama.cpp prints nothing'))
+    p.append(text(tx, ty + 30, 'cp h m', 'skipped unless a BitNet build is there'))
+    # the tag on the box: what a visitor reads when nothing fits
+    gx, gy = 70, 120
+    p.append(f'<path d="M{gx + 250} {gy + 40}C{gx + 300} {gy + 60} {bx - 20} {by - 20} {bx + 20} {by + 10}" class="ld"/>'
+             f'<rect x="{gx}" y="{gy}" width="270" height="92" rx="10" fill="{c["tag"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<circle cx="{gx + 18}" cy="{gy + 18}" r="5" fill="{c["hole"]}"/>'
+             f'<text x="{gx + 34}" y="{gy + 24}" style="font:700 13px system-ui,sans-serif;fill:{c["tagink"]}">No block fits?</text>'
+             f'<text x="{gx + 16}" y="{gy + 48}" style="font:12px system-ui,sans-serif;fill:{c["tagink"]}">Ask is greyed out with the reason:</text>'
+             f'<text x="{gx + 16}" y="{gy + 66}" style="font:12px system-ui,sans-serif;fill:{c["tagink"]}">no runtime for this platform, or</text>'
+             f'<text x="{gx + 16}" y="{gy + 84}" style="font:12px system-ui,sans-serif;fill:{c["tagink"]}">only models it cannot run</text>')
+    p.append(f'<circle cx="{bx + 150}" cy="{hy}" r="54" fill="none" stroke="{c["ok"]}" stroke-width="2" class="ring"/>')
+    p.append(text(600, h - 40, 'cp h m', 'A run that ends without a word streams a plain error, never a bare "done"'))
+    p.append('</g>')
+    return ''.join(p)
+
+
 TOWER = {   # a village water tower seen from the side, in elevation
     'dark': dict(bg0='#0d1726', bg1='#1a2a40', ground='#1c2a22', river='#1d4a72', tank='#5b6b7d', tank2='#46566a',
                  water='#3b8fd6', leg='#8a9aab', pipe='#9aa7b4', wheel='#f59e0b', lock='#fbbf24', tap='#cbd5e1',
@@ -2642,6 +2726,16 @@ SCENES = {
              'that would leave less than twice its size plus the reserve free waits. It is switched on with '
              'VALARK_GITEA_IMPORT=1.',
         used=['docs/COMMUNITY.md']),
+    'sorter': dict(
+        chapter='Ask Val Ark', title='The shape sorter', h=560, draw=sorter,
+        desc='A wooden shape-sorter box. Each hole in the lid is an AI runtime the box has: a round hole for the '
+             'stock llama.cpp build for this platform, and a dashed triangle for a BitNet build, which a box usually '
+             'lacks because only its source is mirrored. Blocks are model files. Round blocks, mainstream instruct '
+             'models in a normal quant such as Qwen, Llama, Gemma and Phi, drop into the round hole, and Ask picks '
+             'them first. The triangle, a BitNet i2_s file, fits no hole, so Ask skips it. When no block fits, Ask is '
+             'greyed out with the reason in words (no runtime for this platform, or only models it cannot run), '
+             'GET /api/status/ask says the same, and a run that ends without a word streams a plain error.',
+        used=['docs/knowledge/gotchas.md']),
     'tower': dict(
         chapter='Who can start downloads', title='The water tower', h=560, draw=tower,
         desc='A village water tower seen from the side. The tank is the library already on the Ark; taps at its foot '

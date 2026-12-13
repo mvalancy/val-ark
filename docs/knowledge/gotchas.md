@@ -753,6 +753,14 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 
 ## Health / self-heal (Phase 6)
 
+- **No synchronous library walk on the server's event loop — the liveness probe is a request too.**
+  The status scanners (`getToolsStatus` / `getContentStatus` / `getModelsStatus`) and the kiwix
+  feeder `findZimFiles` used `readdirSync`/`statSync`, and the listen callback warms them. On a NAS
+  with thousands of ZIMs on spinning disks that held the loop for ~45 s after every restart, so
+  `/api/health` timed out and the self-heal loop saw a "dead" server. They are async now
+  (`cachedScan`: one shared in-flight walk, stale-while-revalidate, an invalidated cache waits);
+  `tests/test-startup-responsive.sh` times the first `/api/health` against a 120k-file fixture and
+  rejects `*Sync(` in those functions. A new scan over the library must be async too.
 - **The self-heal snapshot is `selfheal.json`, NOT `health.json` — the latter was already taken.**
   Phase 6a's `write_health()` first wrote `state/health.json`, but `librarian.sh maintain` has
   written its OWN `state/health.json` (disk/library stats: `data_root, avail_bytes, managed_items`)

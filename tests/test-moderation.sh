@@ -129,7 +129,8 @@ r=$(VALARK_MODERATION_CMD="$T/stub_echo_noanswer" rc check "$T/txt" --kind text)
 [ "$r" = 2 ] && pass || fail "echoed prompt with NO answer after the sentinel must HOLD, never allow (got exit $r)"
 
 # --- 4e. binary selection + flags (#50): emulate the mirrored b7824 build. Its
-#        llama-cli is a REPL (rejects -no-cnv, echoes the prompt); the single-shot
+#        llama-cli is a REPL (rejects -no-cnv, echoes the prompt; from b12977 it rejects
+#        -cnv too, #433); the single-shot
 #        behavior ships as llama-completion; llama-mtmd-cli REJECTS -st/-no-cnv
 #        outright. The runner must pick llama-completion, suppress the prompt echo,
 #        use conversation mode (chat template), and pass mtmd only flags it accepts.
@@ -140,7 +141,20 @@ truncate -s 11M "$FM/vlm/fake-vlm.gguf"
 : > "$FM/vlm/fake-mmproj.gguf"
 cat > "$T/fake-llama-completion" <<'EOF'
 #!/bin/bash
+# llama-completion keeps the conversation switch (b7824 and b12977 both list it).
+[ "$1" = --help ] && { echo "-cnv,  --conversation, -no-cnv, --no-conversation"; exit 0; }
 [ -n "${MODTEST_ARGLOG:-}" ] && printf '%s\n' "$*" > "$MODTEST_ARGLOG"
+echo safe
+EOF
+cat > "$T/fake-llama-cli-new" <<'EOF'
+#!/bin/bash
+# llama-cli as of b12977: a chat REPL with no -cnv switch (it rejects one), which echoes
+# the prompt and then answers.
+[ "$1" = --help ] && { echo "-st,   --single-turn"; exit 0; }
+[ -n "${MODTEST_ARGLOG:-}" ] && printf '%s\n' "$*" > "$MODTEST_ARGLOG"
+for a in "$@"; do case "$a" in -cnv|-no-cnv) echo "error: invalid argument: $a" >&2; exit 1 ;; esac; done
+echo "> Task: classify the following user content as safe or unsafe."
+echo "Answer only: safe or unsafe."
 echo safe
 EOF
 cat > "$T/fake-llama-cli" <<'EOF'
@@ -166,6 +180,15 @@ r=$(env VALARK_TOOLS_DIR="$FT" VALARK_MODELS_DIR="$FM" MODTEST_ARGLOG="$T/arglog
 grep -q -- '--no-display-prompt' "$T/arglog" 2>/dev/null && pass || fail "text invocation must pass --no-display-prompt (prompt echo carries 'unsafe')"
 grep -qE '(^| )-cnv( |$)' "$T/arglog" 2>/dev/null && ! grep -qE '(^| )-no-cnv( |$)' "$T/arglog" 2>/dev/null \
     && pass || fail "text invocation must use conversation mode (-cnv, guard chat template) and never -no-cnv (raw completion continues the prompt)"
+# a newer mirror whose only text binary is llama-cli without a -cnv switch (b12977): no
+# -cnv is passed (it would be rejected and every file held, #433), and the verdict stands.
+FT2="$T/ftools2"
+for p in linux-arm64 linux-x86_64 macos-arm64; do
+    mkdir -p "$FT2/$p/llama-cpp"; cp "$T/fake-llama-cli-new" "$FT2/$p/llama-cpp/llama-cli"; chmod +x "$FT2/$p/llama-cpp/llama-cli"
+done
+r=$(env VALARK_TOOLS_DIR="$FT2" VALARK_MODELS_DIR="$FM" MODTEST_ARGLOG="$T/arglog2" bash "$MOD" check "$T/txt" --kind text >/dev/null 2>&1; echo $?)
+[ "$r" = 0 ] && ! grep -qE '(^| )-cnv( |$)' "$T/arglog2" && grep -qE '(^| )-st( |$)' "$T/arglog2" \
+    && pass || fail "a llama-cli with no -cnv switch gets no -cnv, and still classifies (rc $r, args: $(cat "$T/arglog2" 2>/dev/null | head -c 200))"
 r=$(env VALARK_TOOLS_DIR="$FT" VALARK_MODELS_DIR="$FM" \
     bash "$MOD" check "$T/img" --kind image >/dev/null 2>&1; echo $?)
 [ "$r" = 0 ] && pass || fail "image invocation must not pass -st/-no-cnv (llama-mtmd-cli rejects them → every image was held, #50; got rc $r)"

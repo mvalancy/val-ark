@@ -801,7 +801,7 @@ domains, loopback, and `$`/`{}`/`<>` placeholders pass automatically.
   (fallback `llama-cli`) by NAME under `tools/<platform>/llama-cpp` (the `_mod_find_bin` /
   `findKiwixServe` pattern; `VALARK_TOOLS_DIR`-overridable) and the smallest `.gguf` > 10 MB under
   `models/{assistant,llm}` (verify.sh's filter, assistant preferred). Invocation is the proven
-  single-shot argv `-m … -p <prompt> -n 256 -st -no-cnv --no-warmup --no-display-prompt --temp 0`.
+  single-shot argv `-m … -p <prompt> -n 256 -st -no-cnv --no-warmup --no-display-prompt --temp 0`. (#465: from llama.cpp b12977, `llama-cli` is a chat-only REPL with no `-cnv` switch; Ask uses `llama-completion`, or a `llama-cli` whose `--help` still lists `-cnv,`, and is not ready otherwise.)
 - **Why streaming, when the issue listed SSE as out-of-scope:** the worker task direction asked for
   token-visible streaming; a single-shot `llama-cli` already emits tokens to stdout as it decodes,
   so we stream **its stdout** — no persistent `llama-server` daemon (that stays out of scope). The

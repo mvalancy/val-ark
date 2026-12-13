@@ -65,8 +65,19 @@ mkdir -p "$T/tools-empty/$PLAT/llama-cpp"
 # (2) models/ with a fake assistant gguf > 10 MB (the >10M floor is verify.sh's filter)
 mkdir -p "$T/models/assistant/qwen2.5-1.5b-instruct"
 head -c 11000000 /dev/zero > "$T/models/assistant/qwen2.5-1.5b-instruct/model.gguf"
+# Non-chat ggufs SMALLER than the real model but over the 10 MB floor: smallest-first
+# selection used to pick the vision projector and every answer came back empty. They
+# must all be skipped (projector, embedding, vocab-only, a split gguf's later part).
+for f in mmproj-F16.gguf nomic-embed-text-v1.5.Q8_0.gguf ggml-vocab-llama.gguf big-chat-00002-of-00002.gguf; do
+  truncate -s 10600000 "$T/models/assistant/qwen2.5-1.5b-instruct/$f"
+done
 # empty models tree for the model fail-soft case
 mkdir -p "$T/models-empty"
+# a models tree holding ONLY a projector (+ embedding): not ready, reason model — never
+# an LLM run against a file that can't chat
+mkdir -p "$T/models-mmproj/assistant/some-vlm" "$T/models-mmproj/llm/x"
+truncate -s 10600000 "$T/models-mmproj/assistant/some-vlm/mmproj-model-f16.gguf"
+truncate -s 10600000 "$T/models-mmproj/llm/x/bge-small-embedding.gguf"
 
 mkdir -p "$T/content/zim"
 
@@ -103,7 +114,7 @@ S="$(curl -s --max-time 6 "$BA/api/status/ask")"
 echo "$S" | grep -q '"ready":true'       && pass || fail "status/ask ready:true when binary+model present (got: $S)"
 echo "$S" | grep -q '"reason":"ok"'       && pass || fail "status/ask reason ok (got: $S)"
 echo "$S" | grep -q 'llama-completion'     && pass || fail "status/ask surfaces the resolved runtime name (got: $S)"
-echo "$S" | grep -q 'model.gguf'           && pass || fail "status/ask surfaces the resolved model name (got: $S)"
+echo "$S" | grep -q '"model":"model.gguf"'  && pass || fail "status/ask picks the chat model, not a projector/embedding/vocab/split tail (got: $S)"
 
 # --- 2. happy path: a question streams the stub answer + a terminal done ----------
 askpost() { curl -s -N --max-time 15 -X POST -H 'Content-Type: application/json' -d "$1" "$BA/api/ask"; }
@@ -189,6 +200,19 @@ echo "$MB" | grep -qi 'Models tab'          && pass || fail "no-model soft messa
 echo "$MB" | grep -q 'STUBANSWER'           && fail "no-model must NOT run any model" || pass
 
 ###############################################################################
+# Server D — binary present, ONLY a vision projector + an embedding model → not
+# ready (reason model), and an ask is fail-soft instead of running the projector.
+###############################################################################
+PD=$(free_port); BD="http://127.0.0.1:$PD"
+boot D "$PD" "$T/tools" "$T/models-mmproj" "$T/stateD" && pass || true
+SD="$(curl -s --max-time 6 "$BD/api/status/ask")"
+echo "$SD" | grep -q '"ready":false'        && pass || fail "projector-only box → not ready (got: $SD)"
+echo "$SD" | grep -q '"reason":"model"'     && pass || fail "projector-only box → reason model (got: $SD)"
+MD="$(curl -s -N --max-time 8 -X POST -H 'Content-Type: application/json' -d '{"question":"hi"}' "$BD/api/ask")"
+echo "$MD" | grep -q '"reason":"model"'     && pass || fail "projector-only ask streams soft reason model (got: $MD)"
+echo "$MD" | grep -q 'STUBANSWER'           && fail "projector-only box must NOT run the projector as an LLM" || pass
+
+###############################################################################
 # Server C — no binary at all → FAIL-SOFT reason:runtime (200, not 500).
 ###############################################################################
 PC=$(free_port); BC="http://127.0.0.1:$PC"
@@ -214,6 +238,40 @@ boot D "$PD" "$T/tools" "$T/models" "$T/stateD" VALARK_TEST_FORCE_REMOTE=1 && pa
 curl -s -c "$T/cjD" -X POST -H 'Content-Type: application/json' -d '{"password":"askpass12"}' "$BD/api/auth/login" >/dev/null
 [ "$(code -b "$T/cjD" "$BD/api/status/ask")" = 200 ] \
     && pass || fail "signed-in admin can read /api/status/ask on a Passworded box"
+
+
+###############################################################################
+# Server L — the only runtime is a llama-cli as of b12977: a chat-only REPL with no -cnv
+# switch, which would stream its screen output as the answer (#465). Ask must not use it:
+# not ready, a soft reason, and never its output.
+###############################################################################
+mkdir -p "$T/tools-cli/$PLAT/llama-cpp"
+cat > "$T/tools-cli/$PLAT/llama-cpp/llama-cli" <<'EOF'
+#!/bin/bash
+[ "$1" = --help ] && { echo "-st,   --single-turn"; exit 0; }
+echo "Loading model... REPLSCREEN"
+EOF
+chmod +x "$T/tools-cli/$PLAT/llama-cpp/llama-cli"
+# and an older llama-cli that still has the switch: used, with -no-cnv
+mkdir -p "$T/tools-oldcli/$PLAT/llama-cpp"
+cat > "$T/tools-oldcli/$PLAT/llama-cpp/llama-cli" <<'EOF'
+#!/bin/bash
+[ "$1" = --help ] && { echo "-cnv,  --conversation, -no-cnv, --no-conversation"; exit 0; }
+case " $* " in *" -no-cnv "*) echo OLDCLIANSWER ;; *) echo "missing -no-cnv" ;; esac
+EOF
+chmod +x "$T/tools-oldcli/$PLAT/llama-cpp/llama-cli"
+PL=$(free_port)
+if boot L "$PL" "$T/tools-cli" "$T/models" "$T/stateL"; then
+    S="$(curl -s --max-time 6 "http://127.0.0.1:$PL/api/status/ask")"
+    echo "$S" | grep -q '"ready":false' && pass || fail "a chat-only llama-cli is not a usable Ask runtime (got: $S)"
+    O="$(curl -s -N --max-time 15 -X POST -H 'Content-Type: application/json' -d '{"question":"hello?"}' "http://127.0.0.1:$PL/api/ask")"
+    ! echo "$O" | grep -q 'REPLSCREEN' && pass || fail "Ask must never stream a REPL's screen output (got: $O)"
+fi
+PO=$(free_port)
+if boot O "$PO" "$T/tools-oldcli" "$T/models" "$T/stateO"; then
+    O="$(curl -s -N --max-time 15 -X POST -H 'Content-Type: application/json' -d '{"question":"hello?"}' "http://127.0.0.1:$PO/api/ask")"
+    echo "$O" | grep -q 'OLDCLIANSWER' && pass || fail "an older llama-cli with the switch is used, with -no-cnv (got: $O)"
+fi
 
 echo "ask-api: ${PASS} passed, ${FAIL} failed"
 [ $FAIL -eq 0 ] && exit 0 || exit 1

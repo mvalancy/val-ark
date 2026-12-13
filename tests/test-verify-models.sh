@@ -38,8 +38,8 @@ done
 # the stub llama-cli ignores it). Kept >10M so verify.sh's -size +10M filter hits.
 mkgguf() { mkdir -p "$(dirname "$1")"; truncate -s "$2" "$1"; }
 
-run_verify() { # $1=models_dir  $2=state_dir  -> prints verify.sh stdout
-    VAL_ARK_DATA="$T" VALARK_MODELS_DIR="$1" VALARK_TOOLS_DIR="$TLS" \
+run_verify() { # $1=models_dir  $2=state_dir  [$3=tools_dir] -> prints verify.sh stdout
+    VAL_ARK_DATA="$T" VALARK_MODELS_DIR="$1" VALARK_TOOLS_DIR="${3:-$TLS}" \
     VALARK_STATE_DIR="$2" VALARK_CONTENT_DIR="$T/content" \
     VALARK_WEB_PORT=1 FORCE_COLOR=0 \
         timeout 90 bash "$ROOT/scripts/verify.sh" local 2>/dev/null
@@ -73,6 +73,31 @@ if echo "$OUT_C" | grep -q 'not available for inference check'; then pass
 else fail "no-gguf box must SKIP the inference check (got: $(echo "$OUT_C" | grep -i inference))"; fi
 if echo "$OUT_C" | grep -qi 'inference failed'; then
     fail "no-gguf box must never hard-FAIL the inference check"; else pass; fi
+
+# --- Case D/E: which llama program, which flags (#465) ----------------------------
+# D: llama-completion (has the -cnv switch) is preferred over llama-cli and gets -no-cnv.
+# E: only a b12977-style llama-cli (no -cnv switch; it REJECTS -no-cnv): run without it.
+TLD="$T/tools-d"; TLE="$T/tools-e"
+for plat in linux-x86_64 linux-arm64 macos-arm64; do
+    mkdir -p "$TLD/$plat/llama-cpp" "$TLE/$plat/llama-cpp"
+    cat > "$TLD/$plat/llama-cpp/llama-completion" <<'STUB'
+#!/bin/bash
+[ "$1" = --help ] && { echo "-cnv,  --conversation, -no-cnv, --no-conversation"; exit 0; }
+case " $* " in *" -no-cnv "*) exit 0 ;; *) exit 9 ;; esac
+STUB
+    printf '#!/bin/bash\nexit 7\n' > "$TLD/$plat/llama-cpp/llama-cli"   # must not be the one used
+    cat > "$TLE/$plat/llama-cpp/llama-cli" <<'STUB'
+#!/bin/bash
+[ "$1" = --help ] && { echo "-st,   --single-turn"; exit 0; }
+for a in "$@"; do case "$a" in -cnv|-no-cnv) echo "error: invalid argument: $a" >&2; exit 1 ;; esac; done
+exit 0
+STUB
+    chmod +x "$TLD/$plat/llama-cpp/"* "$TLE/$plat/llama-cpp/"*
+done
+OUT_D="$(run_verify "$MDL_A" "$T/state-d" "$TLD")"
+echo "$OUT_D" | grep -q 'llama.cpp inference works' && pass || fail "llama-completion is preferred and gets -no-cnv (got: $(echo "$OUT_D" | grep -i inference))"
+OUT_E="$(run_verify "$MDL_A" "$T/state-e" "$TLE")"
+echo "$OUT_E" | grep -q 'llama.cpp inference works' && pass || fail "a llama-cli without the -cnv switch runs without -no-cnv (got: $(echo "$OUT_E" | grep -i inference))"
 
 echo "verify-models: ${PASS} passed, ${FAIL} failed"
 [ "$FAIL" -eq 0 ] && exit 0 || exit 1

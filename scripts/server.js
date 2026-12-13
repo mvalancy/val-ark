@@ -220,11 +220,41 @@ const statusCache = {
 const CACHE_TTL = 60000; // 60 seconds
 const DISK_CACHE_TTL = 10000; // 10 seconds for disk
 
+// Bumped by invalidateCache(): a scan that started before an invalidation is stored as
+// already-stale (timestamp 0), so the next read rescans instead of trusting it.
+let _cacheGen = 0;
 function invalidateCache() {
+    _cacheGen++;
     statusCache.tools.timestamp = 0;
     statusCache.content.timestamp = 0;
     statusCache.models.timestamp = 0;
 }
+
+// The library scans (tools/content/models) walk thousands of entries on spinning disks,
+// so they are ASYNC and never run on a request's critical path twice: concurrent callers
+// share one in-flight scan, data older than the TTL is served at once while a refresh
+// runs (stale-while-revalidate), and only a cold or invalidated cache waits for the scan.
+// A synchronous walk here once held the event loop for most of a minute after a restart,
+// so /api/health (the self-heal loop's liveness probe) timed out on a big library.
+const _scanInflight = Object.create(null);
+function cachedScan(key, scanFn) {
+    const c = statusCache[key];
+    if (c.data && (Date.now() - c.timestamp) < CACHE_TTL) return Promise.resolve(c.data);
+    if (!_scanInflight[key]) {
+        const gen = _cacheGen;
+        _scanInflight[key] = scanFn()
+            .then((data) => { statusCache[key] = { data, timestamp: gen === _cacheGen ? Date.now() : 0 }; return data; })
+            .catch(() => statusCache[key].data || {})
+            .finally(() => { _scanInflight[key] = null; });
+    }
+    if (c.data && c.timestamp > 0) return Promise.resolve(c.data);
+    return _scanInflight[key];
+}
+const fsp = fs.promises;
+async function readdirAsync(dir) { try { return await fsp.readdir(dir); } catch (_) { return []; } }
+async function statAsync(p) { try { return await fsp.stat(p); } catch (_) { return null; } }
+// Give pending requests a turn between chunks of (bounded) synchronous work.
+const yieldLoop = () => new Promise((r) => setImmediate(r));
 
 // =============================================================================
 // Download Manager
@@ -435,37 +465,30 @@ function getDiskStatus() {
     }
 }
 
-function getToolsStatus() {
-    const now = Date.now();
-    if (statusCache.tools.data && (now - statusCache.tools.timestamp) < CACHE_TTL) {
-        return statusCache.tools.data;
-    }
-
+function getToolsStatus() { return cachedScan('tools', scanTools); }
+async function scanTools() {
     const tools = {};
     const toolsDir = path.join(ROOT, 'tools');
-    if (!fs.existsSync(toolsDir)) {
-        statusCache.tools = { data: tools, timestamp: now };
-        return tools;
+    const platforms = [];
+    for (const f of await readdirAsync(toolsDir)) {
+        if (f.startsWith('.')) continue;
+        const st = await statAsync(path.join(toolsDir, f));
+        if (st && st.isDirectory()) platforms.push(f);
     }
-
-    const platforms = readdirSafe(toolsDir).filter(f => {
-        if (f.startsWith('.')) return false;
-        try { return fs.statSync(path.join(toolsDir, f)).isDirectory(); }
-        catch { return false; }
-    });
 
     for (const platform of platforms) {
         const platDir = path.join(toolsDir, platform);
-        const entries = readdirSafe(platDir).filter(e => !e.startsWith('.'));
+        const entries = (await readdirAsync(platDir)).filter(e => !_pkgHidden(e));
         for (const entry of entries) {
             const fullPath = path.join(platDir, entry);
+            const stat = await statAsync(fullPath);
+            if (!stat) continue;
             try {
-                const stat = fs.statSync(fullPath);
                 if (!tools[entry]) tools[entry] = {};
                 if (stat.isDirectory()) {
-                    // Shallow scan: only stat top-level dir, don't recurse 45k files
-                    const dirInfo = scanToolDir(fullPath);
-                    tools[entry][platform] = dirInfo;
+                    // Bounded wrapper-aware scan (lib/tool-scan.js), never the 45k-file walk;
+                    // the await above lets requests in between tools.
+                    tools[entry][platform] = scanToolDir(fullPath);
                 } else {
                     tools[entry][platform] = {
                         size: stat.size,
@@ -478,22 +501,13 @@ function getToolsStatus() {
 
     // Check sources
     const sourcesDir = path.join(ROOT, 'sources');
-    if (fs.existsSync(sourcesDir)) {
-        const sources = readdirSafe(sourcesDir).filter(f => {
-            try { return fs.statSync(path.join(sourcesDir, f)).isDirectory(); }
-            catch { return false; }
-        });
-        for (const src of sources) {
-            const key = src.replace(/\.cpp$/, '-cpp').replace(/\./, '-');
-            if (!tools[key]) tools[key] = {};
-            try {
-                const stat = fs.statSync(path.join(sourcesDir, src));
-                tools[key]['source'] = { lastModified: stat.mtime.toISOString() };
-            } catch (e) {}
-        }
+    for (const src of await readdirAsync(sourcesDir)) {
+        const stat = await statAsync(path.join(sourcesDir, src));
+        if (!stat || !stat.isDirectory()) continue;
+        const key = src.replace(/\.cpp$/, '-cpp').replace(/\./, '-');
+        if (!tools[key]) tools[key] = {};
+        tools[key]['source'] = { lastModified: stat.mtime.toISOString() };
     }
-
-    statusCache.tools = { data: tools, timestamp: now };
     return tools;
 }
 
@@ -529,101 +543,83 @@ function lastbookExternalFiles(realLb) {
     return out;
 }
 
-function getContentStatus() {
-    const now = Date.now();
-    if (statusCache.content.data && (now - statusCache.content.timestamp) < CACHE_TTL) {
-        return statusCache.content.data;
-    }
-
+function getContentStatus() { return cachedScan('content', scanContent); }
+async function scanContent() {
     const content = {};
     const contentDir = path.join(ROOT, 'content');
 
-    const walk = (dir, prefix) => {
-        for (const entry of readdirSafe(dir)) {
-            const fullPath = path.join(dir, entry);
-            const rel = prefix ? `${prefix}/${entry}` : entry;
-            try {
-                const stat = fs.statSync(fullPath);
-                if (stat.isDirectory()) {
-                    walk(fullPath, rel);
-                } else {
-                    content[rel] = {
-                        size: stat.size,
-                        lastModified: stat.mtime.toISOString(),
-                    };
-                }
-            } catch (e) {}
+    // Entries are stat'ed a batch at a time (bounded parallelism: hides disk latency
+    // without flooding the fs thread pool); dirent types spare a stat per plain directory.
+    const walk = async (dir, prefix) => {
+        let ents;
+        try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch (_) { return; }
+        for (let i = 0; i < ents.length; i += 32) {
+            const subdirs = [];
+            await Promise.all(ents.slice(i, i + 32).map(async (ent) => {
+                const fullPath = path.join(dir, ent.name);
+                const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
+                if (ent.isDirectory()) { subdirs.push([fullPath, rel]); return; }
+                const stat = await statAsync(fullPath);   // files, and symlinks (followed)
+                if (!stat) return;
+                if (stat.isDirectory()) subdirs.push([fullPath, rel]);
+                else content[rel] = { size: stat.size, lastModified: stat.mtime.toISOString() };
+            }));
+            for (const [d, r] of subdirs) await walk(d, r);
         }
     };
-    if (fs.existsSync(contentDir)) walk(contentDir, '');
+    await walk(contentDir, '');
     // Lastbook may live outside content/ (VALARK_LASTBOOK_DIR on another disk). Report it under the
     // same lastbook/ prefix so its Library card is honest, flagged `external`: it is NOT served from
     // here (/api/archive is confined to the served trees), so the UI offers no download links for it.
     const lbDir = cfg('VALARK_LASTBOOK_DIR', '');
     if (lbDir) {
         try {
-            const realLb = fs.realpathSync(lbDir);
+            const realLb = await fsp.realpath(lbDir);
             let realContent = '';
-            try { realContent = fs.realpathSync(contentDir); } catch (_) {}
+            try { realContent = await fsp.realpath(contentDir); } catch (_) {}
             if (!realContent || (realLb !== realContent && !realLb.startsWith(realContent + path.sep))) {
+                await yieldLoop();
                 Object.assign(content, lastbookExternalFiles(realLb));
             }
         } catch (_) { /* not there yet */ }
     }
-    statusCache.content = { data: content, timestamp: now };
     return content;
 }
 
-function getModelsStatus() {
-    const now = Date.now();
-    if (statusCache.models.data && (now - statusCache.models.timestamp) < CACHE_TTL) {
-        return statusCache.models.data;
-    }
-
+function getModelsStatus() { return cachedScan('models', scanModels); }
+async function scanModels() {
     const models = {};
-    if (!fs.existsSync(MODEL_ROOT)) {
-        statusCache.models = { data: models, timestamp: now };
-        return models;
-    }
+    const top = await readdirAsync(MODEL_ROOT);
 
     // Scan top-level categories: llm/, stt/, tts/, image-gen/, vlm/
-    const categories = readdirSafe(MODEL_ROOT).filter(f => {
-        if (f.startsWith('.') || f === 'logs' || f === 'tools') return false;
-        try { return fs.statSync(path.join(MODEL_ROOT, f)).isDirectory(); }
-        catch { return false; }
-    });
-
-    for (const category of categories) {
+    for (const category of top) {
+        if (category.startsWith('.') || category === 'logs' || category === 'tools') continue;
+        const cst = await statAsync(path.join(MODEL_ROOT, category));
+        if (!cst || !cst.isDirectory()) continue;
         const catDir = path.join(MODEL_ROOT, category);
         models[category] = {};
-        const entries = readdirSafe(catDir);
-        for (const entry of entries) {
+        for (const entry of (await readdirAsync(catDir)).filter(e => !e.includes('.stale-loose-copy-'))) {
             const fullPath = path.join(catDir, entry);
-            try {
-                const stat = fs.statSync(fullPath);
-                if (stat.isDirectory()) {
-                    models[category][entry] = shallowDirInfo(fullPath);
-                } else if (stat.isFile()) {
-                    models[category][entry] = {
-                        size: stat.size,
-                        lastModified: stat.mtime.toISOString(),
-                    };
-                }
-            } catch (e) {}
+            const stat = await statAsync(fullPath);
+            if (!stat) continue;
+            if (stat.isDirectory()) {
+                models[category][entry] = shallowDirInfo(fullPath);
+            } else if (stat.isFile()) {
+                models[category][entry] = {
+                    size: stat.size,
+                    lastModified: stat.mtime.toISOString(),
+                };
+            }
         }
     }
 
     // Also check top-level .gguf files in MODEL_ROOT
-    const topFiles = readdirSafe(MODEL_ROOT).filter(f => f.endsWith('.gguf'));
-    for (const f of topFiles) {
-        try {
-            const stat = fs.statSync(path.join(MODEL_ROOT, f));
-            if (!models['_top']) models['_top'] = {};
-            models['_top'][f] = { size: stat.size, lastModified: stat.mtime.toISOString() };
-        } catch (e) {}
+    for (const f of top.filter(f => f.endsWith('.gguf'))) {
+        const stat = await statAsync(path.join(MODEL_ROOT, f));
+        if (!stat) continue;
+        if (!models['_top']) models['_top'] = {};
+        models['_top'][f] = { size: stat.size, lastModified: stat.mtime.toISOString() };
     }
-
-    statusCache.models = { data: models, timestamp: now };
     return models;
 }
 
@@ -701,6 +697,13 @@ function _versionMarker(dir) {
 // _common.sh's download_and_extract writes into the dest dir and removes only on a
 // successful extract. Mirrors that helper's own "already extracted" check and the
 // ZIM enum's `.part` skip, so a not-yet-ready tree is never advertised as ready.
+// Not a package and not listed anywhere: hidden dot-entries, and the
+// `<name>.stale-loose-copy-<stamp>` folders a disk tidy-up leaves beside the real copy
+// (a superseded duplicate kept only until it is cleaned away).
+function _pkgHidden(name) {
+    return name.startsWith('.') || name.includes('.stale-loose-copy-');
+}
+
 function _pkgInProgress(name, full, isDir) {
     if (name.endsWith('.part')) return true;
     if (isDir) {
@@ -716,13 +719,13 @@ function computePackages() {
     //    archive at /api/archive/tools/<platform>/<entry> (dirs stream as .tar.gz).
     const toolsDir = _pkgToolsDir();
     for (const platform of readdirSafe(toolsDir)) {
-        if (platform.startsWith('.')) continue;
+        if (_pkgHidden(platform)) continue;
         const platDir = path.join(toolsDir, platform);
         let pstat; try { pstat = fs.statSync(platDir); } catch (_) { continue; }
         if (!pstat.isDirectory()) continue;
         if (realpathWithin(platDir, toolsDir) === null) continue;   // #101: no escape via a platform symlink
         for (const entry of readdirSafe(platDir)) {
-            if (entry.startsWith('.')) continue;
+            if (_pkgHidden(entry)) continue;
             const full = path.join(platDir, entry);
             if (realpathWithin(full, toolsDir) === null) continue;  // #101: skip in-tree symlinks that escape ROOT
             let st; try { st = fs.statSync(full); } catch (_) { continue; }
@@ -782,13 +785,13 @@ function computePackages() {
     // 3) On-disk AI models: models/<category>/<name> (dirs or single .gguf files),
     //    served at /api/archive/models/<category>/<name>.
     for (const category of readdirSafe(MODEL_ROOT)) {
-        if (category.startsWith('.') || category === 'logs' || category === 'tools') continue;
+        if (_pkgHidden(category) || category === 'logs' || category === 'tools') continue;
         const catDir = path.join(MODEL_ROOT, category);
         let cstat; try { cstat = fs.statSync(catDir); } catch (_) { continue; }
         if (!cstat.isDirectory()) continue;
         if (realpathWithin(catDir, MODEL_ROOT) === null) continue;   // #101: no escape via a category symlink
         for (const entry of readdirSafe(catDir)) {
-            if (entry.startsWith('.')) continue;
+            if (_pkgHidden(entry)) continue;
             const full = path.join(catDir, entry);
             if (realpathWithin(full, MODEL_ROOT) === null) continue; // #101: skip in-tree symlinks that escape ROOT
             let st; try { st = fs.statSync(full); } catch (_) { continue; }
@@ -812,7 +815,7 @@ function computePackages() {
     //     served at /api/archive/models/<name>. A `*.gguf.part` in flight fails the
     //     .gguf suffix test, so partials are excluded exactly like the ZIM enum.
     for (const entry of readdirSafe(MODEL_ROOT)) {
-        if (entry.startsWith('.') || !entry.endsWith('.gguf')) continue;
+        if (_pkgHidden(entry) || !entry.endsWith('.gguf')) continue;
         const full = path.join(MODEL_ROOT, entry);
         if (realpathWithin(full, MODEL_ROOT) === null) continue; // #101: skip a symlink escaping the model root
         let st; try { st = fs.statSync(full); } catch (_) { continue; }
@@ -833,7 +836,7 @@ function computePackages() {
     //    served at /api/archive/content/zim/<file> (readable in-shell via Kiwix).
     const zimDir = _pkgZimDir();
     for (const f of readdirSafe(zimDir)) {
-        if (f.startsWith('.') || !f.endsWith('.zim')) continue;
+        if (_pkgHidden(f) || !f.endsWith('.zim')) continue;
         const full = path.join(zimDir, f);
         if (realpathWithin(full, zimDir) === null) continue;   // #101: skip a symlink escaping the zim dir
         let st; try { st = fs.statSync(full); } catch (_) { continue; }
@@ -1219,7 +1222,17 @@ function sessionCookie(token, maxAgeSec, secure) {
 // POSTs that CHANGE the box's config/accounts — always admin (localhost or a
 // logged-in admin), regardless of Use Mode. "Use" actions (downloads/requests/
 // service starts) are gated per Use Mode instead (Open = anyone on the LAN).
-const ADMIN_ONLY_POSTS = new Set(['/api/service/adduser', '/api/setup/profile', '/api/maintenance/repair', '/api/setup/moderation', '/api/moderation/review', '/api/setup/usemode', '/api/setup/loop-install']);
+const ADMIN_ONLY_POSTS = new Set(['/api/service/adduser', '/api/setup/requests', '/api/setup/profile', '/api/maintenance/repair', '/api/setup/moderation', '/api/moderation/review', '/api/setup/usemode', '/api/setup/loop-install']);
+// POSTs that fetch new bytes onto the box (and a request may evict lower-priority
+// content to make room) or steer the shared download queue. In Open mode anyone on the
+// LAN may make them by default; when the admin sets "requests: admin" (Settings, or
+// VALARK_REQUESTS=admin in the environment/.env) they need the admin too, while reading
+// and downloading what is already on the box stays open.
+const REQUEST_POSTS = new Set(['/api/request', '/api/download/tools', '/api/download/models', '/api/download/content',
+    '/api/download/update', '/api/download/retry', '/api/download/cancel', '/api/download/dismiss']);
+function requestPolicy() { return commission.getRequests(STATE_DIR, cfg('VALARK_REQUESTS', '')); }
+// May this caller start downloads/requests right now (the UI hides those buttons otherwise)?
+function requestAllowed(req) { return requestPolicy().requests !== 'admin' || isAdmin(req); }
 const AUTH_EXEMPT_POSTS = new Set(['/api/auth/login', '/api/auth/logout', '/api/auth/recover', '/api/setup/commission']);
 
 // Peer IP, normalized (node reports LAN/tailnet IPv4 peers as IPv4-mapped IPv6).
@@ -1367,11 +1380,11 @@ function handleAPI(req, res, urlPath) {
             case '/api/status/disk':
                 return sendJSON(res, req, getDiskStatus());
             case '/api/status/tools':
-                return sendJSON(res, req, getToolsStatus());
+                return getToolsStatus().then(d => sendJSON(res, req, d));
             case '/api/status/content':
-                return sendJSON(res, req, getContentStatus());
+                return getContentStatus().then(d => sendJSON(res, req, d));
             case '/api/status/models':
-                return sendJSON(res, req, getModelsStatus());
+                return getModelsStatus().then(d => sendJSON(res, req, d));
             case '/api/status/kiwix':
                 return sendJSON(res, req, kiwixStatus);
             case '/api/status/storage':
@@ -1379,13 +1392,12 @@ function handleAPI(req, res, urlPath) {
             case '/api/status/services':
                 return getServicesStatus().then(d => sendJSON(res, req, d)).catch(() => sendJSON(res, req, {}));
             case '/api/status/all':
-                return sendJSON(res, req, {
-                    disk: getDiskStatus(),
-                    tools: getToolsStatus(),
-                    content: getContentStatus(),
-                    models: getModelsStatus(),
-                    kiwix: kiwixStatus,
-                });
+                return Promise.all([getToolsStatus(), getContentStatus(), getModelsStatus()])
+                    .then(([tools, content, models]) => sendJSON(res, req, {
+                        disk: getDiskStatus(),
+                        tools, content, models,
+                        kiwix: kiwixStatus,
+                    }));
             case '/api/status/downloads':
                 // Every live + recent job (incl. failures with their reason). The UI re-syncs
                 // from this on page load, on SSE (re)connect, and while any job is active.
@@ -1438,7 +1450,8 @@ function handleAPI(req, res, urlPath) {
                 // Read-only: is an admin set, which Use Mode, is this caller the
                 // trusted box/localhost (`trusted`) and are they an authenticated
                 // admin right now (`authed` = localhost or a valid session).
-                return sendJSON(res, req, { ...auth.status(STATE_DIR), trusted: isLocalhost(req), authed: isAdmin(req), localOnly: !isLanOrTailnet(req) });
+                return sendJSON(res, req, { ...auth.status(STATE_DIR), trusted: isLocalhost(req), authed: isAdmin(req), localOnly: !isLanOrTailnet(req),
+                    requests: requestPolicy().requests, requestsLocked: requestPolicy().locked, canRequest: requestAllowed(req) });
             case '/api/setup/state': {
                 // First-boot state for the wizard. Never leaks the claim token; only
                 // whether one is needed (LAN) or bypassed (this box/localhost).
@@ -1453,6 +1466,9 @@ function handleAPI(req, res, urlPath) {
                 // has started / the 24/7 loop is installed (Home's "filling" card).
                 st.access = boxAddress(req);
                 st.fill = firstFillState();
+                // The box's own tools/<platform> folder, so the UI's run commands default to
+                // what this box runs on instead of assuming linux-arm64.
+                st.platform = _askPlatformDir();
                 loopInstalled();   // refresh the cron cache in the background
                 return sendJSON(res, req, st);
             }
@@ -1576,6 +1592,10 @@ function handleAPI(req, res, urlPath) {
             const needsAuth = safeModeState().safeMode || ADMIN_ONLY_POSTS.has(urlPath) || mode === 'passworded' || mode === 'accounts';
             if (needsAuth && !isAdmin(req)) {
                 return sendJSON(res, req, { error: 'Sign in required to do that on this network.', needsAuth: true }, 401);
+            }
+            // Requests: admin-only when the admin chose so (Open mode otherwise lets anyone).
+            if (!needsAuth && REQUEST_POSTS.has(urlPath) && !requestAllowed(req)) {
+                return sendJSON(res, req, { error: 'On this Val Ark only the admin starts downloads and requests. Everything already here is yours to read and download.', needsAuth: true, adminRequests: true }, 403);
             }
         }
 
@@ -1725,6 +1745,17 @@ function handleAPI(req, res, urlPath) {
                     result = { ok: true, useMode: mode, previous: before.useMode };
                     break;
                 }
+                case '/api/setup/requests': {
+                    // Who may start downloads/requests: 'anyone' or 'admin'. Admin-only
+                    // (ADMIN_ONLY_POSTS). An operator override (VALARK_REQUESTS) wins, so
+                    // the saved choice can't be changed from the web while it is set.
+                    if (requestPolicy().locked) {
+                        return sendJSON(res, req, { error: 'VALARK_REQUESTS is set on this box, so this choice is fixed there.' }, 409);
+                    }
+                    result = commission.setRequests(STATE_DIR, body.requests);
+                    if (result.ok) console.error(`[access] Requests set to "${result.requests}" by ${isLocalhost(req) ? 'this box in Settings' : 'a signed-in admin in Settings'}`);
+                    break;
+                }
                 case '/api/service/start':
                     // Bring up an enabled + mirrored community service (chat/mail/forum/paste/gitea).
                     result = startService(body.id);
@@ -1796,7 +1827,12 @@ function sendFile(res, req, filePath, stat, headers) {
     const baseHeaders = { ...headers, 'Accept-Ranges': 'bytes', 'Last-Modified': lastModified, 'ETag': etag, ...SECURITY_HEADERS };
     const ifRange = req && req.headers && req.headers['if-range'];
     const sameFile = !ifRange || ifRange === etag || ifRange === lastModified;
+    // HEAD carries no body: answer the headers and stop. Piping the file into a HEAD
+    // response used to read every byte off the disk before the reply ended (minutes
+    // for a multi-GB model on a spinning disk), so the UI's HEAD probes timed out.
+    const isHead = !!(req && req.method === 'HEAD');
     const pipe = (opts) => {
+        if (isHead) return res.end();
         const stream = fs.createReadStream(filePath, opts);
         stream.on('error', () => { try { res.destroy(); } catch (_) {} });
         stream.pipe(res);
@@ -1868,9 +1904,36 @@ function contentDisposition(name) {
 
 // Each served name maps to its directory: the repo-root trees (symlinks onto the data
 // disk), and the developer stack, which has no repo symlink and lives at DEVSTACK_DIR.
-const ARCHIVE_DIRS = Object.assign(Object.create(null),
-    Object.fromEntries(['tools', 'models', 'content', 'sources', 'assets', 'installers'].map((d) => [d, path.join(ROOT, d)])),
-    { 'dev-stack': DEVSTACK_DIR });
+// The other library sections (software, datasets, papers, 3d-printing — the browse
+// site's sections, scripts/lib/static_site.py) are served from the repo-root link when
+// there is one, else from <VALARK_HOME>/<name>. A box with more library folders names
+// them in VALARK_ARCHIVE_EXTRA_DIRS (comma-separated top-level names). Never served,
+// whatever is configured: config/state, the code, the UI and anything with a dot.
+const ARCHIVE_CORE_DIRS = ['tools', 'models', 'content', 'sources', 'assets', 'installers'];
+const ARCHIVE_LIBRARY_DIRS = ['software', 'datasets', 'papers', '3d-printing'];
+const ARCHIVE_NEVER = new Set(['state', 'private', 'scripts', 'web-ui', 'docs', 'tests', 'data',
+    'node_modules', 'seaweedfs', 'logs', 'etc', 'secrets', 'credentials']);
+function archiveLibraryDir(name) {
+    const inRepo = path.join(ROOT, name);
+    try { fs.lstatSync(inRepo); return inRepo; } catch (_) { return path.join(VALARK_HOME, name); }
+}
+const ARCHIVE_DIRS = (() => {
+    const dirs = Object.create(null);
+    for (const d of ARCHIVE_CORE_DIRS) dirs[d] = path.join(ROOT, d);
+    dirs['dev-stack'] = DEVSTACK_DIR;
+    const extra = String(cfg('VALARK_ARCHIVE_EXTRA_DIRS', '')).split(',').map((s) => s.trim()).filter(Boolean);
+    for (const d of [...ARCHIVE_LIBRARY_DIRS, ...extra]) {
+        if (dirs[d] || !isAlphanumDash(d) || ARCHIVE_NEVER.has(d.toLowerCase())) continue;
+        dirs[d] = archiveLibraryDir(d);
+    }
+    // A served tree must never be (or contain) the repo or the state dir.
+    const state = path.resolve(STATE_DIR);
+    for (const [name, dir] of Object.entries(dirs)) {
+        const r = path.resolve(dir);
+        if (r === ROOT || ROOT.startsWith(r + path.sep) || state === r || state.startsWith(r + path.sep)) delete dirs[name];
+    }
+    return dirs;
+})();
 function serveArchive(res, req, relPath) {
     let clean;
     try { clean = decodeURIComponent(relPath); } catch (_) { clean = relPath; }
@@ -1893,13 +1956,13 @@ function serveArchive(res, req, relPath) {
         const base = path.basename(target);
         const isDir = stat.isDirectory();
         const disposition = contentDisposition(base + (isDir ? '.tar.gz' : ''));
-        // HEAD preflight (the UI probes availability before downloading) — answer the
-        // headers without spawning a tar / opening the file for every probe.
-        if (req && req.method === 'HEAD') {
+        // HEAD preflight on a folder (the UI probes availability before downloading) —
+        // answer the headers without spawning a tar. A file's HEAD goes to sendFile below,
+        // which answers headers only (Range and If-Range included) without reading it.
+        if (isDir && req && req.method === 'HEAD') {
             res.writeHead(200, {
                 'Content-Type': isDir ? 'application/gzip' : 'application/octet-stream',
                 'Content-Disposition': disposition,
-                ...(isDir ? {} : { 'Content-Length': stat.size, 'Accept-Ranges': 'bytes' }),
                 ...SECURITY_HEADERS,
             });
             return res.end();
@@ -1966,7 +2029,7 @@ function serveDirectory(res, dirPath) {
 
     // List entries
     for (const name of entries.sort()) {
-        if (name.startsWith('.')) continue; // Skip hidden files
+        if (_pkgHidden(name)) continue; // Skip hidden files and stale loose copies
         try {
             const fullPath = path.join(dirPath, name);
             const stat = fs.statSync(fullPath);
@@ -2120,8 +2183,17 @@ function pipeProxy(req, res, port, label, pathOverride, opts) {
 
 function proxyKiwix(req, res) {
     if (!kiwixStatus.running) {
-        res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...SECURITY_HEADERS });
-        return res.end('<!doctype html><meta charset="utf-8"><body style="font-family:system-ui,sans-serif;background:#0a0e14;color:#e8edf4;padding:40px"><h2>Offline library is starting…</h2><p>The Kiwix content server auto-starts once at least one <code>.zim</code> file is present. <a style="color:#4da6ff" target="_top" href="/#/content">&larr; Back to Val Ark</a></p></body>');
+        // Neighbours land here: plain words, no commands. While kiwix-serve is still
+        // opening a big library, say so and refresh on its own.
+        const starting = kiwixStatus.starting;
+        const n = kiwixStatus.loading;
+        res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache',
+            'Retry-After': starting ? '60' : '300', ...SECURITY_HEADERS });
+        const head = starting ? 'The encyclopedias are starting' : 'The encyclopedias aren’t available right now';
+        const body = starting
+            ? `This box is opening ${n > 0 ? n + ' collection' + (n === 1 ? '' : 's') : 'its collections'}. On a big library that takes a few minutes — try again in a few minutes. This page reloads by itself.`
+            : 'The offline library isn’t being served at the moment. If this box has collections, it restarts the library on its own — try again in a few minutes.';
+        return res.end(`<!doctype html><meta charset="utf-8">${starting ? '<meta http-equiv="refresh" content="60">' : ''}<title>${head}</title><body style="font-family:system-ui,sans-serif;background:#0a0e14;color:#e8edf4;padding:40px"><h2>${head}</h2><p>${body}</p><p><a style="color:#4da6ff" target="_top" href="/">&larr; Back to Val Ark</a></p></body>`);
     }
     pipeProxy(req, res, KIWIX_PORT, 'Offline library');
 }
@@ -3175,12 +3247,30 @@ function _findAskExec(dir, name, depth) {
     }
     return null;
 }
-// Prefer llama-completion, fall back to llama-cli — the same pair moderation resolves.
+// Does this llama binary still have the -cnv/-no-cnv switch? From b12977 llama-cli is a
+// chat-only REPL without it: it rejects -no-cnv, and run without it, it writes its whole
+// screen (spinner, logo, menu, the echoed prompt) to stdout, which Ask would stream as the
+// answer (#465). --help is probed once per binary + mtime, time-limited.
+const _cnvCache = new Map();
+function _llamaHasCnv(bin) {
+    let key = bin;
+    try { key = bin + ':' + fs.statSync(bin).mtimeMs; } catch (_) {}
+    if (_cnvCache.has(key)) return _cnvCache.get(key);
+    let out = '';
+    try {
+        out = execFileSync(bin, ['--help'], { timeout: 10000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) { out = String(e.stdout || '') + String(e.stderr || ''); }
+    const has = /^\s*-cnv,/m.test(out);
+    _cnvCache.set(key, has);
+    return has;
+}
+// Prefer llama-completion (single-shot), fall back to llama-cli — the same pair moderation
+// resolves — but only a llama-cli that still has a single-shot mode (see above).
 function findLlamaBin() {
     const base = path.join(_askToolsDir(), _askPlatformDir(), 'llama-cpp');
     for (const name of ['llama-completion', 'llama-cli']) {
         const hit = _findAskExec(base, name);
-        if (hit) return hit;
+        if (hit && (name === 'llama-completion' || _llamaHasCnv(hit))) return hit;
     }
     return null;
 }
@@ -3197,13 +3287,27 @@ function _walkGguf(dir, cb, depth) {
         }
     }
 }
+// A .gguf that can't answer a chat prompt on its own: a vision projector (mmproj-*,
+// often the SMALLEST file in a multimodal model's folder, so smallest-first picked it
+// and every answer came back empty), an embedding / reranker model, a vocab-only file
+// (ggml-vocab-*), or a later part of a split gguf (-00002-of-00003); verify.sh skips
+// the same projectors and split tails.
+function _isChatGguf(file) {
+    const n = path.basename(file).toLowerCase();
+    if (/mmproj|embed|rerank|vocab/.test(n)) return false;
+    const part = /-(\d{5})-of-\d{5}\.gguf$/.exec(n);
+    if (part && parseInt(part[1], 10) !== 1) return false;
+    return true;
+}
 // Smallest generative .gguf > 10 MB — assistant/ (curated chat models) first, then
-// llm/, mirroring verify.sh's selection (the >10 MB floor skips zero-byte/stub ggufs
-// and embedding heads). Returns { path, size } or null.
+// llm/, mirroring verify.sh's selection (the >10 MB floor skips zero-byte/stub ggufs;
+// _isChatGguf skips projectors, embeddings, vocab files and split tails). None → null,
+// and the caller reports not-ready honestly. Returns { path, size } or null.
 function findAssistantModel() {
     for (const sub of ['assistant', 'llm']) {
         let best = null;
         _walkGguf(path.join(MODEL_ROOT, sub), (p, size) => {
+            if (!_isChatGguf(p)) return;
             if (size > 10 * 1024 * 1024 && (!best || size < best.size)) best = { path: p, size };
         });
         if (best) return best;
@@ -3307,6 +3411,8 @@ function handleAsk(req, res, body) {
     // Proven single-shot invocation (verify.sh:104 / moderation.sh): single-turn,
     // conversation mode off, stdin closed, warmup off. --no-display-prompt keeps stdout
     // to the answer only. ARGV ARRAY — no shell, ever.
+    // Single-turn, conversation mode off (findLlamaBin only returns a binary that has the
+    // switch: llama-completion, or an older llama-cli), stdin closed, warmup off.
     const args = ['-m', model.path, '-p', prompt, '-n', String(ASK_N_TOKENS),
                   '-st', '-no-cnv', '--no-warmup', '--no-display-prompt', '--temp', '0'];
 
@@ -3702,9 +3808,29 @@ process.on('uncaughtException', (e) => console.error(`[uncaughtException] ${e &&
 const KIWIX_PORT = parseInt(process.env.VALARK_KIWIX_PORT || '8888', 10); // internal; proxied at /kiwix/
 const KIWIX_ROOT = '/kiwix';   // URL prefix (kiwix-serve --urlRootLocation); proxied same-origin
 let kiwixProcess = null;
-let kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 };
+// kiwixStatus.state: 'stopped' | 'starting' | 'running'. A big library on spinning disks
+// takes kiwix-serve minutes to open before it binds its port; during that window the
+// status says 'starting' with `loading` = how many ZIMs it is opening, so the UI and the
+// /kiwix/ 503 page say "starting, try again in a few minutes" instead of "not running".
+function kiwixState(state, files) {
+    const running = state === 'running';
+    return {
+        state, running, starting: state === 'starting',
+        port: KIWIX_PORT, url: running ? `http://localhost:${KIWIX_PORT}${KIWIX_ROOT}/` : '',
+        path: KIWIX_ROOT + '/',
+        files: running ? files : 0,
+        loading: state === 'starting' ? files : 0,
+        since: new Date().toISOString(),
+    };
+}
+let kiwixStatus = kiwixState('stopped', 0);
 
 function findKiwixServe() {
+    // VALARK_KIWIX_BIN: an explicit kiwix-serve (a system install, or a test stub).
+    const override = process.env.VALARK_KIWIX_BIN;
+    if (override) {
+        try { fs.accessSync(override, fs.constants.X_OK); return override; } catch { return null; }
+    }
     const arch = require('os').arch();
     const platform = arch === 'x64' ? 'linux-x86_64' : 'linux-arm64';
     const kiwixPath = path.join(ROOT, 'tools', platform, 'kiwix', 'kiwix-serve');
@@ -3720,42 +3846,60 @@ const ZIM_EXPECTED_SIZES = {
     'wikipedia_en_all_maxi_2025-08.zim': 111 * 1073741824,
 };
 
-function findZimFiles() {
-    const zimDir = path.join(ROOT, 'content', 'zim');
-    try {
-        return fs.readdirSync(zimDir)
-            .filter(f => f.endsWith('.zim'))
-            .filter(f => {
-                // #112: realpath-contain each .zim before handing it to kiwix-serve.
-                // The statSync below FOLLOWS symlinks, so an in-tree X.zim symlink
-                // pointing OUTSIDE ROOT would otherwise be resolved and served — the
-                // same in-tree-symlink-escape class #101 closed on serveArchive + the
-                // packages enumeration, here on the ZIM-serving path. realpathWithin()
-                // (issue #101) realpaths the base too, so the legit content/zim →
-                // data-disk symlink layout and within-tree relative links stay
-                // contained and still serve; escaping/dangling links are skipped (no
-                // throw). We keep passing the in-tree path to kiwix (unchanged).
-                if (realpathWithin(path.join(zimDir, f), zimDir) === null) {
-                    console.log(`Skipping ZIM outside content tree (escaping/dangling symlink): ${f}`);
-                    return false;
-                }
-                // Serve every complete .zim. The librarian downloads atomically
-                // (partials are *.zim.part, which don't match .zim), so any .zim
-                // here is finished — no size floor needed beyond skipping empties.
-                // Known legacy names keep a 95%-complete guard as a safety net.
-                try {
-                    const stat = fs.statSync(path.join(zimDir, f));
-                    const expected = ZIM_EXPECTED_SIZES[f];
-                    if (expected && stat.size < expected * 0.95) {
-                        console.log(`Skipping incomplete ZIM: ${f} (${(stat.size/1073741824).toFixed(1)}GB / ${(expected/1073741824).toFixed(0)}GB)`);
-                        return false;
-                    }
-                    if (stat.size < 1048576) return false; // skip <1MB / empty
-                    return true;
-                } catch { return false; }
-            })
-            .map(f => path.join(zimDir, f));
-    } catch { return []; }
+// Async: a library holds thousands of ZIMs on spinning disks, and a realpath + stat of
+// each one done synchronously held the event loop for most of a minute at startup.
+async function realpathWithinAsync(target, baseDir) {
+    let base, real;
+    try { base = await fs.promises.realpath(baseDir); } catch (_) { return null; }
+    try { real = await fs.promises.realpath(target); } catch (_) { return null; }
+    if (real === base || real.startsWith(base + path.sep)) return real;
+    return null;
+}
+
+async function findZimFiles() {
+    // Same resolution as _legacyActive (valark-env.sh's VALARK_ZIM_DIR / VALARK_CONTENT_DIR).
+    const zimDir = process.env.VALARK_ZIM_DIR
+        || (process.env.VALARK_CONTENT_DIR ? path.join(process.env.VALARK_CONTENT_DIR, 'zim') : path.join(ROOT, 'content', 'zim'));
+    let names;
+    try { names = (await fs.promises.readdir(zimDir)).filter(f => f.endsWith('.zim')); } catch { return []; }
+    const keep = async (f) => {
+        // #112: realpath-contain each .zim before handing it to kiwix-serve.
+        // The stat below FOLLOWS symlinks, so an in-tree X.zim symlink
+        // pointing OUTSIDE ROOT would otherwise be resolved and served — the
+        // same in-tree-symlink-escape class #101 closed on serveArchive + the
+        // packages enumeration, here on the ZIM-serving path. realpathWithinAsync()
+        // realpaths the base too, so the legit content/zim → data-disk symlink
+        // layout and within-tree relative links stay contained and still serve;
+        // escaping/dangling links are skipped (no throw). We keep passing the
+        // in-tree path to kiwix (unchanged).
+        if (await realpathWithinAsync(path.join(zimDir, f), zimDir) === null) {
+            console.log(`Skipping ZIM outside content tree (escaping/dangling symlink): ${f}`);
+            return false;
+        }
+        // Serve every complete .zim. The librarian downloads atomically
+        // (partials are *.zim.part, which don't match .zim), so any .zim
+        // here is finished — no size floor needed beyond skipping empties.
+        // Known legacy names keep a 95%-complete guard as a safety net.
+        try {
+            const stat = await fs.promises.stat(path.join(zimDir, f));
+            const expected = ZIM_EXPECTED_SIZES[f];
+            if (expected && stat.size < expected * 0.95) {
+                console.log(`Skipping incomplete ZIM: ${f} (${(stat.size/1073741824).toFixed(1)}GB / ${(expected/1073741824).toFixed(0)}GB)`);
+                return false;
+            }
+            if (stat.size < 1048576) return false; // skip <1MB / empty
+            return true;
+        } catch { return false; }
+    };
+    // A few at a time: parallel enough to hide disk latency, bounded so a huge library
+    // can't open thousands of fs requests at once (the libuv pool is 4 threads anyway).
+    const out = [];
+    for (let i = 0; i < names.length; i += 16) {
+        const batch = names.slice(i, i + 16);
+        const ok = await Promise.all(batch.map(keep));
+        batch.forEach((f, j) => { if (ok[j]) out.push(path.join(zimDir, f)); });
+    }
+    return out;
 }
 
 // Single-shot "is something serving on the kiwix port?" probe.
@@ -3770,9 +3914,9 @@ function probeKiwixUp(cb) {
     s.on('timeout', () => fin(false));
 }
 
-function markKiwixUp(reason) {
-    const n = findZimFiles().length;
-    kiwixStatus = { running: true, port: KIWIX_PORT, url: `http://localhost:${KIWIX_PORT}${KIWIX_ROOT}/`, path: KIWIX_ROOT + '/', files: n };
+async function markKiwixUp(reason) {
+    const n = (await findZimFiles()).length;
+    kiwixStatus = kiwixState('running', n);
     console.log(`Kiwix serving on :${KIWIX_PORT} (${reason}, ${n} ZIM file(s)) — proxied at /kiwix/`);
 }
 
@@ -3787,7 +3931,7 @@ function reconcileKiwix() {
     probeKiwixUp((up) => {
         if (up && !kiwixStatus.running) markKiwixUp('reconciled');
         else if (!up && kiwixStatus.running) {
-            kiwixStatus.running = false;
+            kiwixStatus = kiwixState('stopped', 0);
             console.log(`Kiwix not responding on :${KIWIX_PORT} — marked down (will re-adopt when back)`);
         }
     });
@@ -3796,14 +3940,15 @@ function reconcileKiwix() {
 function startKiwix() {
     // Opt-out (used by the test harness so an ephemeral instance doesn't fight
     // the production kiwix for the port, and for content-less dev runs).
-    if (process.env.VALARK_DISABLE_KIWIX) { kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 }; return; }
+    if (process.env.VALARK_DISABLE_KIWIX) { kiwixStatus = kiwixState('stopped', 0); return; }
     // Adopt an already-healthy kiwix-serve (e.g. a survivor of a fast web-server
     // restart) instead of spawning a duplicate that would just fail to bind :8888.
-    probeKiwixUp((up) => {
+    probeKiwixUp(async (up) => {
         if (up) { markKiwixUp('adopted existing'); return; }
         const kiwixBin = findKiwixServe();
-        const zimFiles = findZimFiles();
-        if (!kiwixBin || zimFiles.length === 0) { kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 }; return; }
+        if (kiwixBin) kiwixStatus = kiwixState('starting', 0);   // listing the ZIMs (async, can take a while)
+        const zimFiles = kiwixBin ? await findZimFiles() : [];
+        if (!kiwixBin || zimFiles.length === 0) { kiwixStatus = kiwixState('stopped', 0); return; }
         serveWithRetry(kiwixBin, zimFiles, 0);
     });
 }
@@ -3816,7 +3961,8 @@ function startKiwix() {
 // kiwix-manage is far too slow over a network/FUSE mount, so we let kiwix-serve
 // itself report the bad ones.
 function serveWithRetry(kiwixBin, zimFiles, attempt) {
-    if (zimFiles.length === 0 || attempt > 25) { kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 }; return; }
+    if (zimFiles.length === 0 || attempt > 25) { kiwixStatus = kiwixState('stopped', 0); return; }
+    kiwixStatus = kiwixState('starting', zimFiles.length);
     // Bind kiwix to loopback only — it's an internal upstream reached solely via
     // the same-origin /kiwix/ reverse proxy; never expose unauthenticated content
     // directly on the LAN.
@@ -3827,10 +3973,10 @@ function serveWithRetry(kiwixBin, zimFiles, attempt) {
     proc.on('error', (err) => {
         if (settled) return; settled = true; kiwixProcess = null;
         console.error(`Kiwix failed to start: ${err.message}`);
-        kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 };
+        kiwixStatus = kiwixState('stopped', 0);
     });
     proc.on('exit', (code) => {
-        if (settled) { kiwixStatus.running = false; kiwixProcess = null; return; } // was serving, then died
+        if (settled) { kiwixStatus = kiwixState('stopped', 0); kiwixProcess = null; return; } // was serving, then died
         settled = true; kiwixProcess = null;
         const m = stderrBuf.match(/Unable to add the ZIM file '([^']+)'/);
         if (m) {
@@ -3847,7 +3993,7 @@ function serveWithRetry(kiwixBin, zimFiles, attempt) {
             serveWithRetry(kiwixBin, zimFiles.filter((z) => z !== bad), attempt + 1);
         } else {
             console.error(`Kiwix exited with code ${code}${stderrBuf ? ': ' + stderrBuf.slice(-300).trim() : ''}`);
-            kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 };
+            kiwixStatus = kiwixState('stopped', 0);
         }
     });
     // Probe the port; once kiwix binds it's up (and stays up).
@@ -3860,7 +4006,7 @@ function serveWithRetry(kiwixBin, zimFiles, attempt) {
         s.on('connect', () => {
             s.destroy();
             if (settled) return; settled = true;
-            kiwixStatus = { running: true, port: KIWIX_PORT, url: `http://localhost:${KIWIX_PORT}${KIWIX_ROOT}/`, path: KIWIX_ROOT + '/', files: zimFiles.length };
+            kiwixStatus = kiwixState('running', zimFiles.length);
             console.log(`Kiwix serving ${zimFiles.length} ZIM file(s) at http://localhost:${KIWIX_PORT}${KIWIX_ROOT}/ (proxied at /kiwix/)`);
         });
         s.on('error', again); s.on('timeout', again);
@@ -3936,7 +4082,7 @@ function onFirstBind() {
     // instant the runner returns), so anything present at boot leaked when a prior process
     // was killed mid-check. Remove it — each file holds screened user content at rest.
     sweepModerationScan();
-    // Warm the cache on startup
+    // Warm the caches in the background (async walks: /api/health answers meanwhile).
     getToolsStatus();
     getContentStatus();
     getModelsStatus();

@@ -64,6 +64,20 @@ Jordan sees this as one plain-language screen: **"Who can use Val Ark?"** → *E
 - **Sessions** — a signed cookie after login; "sign out everywhere" for the admin.
 - **Audit line** — a plain "who did what, when" list in the admin console (who started a download, who added a user).
 
+## Who can start downloads (built)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../img/story/tower-dark.svg">
+  <img src="../img/story/tower-light.svg" width="100%" alt="Storybook scene: The water tower. A village water tower seen from the side. The tank is the library already on the Ark; taps at its foot stay open, so anyone the Use Mode lets in reads and downloads what is here. A pipe brings new water from the river, the internet, through a valve wheel: Request, Mirror and Get the helper turn it, and a request may make room by draining the least valuable unpinned item. A padlock on the wheel is the admin setting: Settings &gt; Who can start downloads? &gt; Anyone who can use the box (the default) or Only the admin; VALARK_REQUESTS=admin in .env fixes it on the box. Locked, POST /api/request and /api/download/* need the admin, and the web UI hides those buttons for everyone else.">
+</picture>
+
+In Open mode a neighbour can read and download everything already on the box. Whether they can also **add** to it is a separate admin choice, **Settings → Who can start downloads?**:
+
+- **Anyone who can use the box** *(default; every box set up before this setting behaves this way)*: one-tap requests, "Mirror" and "Mirror all", and "Get the helper" work for everyone the Use Mode lets in. A request may remove the least valuable unpinned content to make room.
+- **Only the admin**: `POST /api/request` and `/api/download/*` (start, retry, cancel, dismiss) need the admin (the box itself or a signed-in admin) and answer 403 otherwise. The web UI hides those buttons for everyone else and says why. Reading and downloading what is here stays open.
+
+The choice is saved as `requests` in `state/settings.json` (`POST /api/setup/requests`, admin-only; each change is written to the server log). `VALARK_REQUESTS=admin` (or `anyone`) in the environment or `.env` overrides it and locks the toggle, for a box run as a shared base station. `/api/auth/status` reports `requests`, `requestsLocked` and `canRequest` for the caller.
+
 ## How it maps to what exists today
 
 - The **LAN/tailnet/localhost POST gate** and **rate limiter** are already built — they become Layer 1.

@@ -12,6 +12,12 @@
 <body>
 <a href="#main-content" class="skip-link" onclick="event.preventDefault();var m=document.getElementById('main-content')||document.querySelector('main,[role=main]');if(m){m.setAttribute('tabindex','-1');m.focus();m.scrollIntoView();}">Skip to main content</a>
 
+<style>
+body.req-locked button[data-mirror-target],body.req-locked button[data-kind][data-id],body.req-locked .cat-mirror-btn,
+body.req-locked [data-req-btn],body.req-locked #askGetBtn,body.req-locked .dl-mini,body.req-locked .dl-dismiss{display:none!important}
+.req-locked-note{margin:12px auto 0;max-width:1100px;padding:10px 14px;border:1px solid var(--border,#2a2d34);border-radius:10px;font-size:.9em;color:var(--text-muted,#8a8f98)}
+.req-locked-note a{color:inherit;text-decoration:underline}
+</style>
 <div id="app-root"></div>
 <!-- Opened straight from a file explorer (file://, no server.js): nothing can be loaded, so point
      at the static browse pages that librarian.sh site writes next to web-ui/ (#257). -->
@@ -122,6 +128,18 @@ function deriveToolPlatforms() {
 
 let currentPlatform = localStorage.getItem('ark-platform') || 'jetson';
 if (!PLATFORMS[currentPlatform]) currentPlatform = 'jetson';
+// Until the visitor picks a platform, run commands follow the box's own platform
+// (/api/setup/state .platform, a tools/<platform> folder name), not a fixed linux-arm64.
+const HOST_PLATFORM_PROFILE = { 'linux-arm64': 'jetson', 'linux-x86_64': 'ubuntu', 'macos-arm64': 'mac', 'windows-x64': 'windows' };
+function applyHostPlatform(hostDir) {
+    let chosen = null;
+    try { chosen = localStorage.getItem('ark-platform'); } catch (_) {}
+    const prof = HOST_PLATFORM_PROFILE[hostDir];
+    if (chosen && PLATFORMS[chosen]) return false;
+    if (!prof || prof === currentPlatform) return false;
+    currentPlatform = prof;
+    return true;
+}
 
 // =============================================================================
 // GLOSSARY - Technical terms explained for beginners
@@ -204,7 +222,7 @@ const TOOLS = [
             cli: [
                 {cmd: 'llama-server -m model.gguf -ngl 999 -c 4096 --port 8080', desc: 'Start API server with full GPU offload, 4K context'},
                 {cmd: 'llama-server -m model.gguf -ngl 999 -c 8192 --parallel 4 --cont-batching', desc: 'Multi-user server with 4 parallel slots'},
-                {cmd: 'llama-cli -m model.gguf -ngl 999 -p "Hello" -n 256', desc: 'Single-shot text generation'},
+                {cmd: 'llama-completion -m model.gguf -ngl 999 -p "Hello" -n 256 -no-cnv', desc: 'Single-shot text generation (llama-cli is the interactive chat)'},
                 {cmd: 'llama-server -m model.gguf --lora adapter.gguf -ngl 999', desc: 'Load with LoRA adapter'},
                 {cmd: 'llama-quantize model-f16.gguf model-q4km.gguf Q4_K_M', desc: 'Quantize a model to Q4_K_M'}
             ],
@@ -2708,7 +2726,7 @@ async function checkInstalledToolsFallback() {
         let found = false;
         for (const p of pathsToTry) {
             try {
-                const r = await fetch(p, {method:'HEAD'});
+                const r = await probeHead(p);
                 if (r.ok) { found = true; break; }
             } catch(e) {}
         }
@@ -2722,7 +2740,7 @@ async function checkInstalledToolsFallback() {
         {id:'bitnet', path:'sources/BitNet/run_inference.py'}
     ].map(async (s) => {
         try {
-            const r = await fetch(s.path, {method:'HEAD'});
+            const r = await probeHead(s.path);
             if (r.ok && INSTALLED_TOOLS[s.id] !== 'installed') {
                 INSTALLED_TOOLS[s.id] = 'source';
             }
@@ -3536,23 +3554,64 @@ function showDownloadError(path, el) {
     }
 }
 
-// Check download availability after page render
+// Availability probes (HEAD) go through one small queue: a page can list thousands of
+// links (Library ▸ Downloads on a big box), and firing them all at once exhausts the
+// browser's sockets (ERR_INSUFFICIENT_RESOURCES) and stalls the page. At most
+// PROBE_MAX_IN_FLIGHT requests run at a time; the rest wait their turn.
+const PROBE_MAX_IN_FLIGHT = 6;
+let _probeInFlight = 0;
+const _probeWaiting = [];
+function _probePump() {
+    while (_probeInFlight < PROBE_MAX_IN_FLIGHT && _probeWaiting.length) {
+        const job = _probeWaiting.shift();
+        _probeInFlight++;
+        Promise.resolve().then(job.run).then(job.resolve, job.reject)
+            .finally(() => { _probeInFlight--; _probePump(); });
+    }
+}
+// Run `fn` (returns a promise) once a slot is free; resolves/rejects with its result.
+function probeLimit(fn) {
+    return new Promise((resolve, reject) => { _probeWaiting.push({ run: fn, resolve, reject }); _probePump(); });
+}
+function probeHead(url) {
+    return probeLimit(() => fetch(url, { method: 'HEAD' }));
+}
+
+function _probeDownloadLink(a) {
+    if (a.dataset.probed) return;
+    a.dataset.probed = '1';
+    probeHead(a.getAttribute('href')).then(r => {
+        if (r.ok) {
+            a.classList.add('dl-available');
+            a.classList.remove('dl-missing');
+        } else {
+            a.classList.add('dl-missing');
+            a.classList.remove('dl-available');
+        }
+    }).catch(() => {
+        a.classList.add('dl-missing');
+    });
+}
+
+// Check download availability after page render. Only links that scroll into view are
+// probed (IntersectionObserver), and every probe goes through probeHead's queue.
+let _dlObserver = null;
 function checkDownloads() {
+    if (_dlObserver) { _dlObserver.disconnect(); _dlObserver = null; }
+    if (typeof IntersectionObserver === 'function') {
+        _dlObserver = new IntersectionObserver((entries, obs) => {
+            for (const e of entries) {
+                if (!e.isIntersecting) continue;
+                obs.unobserve(e.target);
+                _probeDownloadLink(e.target);
+            }
+        }, { rootMargin: '200px' });
+    }
     document.querySelectorAll('a[download]').forEach(a => {
         const href = a.getAttribute('href');
         if (!href || href.startsWith('#')) return;
-        if (a.hasAttribute('data-known')) return;   // state came from /api/status/tools — no probe, no 404 in the console
-        fetch(href, {method: 'HEAD'}).then(r => {
-            if (r.ok) {
-                a.classList.add('dl-available');
-                a.classList.remove('dl-missing');
-            } else {
-                a.classList.add('dl-missing');
-                a.classList.remove('dl-available');
-            }
-        }).catch(() => {
-            a.classList.add('dl-missing');
-        });
+        if (a.hasAttribute('data-known')) return;   // state came from the API — no probe, no 404 in the console
+        if (_dlObserver) _dlObserver.observe(a); else _probeDownloadLink(a);
     });
 }
 
@@ -3860,6 +3919,26 @@ function renderFooter() {
 // ===================== Consumer shell: Home status + Settings + Activity ======
 // The single-glance "is it well?" answer, driven by the live status the app already
 // fetches (disk, services, downloads). Green / amber / red, plus one sentence.
+// "The encyclopedias are starting (N loading)": kiwix-serve is still opening the library
+// (minutes on a big one on spinning disks) — /api/status/kiwix .starting / .loading.
+function _kiwixStartingText() {
+    const n = (_kiwixStatus && _kiwixStatus.loading) || 0;
+    return 'The encyclopedias are starting' + (n ? ' (' + n + ' loading)' : '');
+}
+// While it is starting, re-check every 20 s so Home / Health / Content flip to ready on
+// their own (the full /api/status/all load runs once per page load).
+let _kiwixPollTimer = null;
+function _watchKiwixStarting() {
+    if (_kiwixPollTimer || !(_kiwixStatus && _kiwixStatus.starting)) return;
+    _kiwixPollTimer = setInterval(() => {
+        fetch('/api/status/kiwix').then(r => r.ok ? r.json() : null).then(k => {
+            if (!k) return;
+            _kiwixStatus = k;
+            if (!k.starting) { clearInterval(_kiwixPollTimer); _kiwixPollTimer = null; }
+            scheduleRender();
+        }).catch(() => {});
+    }, 20000);
+}
 function computeHealth() {
     let active = 0;
     try { for (const d of _activeDownloads.values()) if (d.status === 'running') active++; } catch (_) {}
@@ -3873,6 +3952,7 @@ function computeHealth() {
     if (diskPct >= 97) return { level: 'attention', text: 'Storage is almost full — free up some space.' };
     if (failedJobs > 0) return { level: 'attention', text: failedJobs + (failedJobs > 1 ? ' downloads' : ' download') + ' failed — see Activity for the reason and Retry.' };
     if (down > 0) return { level: 'attention', text: down + (down > 1 ? ' services need' : ' service needs') + ' a restart.' };
+    if (_kiwixStatus && _kiwixStatus.starting) return { level: 'working', text: _kiwixStartingText() + ' — ready in a few minutes.' };
     if (active > 0) return { level: 'working', text: 'Downloading — ' + active + ' in progress. Keeps working offline.' };
     return { level: 'good', text: "All good — everything's running and offline-ready." };
 }
@@ -3998,12 +4078,16 @@ function applyAskReady(d) {
         if (sub) sub.textContent = 'Ask this box anything — it answers on its own AI, fully offline.';
     } else {
         input.disabled = true; btn.disabled = true;
+        // One state at a time: a not-ready helper never sits beside a "Thinking…" answer.
+        const ans = document.getElementById('askAnswer');
+        if (ans && ans.classList.contains('thinking')) { ans.hidden = true; ans.className = 'ask-answer soft'; }
+        if (btn.dataset.o) btn.textContent = btn.dataset.o;
         if (get) {
             get.hidden = false;
             if (getBtn && d && d.modelId) getBtn.dataset.id = d.modelId;
-            if (getMsg) getMsg.textContent = (d && d.reason === 'runtime')
+            if (getMsg) getMsg.textContent = ((d && d.reason === 'runtime')
                 ? 'The AI helper runtime isn’t installed on this box yet.'
-                : 'The AI helper isn’t downloaded yet.';
+                : 'The AI helper isn’t downloaded yet.') + (requestsLocked() ? ' The admin can add it.' : '');
         }
     }
 }
@@ -4032,6 +4116,7 @@ async function askSubmit() {
     const q = (input.value || '').trim();
     if (!q) { input.focus(); return; }
     _askBusy = true;
+    const getNote = document.getElementById('askGet'); if (getNote) getNote.hidden = true;
     btn.dataset.o = btn.textContent; btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Thinking…';
     ans.hidden = false; ans.className = 'ask-answer thinking';
     ans.textContent = 'Thinking — this can take a minute on this box…';
@@ -4067,6 +4152,14 @@ async function askSubmit() {
                 } else if (ev.event === 'soft') {
                     ans.className = 'ask-answer soft';
                     ans.textContent = (ev.data && ev.data.message) || 'The assistant isn’t available yet.';
+                    // No runtime/model after all: show the matching "get the helper" state too.
+                    if (ev.data && (ev.data.reason === 'runtime' || ev.data.reason === 'model')) {
+                        const g = document.getElementById('askGet'), gm = document.getElementById('askGetMsg');
+                        if (g) g.hidden = false;
+                        if (gm) gm.textContent = ev.data.reason === 'runtime'
+                            ? 'The AI helper runtime isn’t installed on this box yet.'
+                            : 'The AI helper isn’t downloaded yet.';
+                    }
                 } else if (ev.event === 'error' && !gotToken) {
                     ans.className = 'ask-answer soft';
                     ans.textContent = (ev.data && ev.data.message) || 'The assistant had a problem.';
@@ -4074,6 +4167,10 @@ async function askSubmit() {
             }
         }
         if (gotToken && !acc.trim()) ans.textContent = '(No answer — try rephrasing your question.)';
+        // The stream ended with no token and no soft/error frame: never leave "Thinking…" up.
+        if (!gotToken && ans.classList.contains('thinking')) {
+            ans.className = 'ask-answer soft'; ans.textContent = '(No answer — try rephrasing your question.)';
+        }
     } catch (e) {
         ans.className = 'ask-answer soft';
         ans.textContent = 'Could not reach the assistant: ' + ((e && e.message) || 'network error');
@@ -4135,7 +4232,7 @@ function renderSettings() {
         <p style="color:var(--text-muted);font-size:.9em">Val Ark keeps itself under its footprint cap and evicts the lowest-priority content when it needs room. Change the cap in <code>.env</code> (<code>VALARK_MAX_GB</code>) — a slider is coming to Advanced.</p></div>`;
     // Who can use Val Ark? — the Use Mode picker (#303). Admin-only on the server
     // (ADMIN_ONLY_POSTS); the gated modes stay disabled until an admin passcode exists.
-    html += _SETUP_CSS + renderUseModeSection();
+    html += _SETUP_CSS + renderUseModeSection() + renderRequestsSection();
     // Downloads & Priorities: the plain-language focus picker → curation weights.
     const curProfile = (_setupState && _setupState.profile) || '';
     html += `<div id="downloads" class="detail-section" style="margin-top:1.5rem"><h2>Downloads &amp; Priorities</h2>
@@ -4218,7 +4315,7 @@ function renderPackages() {
     html += '<h1>Downloads</h1>';
     html += `<p class="pkg-intro">Everything this box can hand you right now — apps, AI models, offline library files, and the Val Ark source itself. All served from here, no internet needed.</p>`;
     if (!_packagesData) { html += `<p class="activity-empty" id="packages-list">Loading the list…</p></div>`; return html; }
-    const pkgs = (_packagesData.packages || []);
+    const pkgs = (_packagesData.packages || []).filter(p => !String(p.name || '').includes('.stale-loose-copy-'));
     if (!pkgs.length) {
         html += `<p class="activity-empty" id="packages-list">Nothing to download yet. As the box mirrors apps, models and library content, they’ll appear here automatically.</p></div>`;
         return html;
@@ -4231,7 +4328,7 @@ function renderPackages() {
             <td>${esc(_PKG_KIND[p.kind] || p.kind)}</td>
             <td>${esc(p.platform || '—')}</td>
             <td class="pkg-size">${esc(formatBytes(p.size || 0))}</td>
-            <td><a class="pkg-dl" href="${esc(p.url)}" download>Download</a></td>
+            <td><a class="pkg-dl" href="${esc(p.url)}" download data-known="1">Download</a></td>
         </tr>`;
     }
     html += `</tbody></table></div>`;
@@ -4992,6 +5089,9 @@ function computeComponents() {
     // 3) Library (Kiwix).
     if (_kiwixStatus && _kiwixStatus.running) comps.push({ key: 'library', icon: '📚', label: 'Library', level: 'good',
         state: (_kiwixStatus.files ? _kiwixStatus.files + ' collections' : 'Serving'), detail: 'The offline library is being served and ready to read.', fault: null, repair: null });
+    else if (_kiwixStatus && _kiwixStatus.starting) comps.push({ key: 'library', icon: '📚', label: 'Library', level: 'warn',
+        state: 'Starting' + (_kiwixStatus.loading ? ' (' + _kiwixStatus.loading + ' loading)' : ''),
+        detail: 'The library server is opening the collections. On a big library this takes a few minutes; nothing to fix.', fault: null, repair: null });
     else if (_hasLibraryContent()) comps.push({ key: 'library', icon: '📚', label: 'Library', level: 'warn', state: 'Restarting',
         detail: 'Collections are on the disk but the library server isn’t answering. Self-heal restarts it automatically.', fault: 'box', repair: { label: 'Run self-heal', act: 'selfheal' } });
     else comps.push({ key: 'library', icon: '📚', label: 'Library', level: 'good', state: 'No collections yet',
@@ -5400,6 +5500,36 @@ function renderUseModeSection() {
             </button>`; }).join('')}</div>
         ${adminSet ? '' : `<p id="usemode-needs-pass" style="color:var(--text-muted);font-size:.9em">Set an admin passcode first (<code>scripts/valark setpassword</code> on the box). Without one nobody on your network could sign in, so Passworded and Accounts stay off.</p>`}
         <p style="color:var(--text-muted);font-size:.9em">Changing this needs the admin. Each change made here is written to the server log.</p></div>`;
+}
+// Who may start downloads and requests: anyone the Use Mode lets in (default), or only
+// the admin. Reading and downloading what is already here stays open either way.
+const _REQUEST_POLICIES = [
+    { id: 'anyone', icon: '📥', name: 'Anyone who can use the box',
+      desc: 'Neighbours can start downloads, mirror apps and request items. A request may make room by removing lower-priority content.' },
+    { id: 'admin', icon: '🛡️', name: 'Only the admin',
+      desc: 'Everyone can still read and download what is already here; only the admin adds new things or changes the download queue.' },
+];
+function renderRequestsSection() {
+    const st = _authState || {};
+    const cur = st.requests === 'admin' ? 'admin' : 'anyone';
+    const locked = !!st.requestsLocked;
+    return `<div id="requests" class="detail-section" style="margin-top:1.5rem"><h2>Who can start downloads?</h2>
+        <p>Right now: <strong id="requests-current" data-requests="${escAttr(cur)}">${esc((_REQUEST_POLICIES.find(m => m.id === cur) || _REQUEST_POLICIES[0]).name)}</strong>.</p>
+        <div class="setup-profiles" id="requests-picker">${_REQUEST_POLICIES.map(m => `<button class="setup-profile${cur === m.id ? ' on' : ''}" data-requests="${escAttr(m.id)}" aria-pressed="${cur === m.id}"${locked ? ' disabled' : ''} onclick="setRequestPolicy(this.dataset.requests)">
+                <span class="setup-profile-ic" aria-hidden="true">${m.icon}</span>
+                <span class="setup-profile-tx"><strong>${esc(m.name)}</strong><span class="setup-profile-desc">${esc(m.desc)}</span></span>
+            </button>`).join('')}</div>
+        ${locked ? `<p id="requests-locked" style="color:var(--text-muted);font-size:.9em">Fixed on the box by <code>VALARK_REQUESTS</code>, so it can't be changed here.</p>` : ''}
+        <p style="color:var(--text-muted);font-size:.9em">Changing this needs the admin. Each change made here is written to the server log.</p></div>`;
+}
+async function setRequestPolicy(requests) {
+    try {
+        const r = await fetch('/api/setup/requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requests }) });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.ok) { await refreshAuthState(); scheduleRender(); }
+        else if (isNeedsAuth(r, d)) signIn('Sign in to change who can start downloads.');
+        else alert(d.error || 'Could not change who can start downloads.');
+    } catch (e) { alert('Could not change who can start downloads.'); }
 }
 async function setUseMode(mode) {
     try {
@@ -6339,6 +6469,11 @@ function renderContentLibrary() {
             <p style="margin-top:0.5rem"><a href="${getKiwixUrl()}" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600;font-size:1.1em">${esc(absUrl)}</a></p>
             <p style="margin-top:0.5rem;color:var(--text-muted)">Works completely offline — no internet needed.</p>
         </div>`;
+    } else if (_kiwixStatus && _kiwixStatus.starting) {
+        html += `<div class="detail-section" style="margin-top:2rem">
+            <h3>${esc(_kiwixStartingText())}</h3>
+            <p>The library server is opening the collections. On a big library this takes a few minutes — they appear right here once they're ready.</p>
+        </div>`;
     } else {
         html += `<div class="detail-section" style="margin-top:2rem">
             <h3>Serving Content</h3>
@@ -6393,7 +6528,7 @@ function renderContentDetail(contentId) {
         } else if (item.requestId) {
             html += `<button class="dl-action-btn" data-kind="content" data-id="${escAttr(item.requestId)}" onclick="triggerRequestFromEl(this)" style="margin-top:12px">Mirror (${item.size})</button>`;
         } else {
-            html += `<button class="dl-action-btn" onclick="triggerDownload('content','${item.id}')" style="margin-top:12px">Mirror</button>`;
+            html += `<button class="dl-action-btn" data-req-btn onclick="triggerDownload('content','${item.id}')" style="margin-top:12px">Mirror</button>`;
         }
     }
     html += '</div>';
@@ -6485,7 +6620,7 @@ async function checkContentStatus() {
     await Promise.all(CONTENT_LIBRARY.map(async (item) => {
         if (item.probe === false) { CONTENT_STATUS[item.id] = 'missing'; return; }
         try {
-            const resp = await fetch(item.file, { method: 'HEAD' });
+            const resp = await probeHead(item.file);
             CONTENT_STATUS[item.id] = resp.ok ? 'installed' : 'missing';
         } catch { CONTENT_STATUS[item.id] = 'missing'; }
     }));
@@ -6633,7 +6768,7 @@ function renderQuickStart() {
     html += `<div class="detail-section" style="border-color:var(--accent)">
         <h2>Stuck &amp; offline? The Ark can help you</h2>
         <p>Val Ark prioritizes <strong>Linux &amp; shell docs</strong> in the <a href="#/content" style="color:var(--accent)">Library</a> (archlinux, alpine, Ubuntu, askubuntu, unix.stackexchange, bash/git/docker) and ships a tiny <strong>setup assistant</strong> — a small chat model good at shell commands. Mirror the assistant + llama.cpp, then ask it your setup questions with no internet:</p>
-        <div class="code-block" onclick="copyText(this)"><span class="copy-hint">click to copy</span>llama-cli -m models/assistant/qwen2.5-1.5b-instruct/*.gguf -p "How do I mount a disk and set VAL_ARK_DATA on Ubuntu?"</div>
+        <div class="code-block" onclick="copyText(this)"><span class="copy-hint">click to copy</span>llama-completion -m models/assistant/qwen2.5-1.5b-instruct/*.gguf -p "How do I mount a disk and set VAL_ARK_DATA on Ubuntu?" -no-cnv</div>
         <div class="code-label">Request the assistant model + Linux docs from the Models &amp; Library pages, or <code>./scripts/librarian.sh fill</code>.</div>
     </div>`;
 
@@ -7197,7 +7332,7 @@ function setPlatform(platform) {
 let _apiAvailable = false;
 let _sseConnection = null;
 let _diskData = null;
-let _kiwixStatus = null; // {running, port, url, path, files}
+let _kiwixStatus = null; // {state, running, starting, loading, port, url, path, files}
 let _storageData = null; // {categories:[{key,label,color,bytes}], total, zimCount, disk} — live, includes ZIMs
 let _servicesStatus = null; // {id:{port,path,running}} — community sub-apps (chat/mail/forum/paste)
 let _tlsStatus = null; // {enabled, httpsPort, caDownload, domain, notAfter, ...} — local-CA HTTPS
@@ -7421,6 +7556,7 @@ async function initFromAPI() {
         // Populate kiwix status
         if (data.kiwix) {
             _kiwixStatus = data.kiwix;
+            _watchKiwixStarting();
         }
 
         // Single render after all data populated
@@ -7502,6 +7638,7 @@ function connectSSE() {
 // Start a tools/models/content/update job. Returns { ok, id } or { error } — and a failure
 // to start is shown (toast), never swallowed.
 async function triggerDownload(type, target) {
+    if (requestsLocked()) { const m = 'On this Val Ark only the admin starts downloads and requests.'; uiToast(m, 'info'); return { error: m }; }
     if (!_apiAvailable) { const m = 'The Val Ark API is not reachable from this page.'; uiToast(m, 'error'); return { error: m }; }
     // Check disk space
     if (_diskData && _diskData.available < 1024 * 1024 * 1024) {
@@ -7539,6 +7676,7 @@ async function triggerDownload(type, target) {
 // the item and auto-evicts lowest-priority unpinned content to fit the footprint
 // cap. Progress + the final result come from the same job sync as triggerDownload.
 async function triggerRequest(kind, id, btn) {
+    if (requestsLocked()) { const m = 'On this Val Ark only the admin starts downloads and requests.'; uiToast(m, 'info'); return; }
     if (!_apiAvailable) { uiToast('The Val Ark API is not reachable from this page.', 'error'); return; }
     // A request for the complete English Wikipedia is ~124 GB: say so before starting it (the model
     // "Mirror all" buttons already confirm; this one did not).
@@ -8021,6 +8159,7 @@ async function checkSetup() {
         const r = await fetch('/api/setup/state');
         if (!r.ok) return true;
         _setupState = await r.json();
+        if (applyHostPlatform(_setupState.platform)) router();
         if (!_setupState.commissioned && getRoute() !== '/setup') { location.hash = '#/setup'; router(); return false; }
     } catch (_) { /* static preview / no server: skip the takeover */ }
     return true;
@@ -8074,7 +8213,23 @@ const _SETUP_CSS = `<style>
 let _authState = null; // {commissioned, adminSet, useMode, trusted, authed}
 function refreshAuthState() {
     return fetch('/api/auth/status').then(r => r.ok ? r.json() : null)
-        .then(s => { if (s) _authState = s; return s; }).catch(() => null);
+        .then(s => { if (s) { _authState = s; applyRequestLock(); } return s; }).catch(() => null);
+}
+// Requests admin-only and this visitor isn't the admin: hide every button that would
+// fetch new bytes or steer the download queue (the server refuses them anyway) and say why.
+function requestsLocked() { return !!(_authState && _authState.canRequest === false); }
+function applyRequestLock() {
+    const locked = requestsLocked();
+    document.body.classList.toggle('req-locked', locked);
+    // The note exists only while locked, so it never sits hidden in the page otherwise.
+    let note = document.getElementById('req-locked-note');
+    if (locked && !note) {
+        note = document.createElement('div');
+        note.id = 'req-locked-note'; note.className = 'req-locked-note'; note.setAttribute('role', 'note');
+        note.innerHTML = 'Downloads and requests on this Val Ark are started by its admin. Everything already here is yours to read and download. <a href="javascript:void(0)" onclick="signIn(\'Sign in as the admin to start downloads.\')">Admin sign-in</a>';
+        const root = document.getElementById('app-root');
+        if (root && root.parentNode) root.parentNode.insertBefore(note, root);
+    } else if (!locked && note) note.remove();
 }
 function signIn(afterMsg) {
     if (document.getElementById('signin-overlay')) return;
@@ -8352,7 +8507,7 @@ window.addEventListener('DOMContentLoaded', async () => {
         await Promise.all(CONTENT_LIBRARY.map(async (item) => {
             if (item.probe === false) { CONTENT_STATUS[item.id] = 'missing'; return; }
             try {
-                const resp = await fetch(item.file, { method: 'HEAD' });
+                const resp = await probeHead(item.file);
                 CONTENT_STATUS[item.id] = resp.ok ? 'installed' : 'missing';
             } catch { CONTENT_STATUS[item.id] = 'missing'; }
         }));

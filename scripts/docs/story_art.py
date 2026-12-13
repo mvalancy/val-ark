@@ -2153,6 +2153,78 @@ def bento(t, theme, h):
     return ''.join(p)
 
 
+GALLERY = {   # a gallery wall with three frames under spotlights
+    'dark': dict(wall0='#191d26', wall1='#232937', floor='#2b2219', floor2='#241c15', frame='#c9a24a', frame2='#8f6f2a',
+                 canvas='#e9e1cf', canvasink='#3a3a3a', empty='#11151c', beam='#fde68a', label='#f1e6cc', labelink='#1f2328',
+                 rope='#b91c1c', tape='#f59e0b'),
+    'light': dict(wall0='#f7f2e8', wall1='#ece3d2', floor='#b58a5c', floor2='#a27a4f', frame='#a87b25', frame2='#7d5a19',
+                  canvas='#fffdf6', canvasink='#4b5563', empty='#ddd4c2', beam='#fbbf24', label='#fffaf0', labelink='#1f2328',
+                  rope='#b91c1c', tape='#d97706'),
+}
+
+
+def gallery(t, theme, h):
+    """What the Wikipedia banner promises: a gallery wall with three frames, one per English
+    Wikipedia build. The frame "with images" (maxi) hangs empty behind a rope and tape:
+    its ZIM is still a .part file, so it is not on the box and nothing claims it. The frame
+    "without images" (nopic) is lit and hung: the banner names that build, and its Open
+    button walks straight into that book in the Kiwix reader. The "short version" (mini)
+    hangs too, the next best. Only a complete file is ever counted as mirrored."""
+    c = GALLERY[theme]
+    ink = t['ink']
+    fy = h - 110
+    p = [f'<defs><linearGradient id="gw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["wall0"]}"/>'
+         f'<stop offset="1" stop-color="{c["wall1"]}"/></linearGradient>'
+         f'<linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["beam"]}" stop-opacity=".55"/>'
+         f'<stop offset="1" stop-color="{c["beam"]}" stop-opacity="0"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#gw)"/>',
+         f'<rect y="{fy}" width="{W}" height="{h - fy}" fill="{c["floor"]}"/>'
+         + ''.join(f'<path d="M{x} {fy}V{h}" stroke="{c["floor2"]}" stroke-width="3"/>' for x in range(60, W, 120))]
+    frames = (
+        (250, 'maxi', 'With images', 'wikipedia_en_all_maxi...zim.part', False),
+        (600, 'nopic', 'Without images', 'all 6.8 million articles', True),
+        (950, 'mini', 'Short version', 'the opening of each article', True),
+    )
+    for k, (x, flav, name, sub, hung) in enumerate(frames):
+        top, fw, fh = 150, 230, 190
+        if hung:
+            p.append(f'<path d="M{x - 30} 0L{x - 150} {fy}H{x + 150}L{x + 30} 0Z" fill="url(#gb)" class="tw" '
+                     f'style="animation-delay:-{k * 1.3:.1f}s"/>')
+            p.append(f'<rect x="{x - fw / 2 - 14}" y="{top - 14}" width="{fw + 28}" height="{fh + 28}" fill="{c["frame"]}" stroke="{c["frame2"]}" stroke-width="3"/>'
+                     f'<rect x="{x - fw / 2}" y="{top}" width="{fw}" height="{fh}" fill="{c["canvas"]}"/>')
+            # a page of an encyclopedia: a big W, lines of text, a picture only on maxi
+            p.append(f'<text x="{x - fw / 2 + 22}" y="{top + 52}" style="font:700 42px Georgia,serif;fill:{c["canvasink"]}">W</text>')
+            for i in range(6):
+                lw = fw - 70 - (i % 3) * 22 if flav == 'nopic' else (fw - 120 if i < 2 else 0)
+                if lw > 0:
+                    p.append(f'<path d="M{x - fw / 2 + 66 if i < 2 else x - fw / 2 + 22} {top + 32 + i * 24}h{lw}" '
+                             f'stroke="{c["canvasink"]}" stroke-width="5" stroke-linecap="round" opacity=".55"/>')
+        else:
+            # the empty hook, the outline where the frame will go, the rope and tape
+            p.append(f'<rect x="{x - fw / 2 - 14}" y="{top - 14}" width="{fw + 28}" height="{fh + 28}" fill="{c["empty"]}" '
+                     f'stroke="{t["line"]}" stroke-width="2.5" stroke-dasharray="10 8"/>'
+                     f'<circle cx="{x}" cy="{top - 30}" r="5" fill="{t["line"]}"/>')
+            p.append(f'<path d="M{x - fw / 2 - 30} {top + 70}L{x + fw / 2 + 30} {top + 130}M{x - fw / 2 - 30} {top + 130}L{x + fw / 2 + 30} {top + 70}" '
+                     f'stroke="{c["tape"]}" stroke-width="12" opacity=".85"/>')
+            p.append(f'<path d="M{x - 150} {fy - 70}Q{x} {fy - 20} {x + 150} {fy - 70}" fill="none" stroke="{c["rope"]}" stroke-width="7" class="sway"/>'
+                     f'<path d="M{x - 150} {fy - 80}V{fy}M{x + 150} {fy - 80}V{fy}" stroke="{c["frame2"]}" stroke-width="8" stroke-linecap="round"/>')
+            p.append(text(x, top + 104, 'lb h m', 'still downloading'))
+        # the museum label under each frame
+        ly = top + fh + 30
+        p.append(f'<rect x="{x - 110}" y="{ly}" width="220" height="56" rx="4" fill="{c["label"]}" stroke="{ink}" stroke-width="1.5"/>'
+                 f'<text x="{x}" y="{ly + 22}" class="m" style="font:700 13px system-ui,sans-serif;fill:{c["labelink"]}">{name}</text>'
+                 f'<text x="{x}" y="{ly + 42}" class="m" style="font:12px system-ui,sans-serif;fill:{c["labelink"]}">{esc(sub)}</text>')
+    # a visitor walking to the lit frame (traveller), and where the door leads
+    p.append(f'<g class="go" style="offset-path:path(\'M80 {fy - 40}H600\')"><circle cy="-46" r="12" fill="{ink}"/>'
+             f'<path d="M0 -34v36M0 -24l-14 16M0 -24l14 16M0 2l-10 30M0 2l10 30" stroke="{ink}" stroke-width="5" stroke-linecap="round"/></g>')
+    p.append(text(600, 120, 'it h m', 'Open Wikipedia → this book, in the Kiwix reader'))
+    p.append(text(600, h - 60, 'cp h m', 'The banner names the build that is really here: "All 6.8 million articles, without images, are here"')
+             + text(600, h - 38, 'cp h m', 'A .part or aria2 download in progress never counts as Mirrored, and kiwix-serve is not given it'))
+    p.append('</g>')
+    return ''.join(p)
+
+
 STAMPS = {   # a sheet of postage stamps on an album page
     'dark': dict(page='#1f2430', page2='#262c3a', paper='#f1e6cc', perf='#1f2430', ink='#1f2328', post='#c2410c',
                  c0='#1d63ed', c1='#0f766e', c2='#7c3aed', c3='#b45309', c4='#be123c'),
@@ -2686,6 +2758,16 @@ SCENES = {
              'is checked against the sha256 upstream publishes (GitHub release digests, kernel.org sha256sums.asc). '
              'scripts/tools/git.sh mirrors it; the INSTALL.txt in each tools/<platform>/git/ says which to use.',
         used=['docs/TOOLS.md']),
+    'gallery': dict(
+        chapter='English Wikipedia', title='The gallery wall', h=560, draw=gallery,
+        desc='A gallery wall with three frames, one per English Wikipedia build. The frame for the build with images '
+             'hangs empty behind a rope and tape, still downloading: its ZIM is only a .part file, so the box never '
+             'calls it Mirrored and the banner never promises it. The frame for the build without images is lit and '
+             'hung, and its label says all 6.8 million articles; the short version, the opening of each article, '
+             'hangs beside it. The banner names the build that is really here, says when the image build is still '
+             'downloading, and Open Wikipedia walks straight into that book in the Kiwix reader. A .part or aria2 '
+             'download in progress never counts as Mirrored, and kiwix-serve is not given it.',
+        used=['docs/SERVING.md']),
     'stamps': dict(
         chapter='Software', title='The stamp sheet', h=660, draw=stamps,
         desc='A sheet of postage stamps on an album page, one big stamp per platform: '

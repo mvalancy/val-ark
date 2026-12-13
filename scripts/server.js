@@ -220,11 +220,41 @@ const statusCache = {
 const CACHE_TTL = 60000; // 60 seconds
 const DISK_CACHE_TTL = 10000; // 10 seconds for disk
 
+// Bumped by invalidateCache(): a scan that started before an invalidation is stored as
+// already-stale (timestamp 0), so the next read rescans instead of trusting it.
+let _cacheGen = 0;
 function invalidateCache() {
+    _cacheGen++;
     statusCache.tools.timestamp = 0;
     statusCache.content.timestamp = 0;
     statusCache.models.timestamp = 0;
 }
+
+// The library scans (tools/content/models) walk thousands of entries on spinning disks,
+// so they are ASYNC and never run on a request's critical path twice: concurrent callers
+// share one in-flight scan, data older than the TTL is served at once while a refresh
+// runs (stale-while-revalidate), and only a cold or invalidated cache waits for the scan.
+// A synchronous walk here once held the event loop for most of a minute after a restart,
+// so /api/health (the self-heal loop's liveness probe) timed out on a big library.
+const _scanInflight = Object.create(null);
+function cachedScan(key, scanFn) {
+    const c = statusCache[key];
+    if (c.data && (Date.now() - c.timestamp) < CACHE_TTL) return Promise.resolve(c.data);
+    if (!_scanInflight[key]) {
+        const gen = _cacheGen;
+        _scanInflight[key] = scanFn()
+            .then((data) => { statusCache[key] = { data, timestamp: gen === _cacheGen ? Date.now() : 0 }; return data; })
+            .catch(() => statusCache[key].data || {})
+            .finally(() => { _scanInflight[key] = null; });
+    }
+    if (c.data && c.timestamp > 0) return Promise.resolve(c.data);
+    return _scanInflight[key];
+}
+const fsp = fs.promises;
+async function readdirAsync(dir) { try { return await fsp.readdir(dir); } catch (_) { return []; } }
+async function statAsync(p) { try { return await fsp.stat(p); } catch (_) { return null; } }
+// Give pending requests a turn between chunks of (bounded) synchronous work.
+const yieldLoop = () => new Promise((r) => setImmediate(r));
 
 // =============================================================================
 // Download Manager
@@ -435,37 +465,30 @@ function getDiskStatus() {
     }
 }
 
-function getToolsStatus() {
-    const now = Date.now();
-    if (statusCache.tools.data && (now - statusCache.tools.timestamp) < CACHE_TTL) {
-        return statusCache.tools.data;
-    }
-
+function getToolsStatus() { return cachedScan('tools', scanTools); }
+async function scanTools() {
     const tools = {};
     const toolsDir = path.join(ROOT, 'tools');
-    if (!fs.existsSync(toolsDir)) {
-        statusCache.tools = { data: tools, timestamp: now };
-        return tools;
+    const platforms = [];
+    for (const f of await readdirAsync(toolsDir)) {
+        if (f.startsWith('.')) continue;
+        const st = await statAsync(path.join(toolsDir, f));
+        if (st && st.isDirectory()) platforms.push(f);
     }
-
-    const platforms = readdirSafe(toolsDir).filter(f => {
-        if (f.startsWith('.')) return false;
-        try { return fs.statSync(path.join(toolsDir, f)).isDirectory(); }
-        catch { return false; }
-    });
 
     for (const platform of platforms) {
         const platDir = path.join(toolsDir, platform);
-        const entries = readdirSafe(platDir).filter(e => !_pkgHidden(e));
+        const entries = (await readdirAsync(platDir)).filter(e => !_pkgHidden(e));
         for (const entry of entries) {
             const fullPath = path.join(platDir, entry);
+            const stat = await statAsync(fullPath);
+            if (!stat) continue;
             try {
-                const stat = fs.statSync(fullPath);
                 if (!tools[entry]) tools[entry] = {};
                 if (stat.isDirectory()) {
-                    // Shallow scan: only stat top-level dir, don't recurse 45k files
-                    const dirInfo = scanToolDir(fullPath);
-                    tools[entry][platform] = dirInfo;
+                    // Bounded wrapper-aware scan (lib/tool-scan.js), never the 45k-file walk;
+                    // the await above lets requests in between tools.
+                    tools[entry][platform] = scanToolDir(fullPath);
                 } else {
                     tools[entry][platform] = {
                         size: stat.size,
@@ -478,22 +501,13 @@ function getToolsStatus() {
 
     // Check sources
     const sourcesDir = path.join(ROOT, 'sources');
-    if (fs.existsSync(sourcesDir)) {
-        const sources = readdirSafe(sourcesDir).filter(f => {
-            try { return fs.statSync(path.join(sourcesDir, f)).isDirectory(); }
-            catch { return false; }
-        });
-        for (const src of sources) {
-            const key = src.replace(/\.cpp$/, '-cpp').replace(/\./, '-');
-            if (!tools[key]) tools[key] = {};
-            try {
-                const stat = fs.statSync(path.join(sourcesDir, src));
-                tools[key]['source'] = { lastModified: stat.mtime.toISOString() };
-            } catch (e) {}
-        }
+    for (const src of await readdirAsync(sourcesDir)) {
+        const stat = await statAsync(path.join(sourcesDir, src));
+        if (!stat || !stat.isDirectory()) continue;
+        const key = src.replace(/\.cpp$/, '-cpp').replace(/\./, '-');
+        if (!tools[key]) tools[key] = {};
+        tools[key]['source'] = { lastModified: stat.mtime.toISOString() };
     }
-
-    statusCache.tools = { data: tools, timestamp: now };
     return tools;
 }
 
@@ -529,101 +543,83 @@ function lastbookExternalFiles(realLb) {
     return out;
 }
 
-function getContentStatus() {
-    const now = Date.now();
-    if (statusCache.content.data && (now - statusCache.content.timestamp) < CACHE_TTL) {
-        return statusCache.content.data;
-    }
-
+function getContentStatus() { return cachedScan('content', scanContent); }
+async function scanContent() {
     const content = {};
     const contentDir = path.join(ROOT, 'content');
 
-    const walk = (dir, prefix) => {
-        for (const entry of readdirSafe(dir)) {
-            const fullPath = path.join(dir, entry);
-            const rel = prefix ? `${prefix}/${entry}` : entry;
-            try {
-                const stat = fs.statSync(fullPath);
-                if (stat.isDirectory()) {
-                    walk(fullPath, rel);
-                } else {
-                    content[rel] = {
-                        size: stat.size,
-                        lastModified: stat.mtime.toISOString(),
-                    };
-                }
-            } catch (e) {}
+    // Entries are stat'ed a batch at a time (bounded parallelism: hides disk latency
+    // without flooding the fs thread pool); dirent types spare a stat per plain directory.
+    const walk = async (dir, prefix) => {
+        let ents;
+        try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch (_) { return; }
+        for (let i = 0; i < ents.length; i += 32) {
+            const subdirs = [];
+            await Promise.all(ents.slice(i, i + 32).map(async (ent) => {
+                const fullPath = path.join(dir, ent.name);
+                const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
+                if (ent.isDirectory()) { subdirs.push([fullPath, rel]); return; }
+                const stat = await statAsync(fullPath);   // files, and symlinks (followed)
+                if (!stat) return;
+                if (stat.isDirectory()) subdirs.push([fullPath, rel]);
+                else content[rel] = { size: stat.size, lastModified: stat.mtime.toISOString() };
+            }));
+            for (const [d, r] of subdirs) await walk(d, r);
         }
     };
-    if (fs.existsSync(contentDir)) walk(contentDir, '');
+    await walk(contentDir, '');
     // Lastbook may live outside content/ (VALARK_LASTBOOK_DIR on another disk). Report it under the
     // same lastbook/ prefix so its Library card is honest, flagged `external`: it is NOT served from
     // here (/api/archive is confined to the served trees), so the UI offers no download links for it.
     const lbDir = cfg('VALARK_LASTBOOK_DIR', '');
     if (lbDir) {
         try {
-            const realLb = fs.realpathSync(lbDir);
+            const realLb = await fsp.realpath(lbDir);
             let realContent = '';
-            try { realContent = fs.realpathSync(contentDir); } catch (_) {}
+            try { realContent = await fsp.realpath(contentDir); } catch (_) {}
             if (!realContent || (realLb !== realContent && !realLb.startsWith(realContent + path.sep))) {
+                await yieldLoop();
                 Object.assign(content, lastbookExternalFiles(realLb));
             }
         } catch (_) { /* not there yet */ }
     }
-    statusCache.content = { data: content, timestamp: now };
     return content;
 }
 
-function getModelsStatus() {
-    const now = Date.now();
-    if (statusCache.models.data && (now - statusCache.models.timestamp) < CACHE_TTL) {
-        return statusCache.models.data;
-    }
-
+function getModelsStatus() { return cachedScan('models', scanModels); }
+async function scanModels() {
     const models = {};
-    if (!fs.existsSync(MODEL_ROOT)) {
-        statusCache.models = { data: models, timestamp: now };
-        return models;
-    }
+    const top = await readdirAsync(MODEL_ROOT);
 
     // Scan top-level categories: llm/, stt/, tts/, image-gen/, vlm/
-    const categories = readdirSafe(MODEL_ROOT).filter(f => {
-        if (f.startsWith('.') || f === 'logs' || f === 'tools') return false;
-        try { return fs.statSync(path.join(MODEL_ROOT, f)).isDirectory(); }
-        catch { return false; }
-    });
-
-    for (const category of categories) {
+    for (const category of top) {
+        if (category.startsWith('.') || category === 'logs' || category === 'tools') continue;
+        const cst = await statAsync(path.join(MODEL_ROOT, category));
+        if (!cst || !cst.isDirectory()) continue;
         const catDir = path.join(MODEL_ROOT, category);
         models[category] = {};
-        const entries = readdirSafe(catDir).filter(e => !e.includes('.stale-loose-copy-'));
-        for (const entry of entries) {
+        for (const entry of (await readdirAsync(catDir)).filter(e => !e.includes('.stale-loose-copy-'))) {
             const fullPath = path.join(catDir, entry);
-            try {
-                const stat = fs.statSync(fullPath);
-                if (stat.isDirectory()) {
-                    models[category][entry] = shallowDirInfo(fullPath);
-                } else if (stat.isFile()) {
-                    models[category][entry] = {
-                        size: stat.size,
-                        lastModified: stat.mtime.toISOString(),
-                    };
-                }
-            } catch (e) {}
+            const stat = await statAsync(fullPath);
+            if (!stat) continue;
+            if (stat.isDirectory()) {
+                models[category][entry] = shallowDirInfo(fullPath);
+            } else if (stat.isFile()) {
+                models[category][entry] = {
+                    size: stat.size,
+                    lastModified: stat.mtime.toISOString(),
+                };
+            }
         }
     }
 
     // Also check top-level .gguf files in MODEL_ROOT
-    const topFiles = readdirSafe(MODEL_ROOT).filter(f => f.endsWith('.gguf'));
-    for (const f of topFiles) {
-        try {
-            const stat = fs.statSync(path.join(MODEL_ROOT, f));
-            if (!models['_top']) models['_top'] = {};
-            models['_top'][f] = { size: stat.size, lastModified: stat.mtime.toISOString() };
-        } catch (e) {}
+    for (const f of top.filter(f => f.endsWith('.gguf'))) {
+        const stat = await statAsync(path.join(MODEL_ROOT, f));
+        if (!stat) continue;
+        if (!models['_top']) models['_top'] = {};
+        models['_top'][f] = { size: stat.size, lastModified: stat.mtime.toISOString() };
     }
-
-    statusCache.models = { data: models, timestamp: now };
     return models;
 }
 
@@ -1374,11 +1370,11 @@ function handleAPI(req, res, urlPath) {
             case '/api/status/disk':
                 return sendJSON(res, req, getDiskStatus());
             case '/api/status/tools':
-                return sendJSON(res, req, getToolsStatus());
+                return getToolsStatus().then(d => sendJSON(res, req, d));
             case '/api/status/content':
-                return sendJSON(res, req, getContentStatus());
+                return getContentStatus().then(d => sendJSON(res, req, d));
             case '/api/status/models':
-                return sendJSON(res, req, getModelsStatus());
+                return getModelsStatus().then(d => sendJSON(res, req, d));
             case '/api/status/kiwix':
                 return sendJSON(res, req, kiwixStatus);
             case '/api/status/storage':
@@ -1386,13 +1382,12 @@ function handleAPI(req, res, urlPath) {
             case '/api/status/services':
                 return getServicesStatus().then(d => sendJSON(res, req, d)).catch(() => sendJSON(res, req, {}));
             case '/api/status/all':
-                return sendJSON(res, req, {
-                    disk: getDiskStatus(),
-                    tools: getToolsStatus(),
-                    content: getContentStatus(),
-                    models: getModelsStatus(),
-                    kiwix: kiwixStatus,
-                });
+                return Promise.all([getToolsStatus(), getContentStatus(), getModelsStatus()])
+                    .then(([tools, content, models]) => sendJSON(res, req, {
+                        disk: getDiskStatus(),
+                        tools, content, models,
+                        kiwix: kiwixStatus,
+                    }));
             case '/api/status/downloads':
                 // Every live + recent job (incl. failures with their reason). The UI re-syncs
                 // from this on page load, on SSE (re)connect, and while any job is active.
@@ -3796,42 +3791,58 @@ const ZIM_EXPECTED_SIZES = {
     'wikipedia_en_all_maxi_2025-08.zim': 111 * 1073741824,
 };
 
-function findZimFiles() {
+// Async: a library holds thousands of ZIMs on spinning disks, and a realpath + stat of
+// each one done synchronously held the event loop for most of a minute at startup.
+async function realpathWithinAsync(target, baseDir) {
+    let base, real;
+    try { base = await fs.promises.realpath(baseDir); } catch (_) { return null; }
+    try { real = await fs.promises.realpath(target); } catch (_) { return null; }
+    if (real === base || real.startsWith(base + path.sep)) return real;
+    return null;
+}
+
+async function findZimFiles() {
     const zimDir = path.join(ROOT, 'content', 'zim');
-    try {
-        return fs.readdirSync(zimDir)
-            .filter(f => f.endsWith('.zim'))
-            .filter(f => {
-                // #112: realpath-contain each .zim before handing it to kiwix-serve.
-                // The statSync below FOLLOWS symlinks, so an in-tree X.zim symlink
-                // pointing OUTSIDE ROOT would otherwise be resolved and served — the
-                // same in-tree-symlink-escape class #101 closed on serveArchive + the
-                // packages enumeration, here on the ZIM-serving path. realpathWithin()
-                // (issue #101) realpaths the base too, so the legit content/zim →
-                // data-disk symlink layout and within-tree relative links stay
-                // contained and still serve; escaping/dangling links are skipped (no
-                // throw). We keep passing the in-tree path to kiwix (unchanged).
-                if (realpathWithin(path.join(zimDir, f), zimDir) === null) {
-                    console.log(`Skipping ZIM outside content tree (escaping/dangling symlink): ${f}`);
-                    return false;
-                }
-                // Serve every complete .zim. The librarian downloads atomically
-                // (partials are *.zim.part, which don't match .zim), so any .zim
-                // here is finished — no size floor needed beyond skipping empties.
-                // Known legacy names keep a 95%-complete guard as a safety net.
-                try {
-                    const stat = fs.statSync(path.join(zimDir, f));
-                    const expected = ZIM_EXPECTED_SIZES[f];
-                    if (expected && stat.size < expected * 0.95) {
-                        console.log(`Skipping incomplete ZIM: ${f} (${(stat.size/1073741824).toFixed(1)}GB / ${(expected/1073741824).toFixed(0)}GB)`);
-                        return false;
-                    }
-                    if (stat.size < 1048576) return false; // skip <1MB / empty
-                    return true;
-                } catch { return false; }
-            })
-            .map(f => path.join(zimDir, f));
-    } catch { return []; }
+    let names;
+    try { names = (await fs.promises.readdir(zimDir)).filter(f => f.endsWith('.zim')); } catch { return []; }
+    const keep = async (f) => {
+        // #112: realpath-contain each .zim before handing it to kiwix-serve.
+        // The stat below FOLLOWS symlinks, so an in-tree X.zim symlink
+        // pointing OUTSIDE ROOT would otherwise be resolved and served — the
+        // same in-tree-symlink-escape class #101 closed on serveArchive + the
+        // packages enumeration, here on the ZIM-serving path. realpathWithinAsync()
+        // realpaths the base too, so the legit content/zim → data-disk symlink
+        // layout and within-tree relative links stay contained and still serve;
+        // escaping/dangling links are skipped (no throw). We keep passing the
+        // in-tree path to kiwix (unchanged).
+        if (await realpathWithinAsync(path.join(zimDir, f), zimDir) === null) {
+            console.log(`Skipping ZIM outside content tree (escaping/dangling symlink): ${f}`);
+            return false;
+        }
+        // Serve every complete .zim. The librarian downloads atomically
+        // (partials are *.zim.part, which don't match .zim), so any .zim
+        // here is finished — no size floor needed beyond skipping empties.
+        // Known legacy names keep a 95%-complete guard as a safety net.
+        try {
+            const stat = await fs.promises.stat(path.join(zimDir, f));
+            const expected = ZIM_EXPECTED_SIZES[f];
+            if (expected && stat.size < expected * 0.95) {
+                console.log(`Skipping incomplete ZIM: ${f} (${(stat.size/1073741824).toFixed(1)}GB / ${(expected/1073741824).toFixed(0)}GB)`);
+                return false;
+            }
+            if (stat.size < 1048576) return false; // skip <1MB / empty
+            return true;
+        } catch { return false; }
+    };
+    // A few at a time: parallel enough to hide disk latency, bounded so a huge library
+    // can't open thousands of fs requests at once (the libuv pool is 4 threads anyway).
+    const out = [];
+    for (let i = 0; i < names.length; i += 16) {
+        const batch = names.slice(i, i + 16);
+        const ok = await Promise.all(batch.map(keep));
+        batch.forEach((f, j) => { if (ok[j]) out.push(path.join(zimDir, f)); });
+    }
+    return out;
 }
 
 // Single-shot "is something serving on the kiwix port?" probe.
@@ -3846,8 +3857,8 @@ function probeKiwixUp(cb) {
     s.on('timeout', () => fin(false));
 }
 
-function markKiwixUp(reason) {
-    const n = findZimFiles().length;
+async function markKiwixUp(reason) {
+    const n = (await findZimFiles()).length;
     kiwixStatus = { running: true, port: KIWIX_PORT, url: `http://localhost:${KIWIX_PORT}${KIWIX_ROOT}/`, path: KIWIX_ROOT + '/', files: n };
     console.log(`Kiwix serving on :${KIWIX_PORT} (${reason}, ${n} ZIM file(s)) — proxied at /kiwix/`);
 }
@@ -3875,10 +3886,10 @@ function startKiwix() {
     if (process.env.VALARK_DISABLE_KIWIX) { kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 }; return; }
     // Adopt an already-healthy kiwix-serve (e.g. a survivor of a fast web-server
     // restart) instead of spawning a duplicate that would just fail to bind :8888.
-    probeKiwixUp((up) => {
+    probeKiwixUp(async (up) => {
         if (up) { markKiwixUp('adopted existing'); return; }
         const kiwixBin = findKiwixServe();
-        const zimFiles = findZimFiles();
+        const zimFiles = await findZimFiles();
         if (!kiwixBin || zimFiles.length === 0) { kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 }; return; }
         serveWithRetry(kiwixBin, zimFiles, 0);
     });
@@ -4012,7 +4023,7 @@ function onFirstBind() {
     // instant the runner returns), so anything present at boot leaked when a prior process
     // was killed mid-check. Remove it — each file holds screened user content at rest.
     sweepModerationScan();
-    // Warm the cache on startup
+    // Warm the caches in the background (async walks: /api/health answers meanwhile).
     getToolsStatus();
     getContentStatus();
     getModelsStatus();

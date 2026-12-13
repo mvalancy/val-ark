@@ -19,7 +19,8 @@
 #      page (structural).
 #
 # Uses VALARK_KIWIX_BIN (stub binary) + VALARK_ZIM_DIR (temp ZIM dir) +
-# VALARK_KIWIX_PORT (free port): nothing real is touched, no network.
+# VALARK_KIWIX_PORT (free port): nothing real is touched, no network. CI sets
+# VALARK_DISABLE_KIWIX=1 for every other test; this one unsets it for its servers.
 ###############################################################################
 PASS=0; FAIL=0
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -57,7 +58,7 @@ chmod +x "$T/bin/"*
 
 start_server() {   # $1 = stub, $2 = zim dir
     PORT=$(free_port); KPORT=$(free_port); B="http://127.0.0.1:$PORT"
-    env VALARK_TEST_NO_SPAWN=1 VALARK_COMMISSIONED=1 VALARK_BIND=127.0.0.1 \
+    env -u VALARK_DISABLE_KIWIX VALARK_TEST_NO_SPAWN=1 VALARK_COMMISSIONED=1 VALARK_BIND=127.0.0.1 \
       VALARK_KIWIX_BIN="$T/bin/$1" VALARK_ZIM_DIR="$2" VALARK_KIWIX_PORT="$KPORT" \
       VALARK_WEB_PORT="$PORT" VALARK_HTTPS_PORT="$(free_port)" VALARK_STATE_DIR="$T/state-$1" \
       VALARK_TOOLS_DIR="$T/tools" VALARK_MODELS_DIR="$T/models" \

@@ -2157,8 +2157,17 @@ function pipeProxy(req, res, port, label, pathOverride, opts) {
 
 function proxyKiwix(req, res) {
     if (!kiwixStatus.running) {
-        res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...SECURITY_HEADERS });
-        return res.end('<!doctype html><meta charset="utf-8"><body style="font-family:system-ui,sans-serif;background:#0a0e14;color:#e8edf4;padding:40px"><h2>Offline library is starting…</h2><p>The Kiwix content server auto-starts once at least one <code>.zim</code> file is present. <a style="color:#4da6ff" target="_top" href="/#/content">&larr; Back to Val Ark</a></p></body>');
+        // Neighbours land here: plain words, no commands. While kiwix-serve is still
+        // opening a big library, say so and refresh on its own.
+        const starting = kiwixStatus.starting;
+        const n = kiwixStatus.loading;
+        res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache',
+            'Retry-After': starting ? '60' : '300', ...SECURITY_HEADERS });
+        const head = starting ? 'The encyclopedias are starting' : 'The encyclopedias aren’t available right now';
+        const body = starting
+            ? `This box is opening ${n > 0 ? n + ' collection' + (n === 1 ? '' : 's') : 'its collections'}. On a big library that takes a few minutes — try again in a few minutes. This page reloads by itself.`
+            : 'The offline library isn’t being served at the moment. If this box has collections, it restarts the library on its own — try again in a few minutes.';
+        return res.end(`<!doctype html><meta charset="utf-8">${starting ? '<meta http-equiv="refresh" content="60">' : ''}<title>${head}</title><body style="font-family:system-ui,sans-serif;background:#0a0e14;color:#e8edf4;padding:40px"><h2>${head}</h2><p>${body}</p><p><a style="color:#4da6ff" target="_top" href="/">&larr; Back to Val Ark</a></p></body>`);
     }
     pipeProxy(req, res, KIWIX_PORT, 'Offline library');
 }
@@ -3773,9 +3782,29 @@ process.on('uncaughtException', (e) => console.error(`[uncaughtException] ${e &&
 const KIWIX_PORT = parseInt(process.env.VALARK_KIWIX_PORT || '8888', 10); // internal; proxied at /kiwix/
 const KIWIX_ROOT = '/kiwix';   // URL prefix (kiwix-serve --urlRootLocation); proxied same-origin
 let kiwixProcess = null;
-let kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 };
+// kiwixStatus.state: 'stopped' | 'starting' | 'running'. A big library on spinning disks
+// takes kiwix-serve minutes to open before it binds its port; during that window the
+// status says 'starting' with `loading` = how many ZIMs it is opening, so the UI and the
+// /kiwix/ 503 page say "starting, try again in a few minutes" instead of "not running".
+function kiwixState(state, files) {
+    const running = state === 'running';
+    return {
+        state, running, starting: state === 'starting',
+        port: KIWIX_PORT, url: running ? `http://localhost:${KIWIX_PORT}${KIWIX_ROOT}/` : '',
+        path: KIWIX_ROOT + '/',
+        files: running ? files : 0,
+        loading: state === 'starting' ? files : 0,
+        since: new Date().toISOString(),
+    };
+}
+let kiwixStatus = kiwixState('stopped', 0);
 
 function findKiwixServe() {
+    // VALARK_KIWIX_BIN: an explicit kiwix-serve (a system install, or a test stub).
+    const override = process.env.VALARK_KIWIX_BIN;
+    if (override) {
+        try { fs.accessSync(override, fs.constants.X_OK); return override; } catch { return null; }
+    }
     const arch = require('os').arch();
     const platform = arch === 'x64' ? 'linux-x86_64' : 'linux-arm64';
     const kiwixPath = path.join(ROOT, 'tools', platform, 'kiwix', 'kiwix-serve');
@@ -3802,7 +3831,9 @@ async function realpathWithinAsync(target, baseDir) {
 }
 
 async function findZimFiles() {
-    const zimDir = path.join(ROOT, 'content', 'zim');
+    // Same resolution as _legacyActive (valark-env.sh's VALARK_ZIM_DIR / VALARK_CONTENT_DIR).
+    const zimDir = process.env.VALARK_ZIM_DIR
+        || (process.env.VALARK_CONTENT_DIR ? path.join(process.env.VALARK_CONTENT_DIR, 'zim') : path.join(ROOT, 'content', 'zim'));
     let names;
     try { names = (await fs.promises.readdir(zimDir)).filter(f => f.endsWith('.zim')); } catch { return []; }
     const keep = async (f) => {
@@ -3859,7 +3890,7 @@ function probeKiwixUp(cb) {
 
 async function markKiwixUp(reason) {
     const n = (await findZimFiles()).length;
-    kiwixStatus = { running: true, port: KIWIX_PORT, url: `http://localhost:${KIWIX_PORT}${KIWIX_ROOT}/`, path: KIWIX_ROOT + '/', files: n };
+    kiwixStatus = kiwixState('running', n);
     console.log(`Kiwix serving on :${KIWIX_PORT} (${reason}, ${n} ZIM file(s)) — proxied at /kiwix/`);
 }
 
@@ -3874,7 +3905,7 @@ function reconcileKiwix() {
     probeKiwixUp((up) => {
         if (up && !kiwixStatus.running) markKiwixUp('reconciled');
         else if (!up && kiwixStatus.running) {
-            kiwixStatus.running = false;
+            kiwixStatus = kiwixState('stopped', 0);
             console.log(`Kiwix not responding on :${KIWIX_PORT} — marked down (will re-adopt when back)`);
         }
     });
@@ -3883,14 +3914,15 @@ function reconcileKiwix() {
 function startKiwix() {
     // Opt-out (used by the test harness so an ephemeral instance doesn't fight
     // the production kiwix for the port, and for content-less dev runs).
-    if (process.env.VALARK_DISABLE_KIWIX) { kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 }; return; }
+    if (process.env.VALARK_DISABLE_KIWIX) { kiwixStatus = kiwixState('stopped', 0); return; }
     // Adopt an already-healthy kiwix-serve (e.g. a survivor of a fast web-server
     // restart) instead of spawning a duplicate that would just fail to bind :8888.
     probeKiwixUp(async (up) => {
         if (up) { markKiwixUp('adopted existing'); return; }
         const kiwixBin = findKiwixServe();
-        const zimFiles = await findZimFiles();
-        if (!kiwixBin || zimFiles.length === 0) { kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 }; return; }
+        if (kiwixBin) kiwixStatus = kiwixState('starting', 0);   // listing the ZIMs (async, can take a while)
+        const zimFiles = kiwixBin ? await findZimFiles() : [];
+        if (!kiwixBin || zimFiles.length === 0) { kiwixStatus = kiwixState('stopped', 0); return; }
         serveWithRetry(kiwixBin, zimFiles, 0);
     });
 }
@@ -3903,7 +3935,8 @@ function startKiwix() {
 // kiwix-manage is far too slow over a network/FUSE mount, so we let kiwix-serve
 // itself report the bad ones.
 function serveWithRetry(kiwixBin, zimFiles, attempt) {
-    if (zimFiles.length === 0 || attempt > 25) { kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 }; return; }
+    if (zimFiles.length === 0 || attempt > 25) { kiwixStatus = kiwixState('stopped', 0); return; }
+    kiwixStatus = kiwixState('starting', zimFiles.length);
     // Bind kiwix to loopback only — it's an internal upstream reached solely via
     // the same-origin /kiwix/ reverse proxy; never expose unauthenticated content
     // directly on the LAN.
@@ -3914,10 +3947,10 @@ function serveWithRetry(kiwixBin, zimFiles, attempt) {
     proc.on('error', (err) => {
         if (settled) return; settled = true; kiwixProcess = null;
         console.error(`Kiwix failed to start: ${err.message}`);
-        kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 };
+        kiwixStatus = kiwixState('stopped', 0);
     });
     proc.on('exit', (code) => {
-        if (settled) { kiwixStatus.running = false; kiwixProcess = null; return; } // was serving, then died
+        if (settled) { kiwixStatus = kiwixState('stopped', 0); kiwixProcess = null; return; } // was serving, then died
         settled = true; kiwixProcess = null;
         const m = stderrBuf.match(/Unable to add the ZIM file '([^']+)'/);
         if (m) {
@@ -3934,7 +3967,7 @@ function serveWithRetry(kiwixBin, zimFiles, attempt) {
             serveWithRetry(kiwixBin, zimFiles.filter((z) => z !== bad), attempt + 1);
         } else {
             console.error(`Kiwix exited with code ${code}${stderrBuf ? ': ' + stderrBuf.slice(-300).trim() : ''}`);
-            kiwixStatus = { running: false, port: KIWIX_PORT, url: '', path: KIWIX_ROOT + '/', files: 0 };
+            kiwixStatus = kiwixState('stopped', 0);
         }
     });
     // Probe the port; once kiwix binds it's up (and stays up).
@@ -3947,7 +3980,7 @@ function serveWithRetry(kiwixBin, zimFiles, attempt) {
         s.on('connect', () => {
             s.destroy();
             if (settled) return; settled = true;
-            kiwixStatus = { running: true, port: KIWIX_PORT, url: `http://localhost:${KIWIX_PORT}${KIWIX_ROOT}/`, path: KIWIX_ROOT + '/', files: zimFiles.length };
+            kiwixStatus = kiwixState('running', zimFiles.length);
             console.log(`Kiwix serving ${zimFiles.length} ZIM file(s) at http://localhost:${KIWIX_PORT}${KIWIX_ROOT}/ (proxied at /kiwix/)`);
         });
         s.on('error', again); s.on('timeout', again);

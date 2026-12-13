@@ -3841,7 +3841,7 @@ function kiwixState(state, files) {
     };
 }
 let kiwixStatus = kiwixState('stopped', 0);
-// kiwix-serve's own address (http://localhost:<port>/...) is internal: the admin sees it,
+// kiwix-serve's own loopback address and port are internal: the admin sees them,
 // everyone else uses the same-origin /kiwix/ path the UI links to.
 function kiwixStatusFor(req) {
     if (isAdmin(req)) return kiwixStatus;

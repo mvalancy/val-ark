@@ -3305,34 +3305,83 @@ function _isChatGguf(file) {
     if (part && parseInt(part[1], 10) !== 1) return false;
     return true;
 }
-// Smallest generative .gguf > 10 MB — assistant/ (curated chat models) first, then
-// llm/, mirroring verify.sh's selection (the >10 MB floor skips zero-byte/stub ggufs;
-// _isChatGguf skips projectors, embeddings, vocab files and split tails). None → null,
-// and the caller reports not-ready honestly. Returns { path, size } or null.
-function findAssistantModel() {
-    for (const sub of ['assistant', 'llm']) {
-        let best = null;
-        _walkGguf(path.join(MODEL_ROOT, sub), (p, size) => {
-            if (!_isChatGguf(p)) return;
-            if (size > 10 * 1024 * 1024 && (!best || size < best.size)) best = { path: p, size };
-        });
-        if (best) return best;
+// A BitNet / ternary quant (i2_s, tq1_0, tq2_0, "bitnet", "1.58-bit"): stock llama.cpp
+// can't run these. llama-completion loads the file, prints nothing and exits, so Ask
+// streamed only `event: done` with no answer. They're only usable with a BitNet build.
+function _isTernaryGguf(file) {
+    return /i2_s|i1_s|tq1_0|tq2_0|bitnet|ternary|1\.58/i.test(file);
+}
+// A BitNet runtime, if the box has a BUILT one (scripts/tools/bitnet.sh mirrors the
+// source only, so this is normally null) — the single-shot binary from its build dir.
+function findBitnetBin() {
+    const base = path.join(_askToolsDir(), _askPlatformDir(), 'bitnet');
+    for (const name of ['llama-completion', 'llama-cli']) {
+        const hit = _findAskExec(base, name);
+        if (hit && (name === 'llama-completion' || _llamaHasCnv(hit))) return hit;
     }
     return null;
+}
+// Rank a chat gguf (lower is better): a mainstream instruct/chat model first (Qwen,
+// Llama, Gemma, Phi, Mistral, SmolLM …), then any mainstream family, then the rest.
+// The relative path counts, so a folder name like qwen2.5-1.5b-instruct/ is enough.
+function _askModelTier(rel) {
+    const n = rel.toLowerCase();
+    const family = /qwen|llama|gemma|phi|mistral|smollm|granite|olmo/.test(n);
+    const chat = /instruct|chat|[-_.]it[-_.]|[-_.]it$/.test(n);
+    if (family && chat) return 0;
+    if (family) return 1;
+    return 2;
+}
+// Pick the model Ask runs AND the runtime that can run it, or explain why there's none.
+// assistant/ (curated chat models) first, then llm/; within a folder the best tier, then
+// the smallest file > 10 MB (the floor skips zero-byte/stub ggufs; _isChatGguf skips
+// projectors, embeddings, vocab files and split tails). A ternary quant is only a
+// candidate when a BitNet runtime is built. Returns
+//   { model: {path, size}|null, bin: string|null, reason: 'ok'|'runtime'|'model', message }
+function pickAskPair() {
+    const llama = findLlamaBin();
+    let bitnet;                     // resolved lazily — only when a ternary file is seen
+    const plat = _askPlatformDir();
+    let sawTernary = false;
+    for (const sub of ['assistant', 'llm']) {
+        const root = path.join(MODEL_ROOT, sub);
+        let best = null;
+        _walkGguf(root, (p, size) => {
+            if (!_isChatGguf(p) || size <= 10 * 1024 * 1024) return;
+            const rel = path.relative(root, p);
+            let bin = llama;
+            if (_isTernaryGguf(rel)) {
+                sawTernary = true;
+                if (bitnet === undefined) bitnet = findBitnetBin();
+                bin = bitnet;
+            }
+            if (!bin) return;
+            const c = { path: p, size, bin, tier: _askModelTier(rel) };
+            if (!best || c.tier < best.tier || (c.tier === best.tier && size < best.size)) best = c;
+        });
+        if (best) return { model: { path: best.path, size: best.size }, bin: best.bin, reason: 'ok', message: '' };
+    }
+    if (!llama) {
+        return { model: null, bin: null, reason: 'runtime',
+                 message: `The AI helper runtime (llama.cpp) isn’t on this box for its platform (${plat}) yet.` };
+    }
+    if (sawTernary) {
+        return { model: null, bin: llama, reason: 'model',
+                 message: 'The only AI models on this box are BitNet (1-bit) models, which this box’s llama.cpp can’t run. A regular chat model is needed.' };
+    }
+    return { model: null, bin: llama, reason: 'model',
+             message: 'No assistant model installed yet — add one from the Library ▸ Models tab.' };
 }
 // Read-only readiness (GET /api/status/ask) — pure presence checks, NEVER runs
 // inference. Read-gated for free by the /api/status/ prefix (isReadGated).
 function getAskStatus() {
-    const bin = findLlamaBin();
-    const model = findAssistantModel();
-    let reason = 'ok';
-    if (!bin) reason = 'runtime';
-    else if (!model) reason = 'model';
+    const pick = pickAskPair();
     return {
-        ready: !!bin && !!model,
-        runtime: bin ? path.basename(bin) : null,
-        model: model ? path.basename(model.path) : null,
-        reason,
+        ready: pick.reason === 'ok',
+        runtime: pick.bin ? path.basename(pick.bin) : null,
+        model: pick.model ? path.basename(pick.model.path) : null,
+        reason: pick.reason,
+        message: pick.message,
         modelId: 'qwen2.5-1.5b-instruct-gguf',   // the one-click "get the helper" target
     };
 }
@@ -3384,10 +3433,10 @@ function handleAsk(req, res, body) {
     }
 
     // FAIL-SOFT ladder: a bare box has no binary and/or no model. Never a 5xx.
-    const bin = findLlamaBin();
-    if (!bin) return soft('runtime', 'The AI helper runtime isn’t installed on this box yet.');
-    const model = findAssistantModel();
-    if (!model) return soft('model', 'No assistant model installed yet — add one from the Library ▸ Models tab.');
+    // Only a model the box's runtime can actually run (no BitNet file on stock llama.cpp).
+    const pick = pickAskPair();
+    if (pick.reason !== 'ok') return soft(pick.reason, pick.message);
+    const bin = pick.bin, model = pick.model;
     // Memory guard: refuse rather than OOM-kill community services loading the model.
     try {
         const os = require('os');
@@ -3439,7 +3488,7 @@ function handleAsk(req, res, body) {
     const t0 = Date.now();
     const { StringDecoder } = require('string_decoder');
     const dec = new StringDecoder('utf8');
-    let wrote = 0, finished = false;
+    let wrote = 0, said = false, finished = false;
     const finish = (ev, data) => {
         if (finished) return; finished = true;
         clearTimeout(killer);
@@ -3460,14 +3509,19 @@ function handleAsk(req, res, body) {
         wrote += d.length;
         if (wrote > ASK_MAX_ANSWER_BYTES) return finish('error', { message: 'Answer truncated (too long).' });
         const s = dec.write(d);
-        if (s) sse('token', { t: s });
+        if (s) { if (/\S/.test(s)) said = true; sse('token', { t: s }); }
     });
     child.on('error', () => {
         // Headers already flushed (SSE), so signal via a stream frame, not a status code.
         if (wrote === 0) finish('soft', { ready: false, reason: 'runtime', message: 'The assistant couldn’t run on this box.' });
         else finish('error', { message: 'The assistant stopped unexpectedly.' });
     });
-    child.on('close', () => finish(null));
+    // The runtime exited without a word (a model it can't run, a crash on load): say so,
+    // never a bare `done` that leaves the asker staring at nothing.
+    child.on('close', (code) => finish(said ? null : 'error', said ? null : {
+        message: `The assistant produced no answer: the model (${path.basename(model.path)}) didn’t run on this box’s AI runtime`
+            + (code ? ` (exit ${code})` : '') + '. The admin may need a different model.',
+    }));
     // Client vanished mid-answer → SIGKILL the child and free the admission slot NOW.
     // Bind to res ('close'), NOT req: handleAsk runs inside readBody(req).then(...), so
     // the request body is already fully drained and req's 'close' has ALREADY fired at

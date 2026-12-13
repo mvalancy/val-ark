@@ -55,6 +55,7 @@ done
 case "$prompt" in
   *SLEEPME*) sleep 4 ;;
   *HOLDME*)  printf 'HOLDTOKEN\n'; sleep 8 ;;   # stream a token, then linger (killed on disconnect)
+  *SILENTME*) exit 0 ;;                          # a model the runtime can't run: no output at all
 esac
 printf 'STUBANSWER:%s\n' "$prompt"
 EOF
@@ -123,6 +124,11 @@ echo "$OUT" | grep -q 'STUBANSWER:'        && pass || fail "ask streams the stub
 echo "$OUT" | grep -q 'event: token'       && pass || fail "ask emits token events"
 echo "$OUT" | grep -q 'event: done'        && pass || fail "ask emits a terminal done event"
 echo "$OUT" | grep -q 'how do I add a disk' && pass || fail "the question reached the runtime verbatim (got: $OUT)"
+
+# the runtime exits without a word (a model it can't run) → a clear error, not a bare done
+SO="$(askpost '{"question":"SILENTME"}')"
+echo "$SO" | grep -q 'event: error'         && pass || fail "a silent runtime exit streams an error event (got: $SO)"
+echo "$SO" | grep -q 'produced no answer'   && pass || fail "the error says no answer was produced (got: $SO)"
 
 # empty question → soft, never a spawn
 E="$(askpost '{"question":"   "}')"
@@ -222,6 +228,46 @@ c=$(code -X POST -H 'Content-Type: application/json' -d '{"question":"hi"}' "$BC
 [ "$c" = 200 ]                              && pass || fail "no-binary ask must be 200 (fail-soft), got $c"
 RC="$(curl -s -N --max-time 8 -X POST -H 'Content-Type: application/json' -d '{"question":"hi"}' "$BC/api/ask")"
 echo "$RC" | grep -q '"reason":"runtime"'   && pass || fail "no-binary ask streams soft reason runtime (got: $RC)"
+echo "$RC" | grep -q 'llama.cpp'            && pass || fail "no-binary soft message names the missing runtime in plain words (got: $RC)"
+
+###############################################################################
+# BitNet: a ternary (i2_s) gguf can't run on stock llama.cpp — llama-completion prints
+# nothing and Ask streamed a bare `done`. Selection must skip it for a mainstream
+# instruct model, say not-ready when it's the only model, and use it only when a
+# BitNet runtime is built.
+###############################################################################
+mkdir -p "$T/models-bitnet/llm/bitnet-2b-4t" "$T/models-bitnet/llm/qwen2.5-0.5b-instruct" "$T/models-bitnet/llm/misc"
+truncate -s 10600000 "$T/models-bitnet/llm/bitnet-2b-4t/ggml-model-i2_s.gguf"        # smallest
+truncate -s 10900000 "$T/models-bitnet/llm/misc/some-base-model.Q4_0.gguf"
+truncate -s 12000000 "$T/models-bitnet/llm/qwen2.5-0.5b-instruct/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+mkdir -p "$T/models-bitonly/llm/bitnet-2b-4t"
+truncate -s 10600000 "$T/models-bitonly/llm/bitnet-2b-4t/ggml-model-i2_s.gguf"
+PE=$(free_port); BE="http://127.0.0.1:$PE"
+if boot E "$PE" "$T/tools" "$T/models-bitnet" "$T/stateE"; then
+    SE="$(curl -s --max-time 6 "$BE/api/status/ask")"
+    echo "$SE" | grep -q '"model":"qwen2.5-0.5b-instruct-q4_k_m.gguf"' && pass \
+        || fail "Ask prefers a mainstream instruct gguf over a BitNet i2_s file (got: $SE)"
+fi
+PF=$(free_port); BF="http://127.0.0.1:$PF"
+if boot F "$PF" "$T/tools" "$T/models-bitonly" "$T/stateF"; then
+    SF="$(curl -s --max-time 6 "$BF/api/status/ask")"
+    echo "$SF" | grep -q '"ready":false'    && pass || fail "BitNet-only box with stock llama.cpp → not ready (got: $SF)"
+    echo "$SF" | grep -q 'BitNet'           && pass || fail "not-ready status says why in plain words (got: $SF)"
+    MF="$(curl -s -N --max-time 8 -X POST -H 'Content-Type: application/json' -d '{"question":"hi"}' "$BF/api/ask")"
+    echo "$MF" | grep -q 'event: soft'      && pass || fail "BitNet-only ask is a soft not-ready message (got: $MF)"
+    echo "$MF" | grep -q 'STUBANSWER'       && fail "BitNet file must not be run on stock llama.cpp" || pass
+fi
+# a BUILT BitNet runtime makes the ternary model usable (with that runtime)
+mkdir -p "$T/tools-bitnet/$PLAT/llama-cpp" "$T/tools-bitnet/$PLAT/bitnet/build/bin"
+cp "$T/tools/$PLAT/llama-cpp/llama-completion" "$T/tools-bitnet/$PLAT/llama-cpp/"
+printf '#!/bin/bash\n[ "$1" = --help ] && { echo "-cnv,  --conversation"; exit 0; }\necho BITNETANSWER\n' \
+    > "$T/tools-bitnet/$PLAT/bitnet/build/bin/llama-cli"
+chmod +x "$T/tools-bitnet/$PLAT/bitnet/build/bin/llama-cli"
+PG=$(free_port); BG="http://127.0.0.1:$PG"
+if boot G "$PG" "$T/tools-bitnet" "$T/models-bitonly" "$T/stateG"; then
+    MG="$(curl -s -N --max-time 8 -X POST -H 'Content-Type: application/json' -d '{"question":"hi"}' "$BG/api/ask")"
+    echo "$MG" | grep -q 'BITNETANSWER'     && pass || fail "with a BitNet runtime built, the i2_s model runs on it (got: $MG)"
+fi
 
 ###############################################################################
 # Server D — Passworded + remote client → READ-GATE 401 (POST + status).

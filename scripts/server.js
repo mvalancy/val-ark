@@ -1806,7 +1806,12 @@ function sendFile(res, req, filePath, stat, headers) {
     const baseHeaders = { ...headers, 'Accept-Ranges': 'bytes', 'Last-Modified': lastModified, 'ETag': etag, ...SECURITY_HEADERS };
     const ifRange = req && req.headers && req.headers['if-range'];
     const sameFile = !ifRange || ifRange === etag || ifRange === lastModified;
+    // HEAD carries no body: answer the headers and stop. Piping the file into a HEAD
+    // response used to read every byte off the disk before the reply ended (minutes
+    // for a multi-GB model on a spinning disk), so the UI's HEAD probes timed out.
+    const isHead = !!(req && req.method === 'HEAD');
     const pipe = (opts) => {
+        if (isHead) return res.end();
         const stream = fs.createReadStream(filePath, opts);
         stream.on('error', () => { try { res.destroy(); } catch (_) {} });
         stream.pipe(res);
@@ -1930,13 +1935,13 @@ function serveArchive(res, req, relPath) {
         const base = path.basename(target);
         const isDir = stat.isDirectory();
         const disposition = contentDisposition(base + (isDir ? '.tar.gz' : ''));
-        // HEAD preflight (the UI probes availability before downloading) — answer the
-        // headers without spawning a tar / opening the file for every probe.
-        if (req && req.method === 'HEAD') {
+        // HEAD preflight on a folder (the UI probes availability before downloading) —
+        // answer the headers without spawning a tar. A file's HEAD goes to sendFile below,
+        // which answers headers only (Range and If-Range included) without reading it.
+        if (isDir && req && req.method === 'HEAD') {
             res.writeHead(200, {
                 'Content-Type': isDir ? 'application/gzip' : 'application/octet-stream',
                 'Content-Disposition': disposition,
-                ...(isDir ? {} : { 'Content-Length': stat.size, 'Accept-Ranges': 'bytes' }),
                 ...SECURITY_HEADERS,
             });
             return res.end();

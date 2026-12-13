@@ -1016,6 +1016,16 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   pass over the model root that lists each top‑level `*.gguf` **file** as `model:<name>` →
   `/api/archive/models/<name>`. Requiring the `.gguf` suffix keeps a `foo.gguf.part` partial out for
   free — the same trick the ZIM enum uses, no extra `.part` guard needed on that path.
+- <a id="pkg-probe-queue"></a>**Never fire one HEAD probe per row at once.** A big box lists
+  thousands of packages; `checkDownloads()` used to `fetch(href, {method:'HEAD'})` every `a[download]`
+  in parallel, so the browser ran out of sockets (`ERR_INSUFFICIENT_RESOURCES`) and Downloads took
+  ~15 s. Bulk probes go through `probeHead()` (one queue, `PROBE_MAX_IN_FLIGHT` = 6), links are probed
+  only when they scroll into view (IntersectionObserver), and rows that come from an API listing
+  (`/api/packages`, the dev stack) carry `data-known="1"` and are not probed at all
+  (`tests/test-probe-limit.sh`).
+- **`*.stale-loose-copy-*` is not a package.** A disk tidy-up can leave a superseded duplicate
+  beside the real copy under that name; `_pkgHidden()` keeps it (and dot-entries) out of the
+  manifest, the tools/models status scans and the autoindex.
 
 ## Ask assistant (`POST /api/ask`, #67)
 

@@ -2708,7 +2708,7 @@ async function checkInstalledToolsFallback() {
         let found = false;
         for (const p of pathsToTry) {
             try {
-                const r = await fetch(p, {method:'HEAD'});
+                const r = await probeHead(p);
                 if (r.ok) { found = true; break; }
             } catch(e) {}
         }
@@ -2722,7 +2722,7 @@ async function checkInstalledToolsFallback() {
         {id:'bitnet', path:'sources/BitNet/run_inference.py'}
     ].map(async (s) => {
         try {
-            const r = await fetch(s.path, {method:'HEAD'});
+            const r = await probeHead(s.path);
             if (r.ok && INSTALLED_TOOLS[s.id] !== 'installed') {
                 INSTALLED_TOOLS[s.id] = 'source';
             }
@@ -3536,23 +3536,64 @@ function showDownloadError(path, el) {
     }
 }
 
-// Check download availability after page render
+// Availability probes (HEAD) go through one small queue: a page can list thousands of
+// links (Library ▸ Downloads on a big box), and firing them all at once exhausts the
+// browser's sockets (ERR_INSUFFICIENT_RESOURCES) and stalls the page. At most
+// PROBE_MAX_IN_FLIGHT requests run at a time; the rest wait their turn.
+const PROBE_MAX_IN_FLIGHT = 6;
+let _probeInFlight = 0;
+const _probeWaiting = [];
+function _probePump() {
+    while (_probeInFlight < PROBE_MAX_IN_FLIGHT && _probeWaiting.length) {
+        const job = _probeWaiting.shift();
+        _probeInFlight++;
+        Promise.resolve().then(job.run).then(job.resolve, job.reject)
+            .finally(() => { _probeInFlight--; _probePump(); });
+    }
+}
+// Run `fn` (returns a promise) once a slot is free; resolves/rejects with its result.
+function probeLimit(fn) {
+    return new Promise((resolve, reject) => { _probeWaiting.push({ run: fn, resolve, reject }); _probePump(); });
+}
+function probeHead(url) {
+    return probeLimit(() => fetch(url, { method: 'HEAD' }));
+}
+
+function _probeDownloadLink(a) {
+    if (a.dataset.probed) return;
+    a.dataset.probed = '1';
+    probeHead(a.getAttribute('href')).then(r => {
+        if (r.ok) {
+            a.classList.add('dl-available');
+            a.classList.remove('dl-missing');
+        } else {
+            a.classList.add('dl-missing');
+            a.classList.remove('dl-available');
+        }
+    }).catch(() => {
+        a.classList.add('dl-missing');
+    });
+}
+
+// Check download availability after page render. Only links that scroll into view are
+// probed (IntersectionObserver), and every probe goes through probeHead's queue.
+let _dlObserver = null;
 function checkDownloads() {
+    if (_dlObserver) { _dlObserver.disconnect(); _dlObserver = null; }
+    if (typeof IntersectionObserver === 'function') {
+        _dlObserver = new IntersectionObserver((entries, obs) => {
+            for (const e of entries) {
+                if (!e.isIntersecting) continue;
+                obs.unobserve(e.target);
+                _probeDownloadLink(e.target);
+            }
+        }, { rootMargin: '200px' });
+    }
     document.querySelectorAll('a[download]').forEach(a => {
         const href = a.getAttribute('href');
         if (!href || href.startsWith('#')) return;
-        if (a.hasAttribute('data-known')) return;   // state came from /api/status/tools — no probe, no 404 in the console
-        fetch(href, {method: 'HEAD'}).then(r => {
-            if (r.ok) {
-                a.classList.add('dl-available');
-                a.classList.remove('dl-missing');
-            } else {
-                a.classList.add('dl-missing');
-                a.classList.remove('dl-available');
-            }
-        }).catch(() => {
-            a.classList.add('dl-missing');
-        });
+        if (a.hasAttribute('data-known')) return;   // state came from the API — no probe, no 404 in the console
+        if (_dlObserver) _dlObserver.observe(a); else _probeDownloadLink(a);
     });
 }
 
@@ -4235,7 +4276,7 @@ function renderPackages() {
     html += '<h1>Downloads</h1>';
     html += `<p class="pkg-intro">Everything this box can hand you right now — apps, AI models, offline library files, and the Val Ark source itself. All served from here, no internet needed.</p>`;
     if (!_packagesData) { html += `<p class="activity-empty" id="packages-list">Loading the list…</p></div>`; return html; }
-    const pkgs = (_packagesData.packages || []);
+    const pkgs = (_packagesData.packages || []).filter(p => !String(p.name || '').includes('.stale-loose-copy-'));
     if (!pkgs.length) {
         html += `<p class="activity-empty" id="packages-list">Nothing to download yet. As the box mirrors apps, models and library content, they’ll appear here automatically.</p></div>`;
         return html;
@@ -4248,7 +4289,7 @@ function renderPackages() {
             <td>${esc(_PKG_KIND[p.kind] || p.kind)}</td>
             <td>${esc(p.platform || '—')}</td>
             <td class="pkg-size">${esc(formatBytes(p.size || 0))}</td>
-            <td><a class="pkg-dl" href="${esc(p.url)}" download>Download</a></td>
+            <td><a class="pkg-dl" href="${esc(p.url)}" download data-known="1">Download</a></td>
         </tr>`;
     }
     html += `</tbody></table></div>`;
@@ -6502,7 +6543,7 @@ async function checkContentStatus() {
     await Promise.all(CONTENT_LIBRARY.map(async (item) => {
         if (item.probe === false) { CONTENT_STATUS[item.id] = 'missing'; return; }
         try {
-            const resp = await fetch(item.file, { method: 'HEAD' });
+            const resp = await probeHead(item.file);
             CONTENT_STATUS[item.id] = resp.ok ? 'installed' : 'missing';
         } catch { CONTENT_STATUS[item.id] = 'missing'; }
     }));
@@ -8369,7 +8410,7 @@ window.addEventListener('DOMContentLoaded', async () => {
         await Promise.all(CONTENT_LIBRARY.map(async (item) => {
             if (item.probe === false) { CONTENT_STATUS[item.id] = 'missing'; return; }
             try {
-                const resp = await fetch(item.file, { method: 'HEAD' });
+                const resp = await probeHead(item.file);
                 CONTENT_STATUS[item.id] = resp.ok ? 'installed' : 'missing';
             } catch { CONTENT_STATUS[item.id] = 'missing'; }
         }));

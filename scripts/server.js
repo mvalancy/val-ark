@@ -456,7 +456,7 @@ function getToolsStatus() {
 
     for (const platform of platforms) {
         const platDir = path.join(toolsDir, platform);
-        const entries = readdirSafe(platDir).filter(e => !e.startsWith('.'));
+        const entries = readdirSafe(platDir).filter(e => !_pkgHidden(e));
         for (const entry of entries) {
             const fullPath = path.join(platDir, entry);
             try {
@@ -596,7 +596,7 @@ function getModelsStatus() {
     for (const category of categories) {
         const catDir = path.join(MODEL_ROOT, category);
         models[category] = {};
-        const entries = readdirSafe(catDir);
+        const entries = readdirSafe(catDir).filter(e => !e.includes('.stale-loose-copy-'));
         for (const entry of entries) {
             const fullPath = path.join(catDir, entry);
             try {
@@ -701,6 +701,13 @@ function _versionMarker(dir) {
 // _common.sh's download_and_extract writes into the dest dir and removes only on a
 // successful extract. Mirrors that helper's own "already extracted" check and the
 // ZIM enum's `.part` skip, so a not-yet-ready tree is never advertised as ready.
+// Not a package and not listed anywhere: hidden dot-entries, and the
+// `<name>.stale-loose-copy-<stamp>` folders a disk tidy-up leaves beside the real copy
+// (a superseded duplicate kept only until it is cleaned away).
+function _pkgHidden(name) {
+    return name.startsWith('.') || name.includes('.stale-loose-copy-');
+}
+
 function _pkgInProgress(name, full, isDir) {
     if (name.endsWith('.part')) return true;
     if (isDir) {
@@ -716,13 +723,13 @@ function computePackages() {
     //    archive at /api/archive/tools/<platform>/<entry> (dirs stream as .tar.gz).
     const toolsDir = _pkgToolsDir();
     for (const platform of readdirSafe(toolsDir)) {
-        if (platform.startsWith('.')) continue;
+        if (_pkgHidden(platform)) continue;
         const platDir = path.join(toolsDir, platform);
         let pstat; try { pstat = fs.statSync(platDir); } catch (_) { continue; }
         if (!pstat.isDirectory()) continue;
         if (realpathWithin(platDir, toolsDir) === null) continue;   // #101: no escape via a platform symlink
         for (const entry of readdirSafe(platDir)) {
-            if (entry.startsWith('.')) continue;
+            if (_pkgHidden(entry)) continue;
             const full = path.join(platDir, entry);
             if (realpathWithin(full, toolsDir) === null) continue;  // #101: skip in-tree symlinks that escape ROOT
             let st; try { st = fs.statSync(full); } catch (_) { continue; }
@@ -782,13 +789,13 @@ function computePackages() {
     // 3) On-disk AI models: models/<category>/<name> (dirs or single .gguf files),
     //    served at /api/archive/models/<category>/<name>.
     for (const category of readdirSafe(MODEL_ROOT)) {
-        if (category.startsWith('.') || category === 'logs' || category === 'tools') continue;
+        if (_pkgHidden(category) || category === 'logs' || category === 'tools') continue;
         const catDir = path.join(MODEL_ROOT, category);
         let cstat; try { cstat = fs.statSync(catDir); } catch (_) { continue; }
         if (!cstat.isDirectory()) continue;
         if (realpathWithin(catDir, MODEL_ROOT) === null) continue;   // #101: no escape via a category symlink
         for (const entry of readdirSafe(catDir)) {
-            if (entry.startsWith('.')) continue;
+            if (_pkgHidden(entry)) continue;
             const full = path.join(catDir, entry);
             if (realpathWithin(full, MODEL_ROOT) === null) continue; // #101: skip in-tree symlinks that escape ROOT
             let st; try { st = fs.statSync(full); } catch (_) { continue; }
@@ -812,7 +819,7 @@ function computePackages() {
     //     served at /api/archive/models/<name>. A `*.gguf.part` in flight fails the
     //     .gguf suffix test, so partials are excluded exactly like the ZIM enum.
     for (const entry of readdirSafe(MODEL_ROOT)) {
-        if (entry.startsWith('.') || !entry.endsWith('.gguf')) continue;
+        if (_pkgHidden(entry) || !entry.endsWith('.gguf')) continue;
         const full = path.join(MODEL_ROOT, entry);
         if (realpathWithin(full, MODEL_ROOT) === null) continue; // #101: skip a symlink escaping the model root
         let st; try { st = fs.statSync(full); } catch (_) { continue; }
@@ -833,7 +840,7 @@ function computePackages() {
     //    served at /api/archive/content/zim/<file> (readable in-shell via Kiwix).
     const zimDir = _pkgZimDir();
     for (const f of readdirSafe(zimDir)) {
-        if (f.startsWith('.') || !f.endsWith('.zim')) continue;
+        if (_pkgHidden(f) || !f.endsWith('.zim')) continue;
         const full = path.join(zimDir, f);
         if (realpathWithin(full, zimDir) === null) continue;   // #101: skip a symlink escaping the zim dir
         let st; try { st = fs.statSync(full); } catch (_) { continue; }
@@ -1966,7 +1973,7 @@ function serveDirectory(res, dirPath) {
 
     // List entries
     for (const name of entries.sort()) {
-        if (name.startsWith('.')) continue; // Skip hidden files
+        if (_pkgHidden(name)) continue; // Skip hidden files and stale loose copies
         try {
             const fullPath = path.join(dirPath, name);
             const stat = fs.statSync(fullPath);

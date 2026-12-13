@@ -202,6 +202,17 @@ holds `.env`. Don't share that checkout; use a data disk (`VAL_ARK_DATA`) for an
 tools are downloaded, and the home page's sizes are catalog estimates. On a filled Ark the same
 pages show what is installed and running.*
 
+5. **Reading Wikipedia.** The server starts kiwix-serve for every complete `.zim`; a download still in
+   progress (`*.part`, or a file with an aria2 `.aria2` control file beside it) is never served and
+   never shown as Mirrored. The Library's English Wikipedia banner names the build that is really on
+   the box (with images, without images, or the short version) and its **Open Wikipedia** button opens
+   that book in the Kiwix reader (`/kiwix/viewer#<book>`).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/story/gallery-dark.svg">
+  <img src="img/story/gallery-light.svg" width="100%" alt="Storybook scene: The gallery wall. A gallery wall with three frames, one per English Wikipedia build. The frame for the build with images hangs empty behind a rope and tape, still downloading: its ZIM is only a .part file, so the box never calls it Mirrored and the banner never promises it. The frame for the build without images is lit and hung, and its label says all 6.8 million articles; the short version, the opening of each article, hangs beside it. The banner names the build that is really here, says when the image build is still downloading, and Open Wikipedia walks straight into that book in the Kiwix reader. A .part or aria2 download in progress never counts as Mirrored, and kiwix-serve is not given it.">
+</picture>
+
 The server's API, routes and ports are described in
 [ARCHITECTURE.md](ARCHITECTURE.md), and its security review in
 [SECURITY-AUDIT.md](SECURITY-AUDIT.md).

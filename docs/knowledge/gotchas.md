@@ -1043,6 +1043,20 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 
 ## Ask assistant (`POST /api/ask`, #67)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../img/story/sorter-dark.svg">
+  <img src="../img/story/sorter-light.svg" width="100%" alt="Storybook scene: The shape sorter. A wooden shape-sorter box. Each hole in the lid is an AI runtime the box has: a round hole for the stock llama.cpp build for this platform, and a dashed triangle for a BitNet build, which a box usually lacks because only its source is mirrored. Blocks are model files. Round blocks, mainstream instruct models in a normal quant such as Qwen, Llama, Gemma and Phi, drop into the round hole, and Ask picks them first. The triangle, a BitNet i2_s file, fits no hole, so Ask skips it. When no block fits, Ask is greyed out with the reason in words (no runtime for this platform, or only models it cannot run), GET /api/status/ask says the same, and a run that ends without a word streams a plain error.">
+</picture>
+
+- **Model pick: only a model the box's runtime can run.** A BitNet file (`ggml-model-i2_s.gguf`,
+  ternary `i2_s`/`tq1_0`/`tq2_0` quants) is small, so smallest-first picked it, but stock llama.cpp
+  can't run it: `llama-completion` printed nothing and `/api/ask` streamed a bare `event: done`.
+  `pickAskPair()` in `server.js` returns the model AND the runtime for it: a ternary file only with a
+  built BitNet runtime (`tools/<platform>/bitnet/…/llama-cli`; `bitnet.sh` mirrors source only, so
+  normally never), and mainstream instruct GGUFs (Qwen, Llama, Gemma, Phi…) ahead of the rest. No
+  pair → `/api/status/ask` is not ready with a plain `message` (no llama.cpp for this platform, or
+  only models it can't run) that the Home card shows, and a run that exits without a word streams
+  an `event: error` instead of an empty answer.
 - **Model pick: smallest-first must skip ggufs that can't chat.** A multimodal model's folder holds a
   vision projector (`mmproj-*.gguf`) that is usually the smallest file over the 10 MB floor, so a
   plain "smallest .gguf" pick ran the projector as the LLM and every answer came back empty.

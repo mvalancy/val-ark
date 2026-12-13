@@ -1019,6 +1019,13 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 
 ## Ask assistant (`POST /api/ask`, #67)
 
+- **Model pick: smallest-first must skip ggufs that can't chat.** A multimodal model's folder holds a
+  vision projector (`mmproj-*.gguf`) that is usually the smallest file over the 10 MB floor, so a
+  plain "smallest .gguf" pick ran the projector as the LLM and every answer came back empty.
+  `_isChatGguf()` in `server.js` drops projectors, embedding/reranker models, vocab-only files and
+  the later parts of a split gguf; with none left, `/api/status/ask` says `reason: model` (not ready)
+  rather than running a file that can't answer. `tests/test-ask-api.sh` plants all four next to a chat
+  model and on a projector-only box.
 - **Client‑disconnect cleanup for a streaming response whose body was read first MUST bind to
   `res.on('close')`, NOT `req.on('close')`.** `handleAsk` runs inside `readBody(req).then(...)`, so
   by the time it attaches listeners the request body is fully drained and `req`'s `'close'` has

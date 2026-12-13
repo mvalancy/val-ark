@@ -1875,9 +1875,36 @@ function contentDisposition(name) {
 
 // Each served name maps to its directory: the repo-root trees (symlinks onto the data
 // disk), and the developer stack, which has no repo symlink and lives at DEVSTACK_DIR.
-const ARCHIVE_DIRS = Object.assign(Object.create(null),
-    Object.fromEntries(['tools', 'models', 'content', 'sources', 'assets', 'installers'].map((d) => [d, path.join(ROOT, d)])),
-    { 'dev-stack': DEVSTACK_DIR });
+// The other library sections (software, datasets, papers, 3d-printing — the browse
+// site's sections, scripts/lib/static_site.py) are served from the repo-root link when
+// there is one, else from <VALARK_HOME>/<name>. A box with more library folders names
+// them in VALARK_ARCHIVE_EXTRA_DIRS (comma-separated top-level names). Never served,
+// whatever is configured: config/state, the code, the UI and anything with a dot.
+const ARCHIVE_CORE_DIRS = ['tools', 'models', 'content', 'sources', 'assets', 'installers'];
+const ARCHIVE_LIBRARY_DIRS = ['software', 'datasets', 'papers', '3d-printing'];
+const ARCHIVE_NEVER = new Set(['state', 'private', 'scripts', 'web-ui', 'docs', 'tests', 'data',
+    'node_modules', 'seaweedfs', 'logs', 'etc', 'secrets', 'credentials']);
+function archiveLibraryDir(name) {
+    const inRepo = path.join(ROOT, name);
+    try { fs.lstatSync(inRepo); return inRepo; } catch (_) { return path.join(VALARK_HOME, name); }
+}
+const ARCHIVE_DIRS = (() => {
+    const dirs = Object.create(null);
+    for (const d of ARCHIVE_CORE_DIRS) dirs[d] = path.join(ROOT, d);
+    dirs['dev-stack'] = DEVSTACK_DIR;
+    const extra = String(cfg('VALARK_ARCHIVE_EXTRA_DIRS', '')).split(',').map((s) => s.trim()).filter(Boolean);
+    for (const d of [...ARCHIVE_LIBRARY_DIRS, ...extra]) {
+        if (dirs[d] || !isAlphanumDash(d) || ARCHIVE_NEVER.has(d.toLowerCase())) continue;
+        dirs[d] = archiveLibraryDir(d);
+    }
+    // A served tree must never be (or contain) the repo or the state dir.
+    const state = path.resolve(STATE_DIR);
+    for (const [name, dir] of Object.entries(dirs)) {
+        const r = path.resolve(dir);
+        if (r === ROOT || ROOT.startsWith(r + path.sep) || state === r || state.startsWith(r + path.sep)) delete dirs[name];
+    }
+    return dirs;
+})();
 function serveArchive(res, req, relPath) {
     let clean;
     try { clean = decodeURIComponent(relPath); } catch (_) { clean = relPath; }

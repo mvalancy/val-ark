@@ -122,6 +122,18 @@ function deriveToolPlatforms() {
 
 let currentPlatform = localStorage.getItem('ark-platform') || 'jetson';
 if (!PLATFORMS[currentPlatform]) currentPlatform = 'jetson';
+// Until the visitor picks a platform, run commands follow the box's own platform
+// (/api/setup/state .platform, a tools/<platform> folder name), not a fixed linux-arm64.
+const HOST_PLATFORM_PROFILE = { 'linux-arm64': 'jetson', 'linux-x86_64': 'ubuntu', 'macos-arm64': 'mac', 'windows-x64': 'windows' };
+function applyHostPlatform(hostDir) {
+    let chosen = null;
+    try { chosen = localStorage.getItem('ark-platform'); } catch (_) {}
+    const prof = HOST_PLATFORM_PROFILE[hostDir];
+    if (chosen && PLATFORMS[chosen]) return false;
+    if (!prof || prof === currentPlatform) return false;
+    currentPlatform = prof;
+    return true;
+}
 
 // =============================================================================
 // GLOSSARY - Technical terms explained for beginners
@@ -8079,6 +8091,7 @@ async function checkSetup() {
         const r = await fetch('/api/setup/state');
         if (!r.ok) return true;
         _setupState = await r.json();
+        if (applyHostPlatform(_setupState.platform)) router();
         if (!_setupState.commissioned && getRoute() !== '/setup') { location.hash = '#/setup'; router(); return false; }
     } catch (_) { /* static preview / no server: skip the takeover */ }
     return true;

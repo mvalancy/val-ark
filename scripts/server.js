@@ -1460,6 +1460,9 @@ function handleAPI(req, res, urlPath) {
                 // has started / the 24/7 loop is installed (Home's "filling" card).
                 st.access = boxAddress(req);
                 st.fill = firstFillState();
+                // The box's own tools/<platform> folder, so the UI's run commands default to
+                // what this box runs on instead of assuming linux-arm64.
+                st.platform = _askPlatformDir();
                 loopInstalled();   // refresh the cron cache in the background
                 return sendJSON(res, req, st);
             }

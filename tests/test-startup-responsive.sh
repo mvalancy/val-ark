@@ -24,7 +24,7 @@ fail() { echo "FAIL: $1" >&2; FAIL=$((FAIL + 1)); }
 NODE="$HOME/.local/node/bin/node"; [ -x "$NODE" ] || NODE="$(command -v node 2>/dev/null)"
 . "$ROOT/tests/lib/require-cmd.sh"
 [ -n "$NODE" ] || missing_cmd node "startup-responsive"
-command -v python3 >/dev/null || missing_cmd python3 "startup-responsive"
+require_python3 "startup-responsive"
 
 T="$(mktemp -d)"
 SRV_PID=""

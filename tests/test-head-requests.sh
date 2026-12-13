@@ -46,7 +46,7 @@ trap_signals
 mkdir -p "$ROOT/models/$MDIR"
 BIG="$ROOT/models/$MDIR/big.gguf"
 SIZE=$((64 * 1024 * 1024 * 1024))          # 64 GiB, sparse: reading it all takes far longer than the limit
-truncate -s "$SIZE" "$BIG" 2>/dev/null || { echo "SKIP: cannot create a sparse file here"; exit 0; }
+truncate -s "$SIZE" "$BIG" || { fail "could not create the sparse fixture"; exit 1; }
 printf 'GGUF' | dd of="$BIG" conv=notrunc status=none
 
 PORT=$(free_port); B="http://127.0.0.1:$PORT"

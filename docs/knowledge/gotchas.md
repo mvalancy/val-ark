@@ -753,6 +753,20 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 
 ## Health / self-heal (Phase 6)
 
+- **No synchronous library walk on the server's event loop — the liveness probe is a request too.**
+  The status scanners (`getToolsStatus` / `getContentStatus` / `getModelsStatus`) and the kiwix
+  feeder `findZimFiles` used `readdirSync`/`statSync`, and the listen callback warms them. On a NAS
+  with thousands of ZIMs on spinning disks that held the loop for ~45 s after every restart, so
+  `/api/health` timed out and the self-heal loop saw a "dead" server. They are async now
+  (`cachedScan`: one shared in-flight walk, stale-while-revalidate, an invalidated cache waits);
+  `tests/test-startup-responsive.sh` times the first `/api/health` against a 120k-file fixture and
+  rejects `*Sync(` in those functions. A new scan over the library must be async too.
+- **kiwix-serve is "starting" for minutes on a big library — report it, don't say "down".**
+  It opens every ZIM before it binds its port. `kiwixStatus.state` is `stopped | starting |
+  running` (`starting` carries `loading` = ZIMs being opened); the `/kiwix/` 503 page, Home's
+  banner and the Health card say "the encyclopedias are starting, try again in a few minutes"
+  instead of a shell command or "All good". `tests/test-kiwix-starting.sh` drives it with a stub
+  (`VALARK_KIWIX_BIN`, `VALARK_ZIM_DIR`, `VALARK_KIWIX_PORT`).
 - **The self-heal snapshot is `selfheal.json`, NOT `health.json` — the latter was already taken.**
   Phase 6a's `write_health()` first wrote `state/health.json`, but `librarian.sh maintain` has
   written its OWN `state/health.json` (disk/library stats: `data_root, avail_bytes, managed_items`)
@@ -1016,9 +1030,26 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   pass over the model root that lists each top‑level `*.gguf` **file** as `model:<name>` →
   `/api/archive/models/<name>`. Requiring the `.gguf` suffix keeps a `foo.gguf.part` partial out for
   free — the same trick the ZIM enum uses, no extra `.part` guard needed on that path.
+- <a id="pkg-probe-queue"></a>**Never fire one HEAD probe per row at once.** A big box lists
+  thousands of packages; `checkDownloads()` used to `fetch(href, {method:'HEAD'})` every `a[download]`
+  in parallel, so the browser ran out of sockets (`ERR_INSUFFICIENT_RESOURCES`) and Downloads took
+  ~15 s. Bulk probes go through `probeHead()` (one queue, `PROBE_MAX_IN_FLIGHT` = 6), links are probed
+  only when they scroll into view (IntersectionObserver), and rows that come from an API listing
+  (`/api/packages`, the dev stack) carry `data-known="1"` and are not probed at all
+  (`tests/test-probe-limit.sh`).
+- **`*.stale-loose-copy-*` is not a package.** A disk tidy-up can leave a superseded duplicate
+  beside the real copy under that name; `_pkgHidden()` keeps it (and dot-entries) out of the
+  manifest, the tools/models status scans and the autoindex.
 
 ## Ask assistant (`POST /api/ask`, #67)
 
+- **Model pick: smallest-first must skip ggufs that can't chat.** A multimodal model's folder holds a
+  vision projector (`mmproj-*.gguf`) that is usually the smallest file over the 10 MB floor, so a
+  plain "smallest .gguf" pick ran the projector as the LLM and every answer came back empty.
+  `_isChatGguf()` in `server.js` drops projectors, embedding/reranker models, vocab-only files and
+  the later parts of a split gguf; with none left, `/api/status/ask` says `reason: model` (not ready)
+  rather than running a file that can't answer. `tests/test-ask-api.sh` plants all four next to a chat
+  model and on a projector-only box.
 - **Client‑disconnect cleanup for a streaming response whose body was read first MUST bind to
   `res.on('close')`, NOT `req.on('close')`.** `handleAsk` runs inside `readBody(req).then(...)`, so
   by the time it attaches listeners the request body is fully drained and `req`'s `'close'` has

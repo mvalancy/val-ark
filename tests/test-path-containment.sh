@@ -18,7 +18,7 @@
 #      on the ZIM-serving path). statSync FOLLOWS symlinks, so an in-tree X.zim
 #      symlink escaping ROOT would be resolved and handed to kiwix-serve. We
 #      unit-invoke the REAL findZimFiles() (extracted + eval'd against a temp ROOT,
-#      reusing the REAL realpathWithin) and assert an escaping .zim (and a dangling
+#      reusing the REAL realpathWithinAsync) and assert an escaping .zim (and a dangling
 #      one) are EXCLUDED, while a legit .zim and a WITHIN-tree relative symlink are
 #      INCLUDED — no real kiwix binary / network needed.
 #
@@ -139,17 +139,18 @@ const [SERVER, ROOT] = [process.argv[2], process.argv[3]];
 const src = fs.readFileSync(SERVER, 'utf8');
 // Top-level functions in server.js close with a column-0 `}`; grab source verbatim.
 function extract(name) {
-  const m = src.match(new RegExp('^function ' + name + '\\b[\\s\\S]*?\\n}', 'm'));
+  const m = src.match(new RegExp('^(?:async )?function ' + name + '\\b[\\s\\S]*?\\n}', 'm'));
   if (!m) { console.error('EXTRACT_FAIL:' + name); process.exit(2); }
   return m[0];
 }
 const ZIM_EXPECTED_SIZES = {};
-const sandbox = { fs, path, console, ROOT, ZIM_EXPECTED_SIZES, require };
+const sandbox = { fs, path, console, ROOT, ZIM_EXPECTED_SIZES, require, process: { env: {} } };   // no VALARK_ZIM_DIR: ROOT/content/zim
 vm.createContext(sandbox);
-let out;
-try { out = vm.runInContext(extract('realpathWithin') + '\n' + extract('findZimFiles') + '\nfindZimFiles();', sandbox); }
-catch (e) { console.error('RUN_FAIL:' + e.message); process.exit(3); }
-console.log(JSON.stringify((out || []).map(p => path.basename(p))));
+// findZimFiles is async (a big library must not block the event loop at startup).
+Promise.resolve()
+  .then(() => vm.runInContext(extract('realpathWithinAsync') + '\n' + extract('findZimFiles') + '\nfindZimFiles();', sandbox))
+  .then((out) => console.log(JSON.stringify((out || []).map(p => path.basename(p)))))
+  .catch((e) => { console.error('RUN_FAIL:' + e.message); process.exit(3); });
 JS
 
 ZOUT="$("$NODE" "$ZT/zim-unit.js" "$ROOT/scripts/server.js" "$ZR" 2>"$ZT/zim.err")"

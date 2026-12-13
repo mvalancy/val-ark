@@ -55,6 +55,14 @@ head -c 444 /dev/zero > "$T/models/llm/half-model/.tmp_half.gguf.tar.gz"
 # package; a top-level *.gguf.part partial stays excluded by the .gguf suffix test.
 head -c 800000 /dev/zero > "$T/models/toplevel.gguf"
 head -c 555    /dev/zero > "$T/models/incomplete-top.gguf.part"
+# A disk tidy-up leaves `<name>.stale-loose-copy-<stamp>` duplicates beside the real copy:
+# never a package (app, model dir, model file or ZIM), never listed.
+mkdir -p "$T/tools/linux-x86_64/helix.stale-loose-copy-20260101" "$T/models/llm/qwen2.5.stale-loose-copy-1"
+head -c 4096 /dev/zero > "$T/tools/linux-x86_64/helix.stale-loose-copy-20260101/hx"
+head -c 4096 /dev/zero > "$T/models/llm/qwen2.5.stale-loose-copy-1/model.gguf"
+head -c 4096 /dev/zero > "$T/models/llm/tiny.gguf.stale-loose-copy-2"
+head -c 4096 /dev/zero > "$T/models/old.stale-loose-copy-3.gguf"
+head -c 4096 /dev/zero > "$T/content/zim/wiki.stale-loose-copy-4.zim"
 # Source: the self-replication bundle + tarball + a node runtime + real SHA256SUMS.
 head -c 900000  /dev/zero > "$T/sources/val-ark/val-ark.bundle"
 head -c 700000  /dev/zero > "$T/sources/val-ark/val-ark-latest.tar.gz"
@@ -138,11 +146,12 @@ echo "$PK" | BUNDLE_SHA="$BUNDLE_SHA" "$NODE" -e '
                     && bundle.sha256===process.env.BUNDLE_SHA && bundle.url==="/sources/val-ark/val-ark.bundle",
       tarball:    tar && tar.kind==="source" && typeof tar.sha256==="string",
       nodeRt:     node && node.kind==="source" && node.platform==="linux-x86_64",
+      noStaleLooseCopy: !P.some(p=>String(p.name).includes(".stale-loose-copy-")),
     };
     const bad = Object.entries(checks).filter(([k,v])=>!v).map(([k])=>k);
     if (bad.length) { console.error("failing checks: "+bad.join(",")); process.exit(1); }
     process.exit(0);
-  });' && pass || fail "manifest rows must carry correct kind/size/url/version and sha256 (from SHA256SUMS), surface top-level .gguf, and exclude .part/in-progress entries"
+  });' && pass || fail "manifest rows must carry correct kind/size/url/version and sha256 (from SHA256SUMS), surface top-level .gguf, and exclude .part/in-progress/stale-loose-copy entries"
 
 # No host filesystem paths or absolute host URLs may leak into the manifest.
 echo "$PK" | grep -qE '"/home/|'"$T"'|http://127|http://localhost|/tmp/' && fail "manifest must not leak filesystem paths / absolute host URLs" || pass

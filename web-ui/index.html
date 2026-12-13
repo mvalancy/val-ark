@@ -2618,14 +2618,21 @@ let _toolsRaw = null;
 // One honest per-platform download control, derived from what the status API says is really
 // mirrored (no live-looking link that 404s). Unknown state (no API / static preview) keeps the
 // link + HEAD probe. `label` overrides the link text for non-standard pages (Ollama).
+// What the status API says is mirrored for one tool + platform dir: null (unknown: no
+// API / static preview), 'absent', 'empty', 'hint', or the content type.
+function platMirrorState(dlName, dir) {
+    const info = (_apiAvailable && _toolsRaw) ? ((_toolsRaw[dlName] || {})[dir] || null) : undefined;
+    return info === undefined ? null : (info ? (info.contentType || (info.files > 0 ? 'unknown' : 'empty')) : 'absent');
+}
 function platDlBtn(dlName, dir, o) {
     o = o || {};
     const archive = `/api/archive/tools/${dir}/${dlName}`;
-    const info = (_apiAvailable && _toolsRaw) ? ((_toolsRaw[dlName] || {})[dir] || null) : undefined;
-    const ct = info === undefined ? null : (info ? (info.contentType || (info.files > 0 ? 'unknown' : 'empty')) : 'absent');
+    const ct = platMirrorState(dlName, dir);
     if (ct === 'absent' || ct === 'empty') {
-        return `<span class="download-btn dl-plat dl-missing" data-plat="${dir}" role="link" aria-disabled="true" title="Not mirrored on this Ark yet">Not mirrored yet</span>
-            <p style="font-size:0.78em;color:var(--text-muted);margin-top:6px">${o.canMirror ? 'Use <b>Mirror</b> on this page to fetch it.' : 'No mirror script for this tool yet.'}</p>`;
+        // Only someone who can start downloads is pointed at Mirror.
+        const how = requestsLocked() ? '' : (o.canMirror ? 'Use <b>Mirror</b> on this page to fetch it.' : 'No mirror script for this tool yet.');
+        return `<span class="download-btn dl-plat dl-missing" data-plat="${dir}" role="link" aria-disabled="true" title="Not on this box">${requestsLocked() ? 'Not on this box' : 'Not mirrored yet'}</span>
+            ${how ? `<p style="font-size:0.78em;color:var(--text-muted);margin-top:6px">${how}</p>` : ''}`;
     }
     if (ct === 'hint') {
         return `<a href="${archive}" class="download-btn dl-plat" data-plat="${dir}" data-known="1" onclick="handleDownload(event,'${archive}')">&#x2193; Install guide</a>
@@ -5167,7 +5174,7 @@ function _healthOverall(comps) {
 function _repairBtn(c) {
     const running = _healthData && _healthData.repairRunning;
     const act = c.repair.act;
-    if (act === 'selfheal') return `<button class="hp-btn" onclick="runSelfHeal(this)" ${running ? 'disabled' : ''}>${esc(c.repair.label)}</button>`;
+    if (act === 'selfheal') return viewerIsAdmin() ? `<button class="hp-btn" onclick="runSelfHeal(this)" ${running ? 'disabled' : ''}>${esc(c.repair.label)}</button>` : '';
     if (act === 'recover') return `<button class="hp-btn hp-btn-primary" onclick="recoverFlow()">${esc(c.repair.label)}</button>`;
     if (act === 'storage') return `<a class="hp-btn" href="#/settings#storage">${esc(c.repair.label)}</a>`;
     if (act && act.indexOf('service:') === 0) {
@@ -5241,7 +5248,7 @@ function renderHealth() {
     html += `<div class="hp-hero hp-h-${ov.level}">
         <div class="hp-hero-l"><span class="hs-dot hs-${ov.dot}" aria-hidden="true"></span>
             <div><div class="hp-glance" data-level="${ov.level}">${ov.glance}</div><div class="hp-htext">${esc(ov.text)}</div></div></div>
-        <button class="hp-fix-all" onclick="runSelfHeal(this)" ${running ? 'disabled' : ''} title="Run the self-heal cycle now">${running ? '<span class="spinner"></span> Repairing…' : '↻ Run self-heal'}</button>
+        ${viewerIsAdmin() ? `<button class="hp-fix-all" onclick="runSelfHeal(this)" ${running ? 'disabled' : ''} title="Run the self-heal cycle now">${running ? '<span class="spinner"></span> Repairing…' : '↻ Run self-heal'}</button>` : ''}
     </div>`;
 
     // How to reach the box: boxAddress()'s pick, the same one the wizard and the recovery
@@ -5262,7 +5269,7 @@ function renderHealth() {
             <div class="hp-card-h"><span class="hp-ic" aria-hidden="true">${c.icon}</span><span class="hp-name">${esc(c.label)}</span><span class="hp-badge hp-b-${lv}">${esc(c.state)}</span></div>
             <div class="hp-detail">${esc(c.detail)}</div>
             ${c.fault ? `<div class="hp-fault">Likely cause: <b>${esc(_faultLabel(c.fault))}</b></div>` : ''}
-            ${c.repair ? `<div class="hp-actions">${_repairBtn(c)}</div>` : ''}
+            ${c.repair && _repairBtn(c) ? `<div class="hp-actions">${_repairBtn(c)}</div>` : ''}
         </div>`;
     }
     html += '</div>';
@@ -5941,8 +5948,14 @@ function renderToolDetail(toolId) {
         const PLAT_DIR = { jetson: 'linux-arm64', thor: 'linux-arm64', gb10: 'linux-arm64', openwrt: 'linux-arm64', ubuntu: 'linux-x86_64', mac: 'macos-arm64', windows: 'windows-x64' };
         const PLAT_LABEL = { jetson: 'Linux ARM64 · Jetson / Pi / RK3588', ubuntu: 'Linux x86_64', mac: 'macOS · Apple Silicon', windows: 'Windows x64' };
         const order = ['ubuntu', 'jetson', 'mac', 'windows'];
-        const avail = order.filter(pk => tool.platforms && tool.platforms[pk] && tool.platforms[pk] !== 'none');
+        let avail = order.filter(pk => tool.platforms && tool.platforms[pk] && tool.platforms[pk] !== 'none');
+        // A visitor who can't start downloads sees only the platforms that are really here.
+        const locked = requestsLocked();
+        if (locked) avail = avail.filter(pk => !['absent', 'empty'].includes(platMirrorState(dlName, PLAT_DIR[pk])));
         html += '<div class="detail-section" id="download"><h2>Download</h2>';
+        if (locked && !avail.length) {
+            html += '<p class="section-desc">Not on this box yet.</p>';
+        }
         if (avail.length) {
             html += `<p class="section-desc" style="margin-bottom:14px">Get the mirrored copy straight from this Ark — works fully offline, no GitHub. Pick your platform (downloads a <code>.tar.gz</code> of the ready-to-run files):</p>`;
             html += '<div class="paths-grid">';
@@ -5957,7 +5970,7 @@ function renderToolDetail(toolId) {
                 </div>`;
             });
             html += '</div>';
-            if (_apiAvailable && tool.downloadTarget) {
+            if (_apiAvailable && tool.downloadTarget && !locked) {
                 html += `<button class="dl-action-btn" id="mirror-all-${escAttr(tool.id)}" style="margin-top:14px" data-mirror-target="${escAttr(tool.downloadTarget)}" onclick="mirrorFromEl(this)">Mirror all platforms to this Ark</button>`;
                 html += mirrorStatusHtml(tool.downloadTarget);
                 html += `<p style="font-size:0.8em;color:var(--text-muted);margin-top:8px">Not mirrored yet? "Mirror all platforms" pulls every platform's build onto this Ark, then the buttons above serve them offline.</p>`;
@@ -6178,7 +6191,7 @@ function renderModelsList() {
         const families = MODEL_FAMILIES.filter(f => f.category === cat);
         if (families.length === 0) return;
         const cm = catMirror[cat];
-        const mirrorBtn = (_apiAvailable && cm)
+        const mirrorBtn = (_apiAvailable && cm && !requestsLocked())
             ? `<button class="dl-action-btn cat-mirror-btn" onclick="if(confirm('Mirror all ${esc(categoryLabels[cat])} models (${cm.size})? This runs in the background and can be large.'))triggerDownload('models','${cm.arg}')">Mirror all ${cm.size} →</button>`
             : '';
         html += `<div class="category-section"><div class="category-title category-title-row"><span>${categoryLabels[cat]}</span>${mirrorBtn}</div>`;
@@ -6208,7 +6221,7 @@ function renderModelsList() {
 
     // Curated bonus models you can add per-item (embedders, VAD, small detectors) —
     // small, high value-per-byte, one-click via the librarian request path.
-    if (_apiAvailable) {
+    if (_apiAvailable && !requestsLocked()) {
         html += renderCatalogSection('models', 'Add more models',
             'A curated set of small, high-value models — sentence embedders for RAG, voice-activity detection, tiny detectors — that aren\'t bundled above. Pick one and Val Ark fetches it into the shared models tree.');
     }
@@ -6455,7 +6468,7 @@ function renderContentLibrary() {
 
     // Browse & one-click-request anything from the live Kiwix index that isn't
     // mirrored yet (thousands of ZIMs — Wikipedias, wikis, StackExchange, courses).
-    if (_apiAvailable) {
+    if (_apiAvailable && !requestsLocked()) {
         html += renderCatalogSection('content', 'Add more to the library',
             'Anything on the live Kiwix index you don\'t have yet. Pick something and Val Ark downloads it into the shared library — it makes room automatically by clearing lower-priority content when space is tight.');
     }
@@ -7887,6 +7900,10 @@ function renderCommunity() {
         } else if (s.startable) {
             badge = '<span class="svc-badge svc-off">○ Offline</span>';
             action = `<button class="dl-action-btn" data-svc-id="${escAttr(t.id)}" onclick="startServiceFromEl(this)">Start service</button>`;
+        } else if (_apiAvailable && (s.mirrored === false || s.enabled === false) && !viewerIsAdmin()) {
+            // A visitor can't act on the operator's how-to: just say it isn't offered.
+            badge = '<span class="svc-badge svc-off">○ Not offered</span>';
+            action = '<span class="svc-hint">Not offered on this box yet.</span>';
         } else if (_apiAvailable && s.mirrored === false) {
             badge = '<span class="svc-badge svc-off">○ Not mirrored</span>';
             action = `<span class="svc-hint">Mirror it: <code>scripts/tools/${t.id}.sh</code></span>`;
@@ -8218,6 +8235,9 @@ function refreshAuthState() {
 // Requests admin-only and this visitor isn't the admin: hide every button that would
 // fetch new bytes or steer the download queue (the server refuses them anyway) and say why.
 function requestsLocked() { return !!(_authState && _authState.canRequest === false); }
+// Is this viewer the admin (the box's own console or a signed-in admin)? Admin-only
+// controls (self-heal, operator how-tos) are shown only to them; the server enforces it.
+function viewerIsAdmin() { return !!(_authState && _authState.authed); }
 function applyRequestLock() {
     const locked = requestsLocked();
     document.body.classList.toggle('req-locked', locked);

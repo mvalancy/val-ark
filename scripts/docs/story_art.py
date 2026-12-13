@@ -2302,6 +2302,74 @@ def vending(t, theme, h):
     return ''.join(p)
 
 
+THEATRE = {   # a small theatre in cross-section: stage, wings, seats
+    'dark': dict(bg0='#120f17', bg1='#1f1826', curtain='#9f1239', curtain2='#7f0f2e', stage='#5c3c22', stage2='#46301c',
+                 wing='#1b2230', seat='#3b2f4a', seat2='#2c2338', lamp='#fde68a', prop='#93c5fd', prop2='#86efac',
+                 lever='#cbd5e1', knob='#f59e0b', sign='#f1e6cc', signink='#1f2328', person='#e2e8f0'),
+    'light': dict(bg0='#fbf3e6', bg1='#efe1cb', curtain='#be123c', curtain2='#9f1239', stage='#b07a45', stage2='#8a5a2e',
+                  wing='#dfe5ec', seat='#7c6a92', seat2='#5f4f74', lamp='#f59e0b', prop='#2563eb', prop2='#16a34a',
+                  lever='#475569', knob='#d97706', sign='#fffaf0', signink='#1f2328', person='#334155'),
+}
+
+
+def theatre(t, theme, h):
+    """What an anonymous visitor sees when only the admin starts downloads: a small theatre
+    in cross-section. The stage holds what is on the box (Wikipedia, apps, models) and the
+    audience can walk up and take a copy. The levers (Mirror, Mirror all platforms, the
+    Add more catalog, Run self-heal, the .env how-to for a service) stand in the wings
+    behind a Staff only door: the admin sees them, a visitor does not. A platform with no
+    files is not set on the stage at all, and a service that is not running says Not
+    offered on this box yet."""
+    c = THEATRE[theme]
+    ink = t['ink']
+    sy = h - 190
+    p = [f'<defs><linearGradient id="th" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["bg0"]}"/>'
+         f'<stop offset="1" stop-color="{c["bg1"]}"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#th)"/>']
+    # the wings (right): a lit room behind a door
+    wx = 860
+    p.append(f'<rect x="{wx}" y="110" width="{W - wx}" height="{sy - 110}" fill="{c["wing"]}"/>'
+             f'<path d="M{wx} 110V{sy}" stroke="{ink}" stroke-width="3"/>')
+    for k, (lab, y) in enumerate((('Mirror all platforms', 160), ('Add more to the library', 205),
+                                  ('Run self-heal', 250), ('Enable in .env', 295))):
+        p.append(f'<path d="M{wx + 40} {y}h40" stroke="{c["lever"]}" stroke-width="6" stroke-linecap="round"/>'
+                 f'<g class="sway" style="animation-delay:-{k * .7:.1f}s"><path d="M{wx + 80} {y}l14 -22" stroke="{c["lever"]}" stroke-width="5" stroke-linecap="round"/>'
+                 f'<circle cx="{wx + 94}" cy="{y - 22}" r="7" fill="{c["knob"]}"/></g>'
+                 + text(wx + 116, y + 4, 'sm', lab))
+    p.append(text(wx + 170, sy - 30, 'cp m', 'the admin works these'))
+    # the staff-only door on the boundary
+    p.append(f'<rect x="{wx - 18}" y="{sy - 120}" width="36" height="120" fill="{c["stage2"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<rect x="{wx - 70}" y="{sy - 160}" width="140" height="30" rx="4" fill="{c["sign"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<text x="{wx}" y="{sy - 140}" class="m" style="font:700 12px system-ui,sans-serif;fill:{c["signink"]}">STAFF ONLY</text>')
+    # the stage: curtains, floor, props (what is on the box)
+    p.append(f'<rect x="40" y="{sy}" width="{wx - 40}" height="26" fill="{c["stage"]}"/>'
+             f'<rect x="40" y="{sy + 26}" width="{wx - 40}" height="14" fill="{c["stage2"]}"/>'
+             f'<path d="M40 100H{wx}V130Q{wx - 60} 150 {wx - 90} {sy}H{wx - 120}Q{wx - 110} 170 {wx - 160} 130H200Q150 170 160 {sy}H130Q100 150 40 130Z" fill="{c["curtain"]}"/>'
+             f'<path d="M40 100H{wx}V118H40Z" fill="{c["curtain2"]}"/>')
+    for k, x in enumerate((260, 450, 640)):
+        p.append(f'<path d="M{x} 118L{x - 60} {sy}H{x + 60}Z" fill="{c["lamp"]}" opacity=".16" class="tw" style="animation-delay:-{k}s"/>')
+    props = ((260, 'Wikipedia', 'without images', c['prop']), (450, 'Apps', 'your platform', c['prop2']), (640, 'Models', 'files that are here', c['prop']))
+    for x, a, b, col in props:
+        p.append(f'<rect x="{x - 44}" y="{sy - 70}" width="88" height="70" rx="6" fill="{col}" stroke="{ink}" stroke-width="2"/>'
+                 f'<text x="{x}" y="{sy - 38}" class="m" style="font:700 13px system-ui,sans-serif;fill:#fff">{a}</text>'
+                 + text(x, sy + 60, 'cp h m', b))
+    p.append(text(450, 160, 'lb h m', 'On stage: what is already on the box'))
+    p.append(text(450, 180, 'cp h m', 'read it, download it, no sign-in'))
+    # the seats and the audience; one visitor walks up to the stage and back (traveller)
+    for r in range(2):
+        y = h - 110 + r * 46
+        p.append(f'<rect x="{90 + r * 20}" y="{y}" width="{700 - r * 40}" height="30" rx="8" fill="{c["seat"] if r == 0 else c["seat2"]}"/>')
+        for k in range(7):
+            x = 150 + r * 20 + k * 90
+            p.append(f'<circle cx="{x}" cy="{y - 8}" r="11" fill="{c["person"]}" opacity="{.9 - r * .25:.2f}"/>')
+    p.append(f'<g class="go" style="offset-path:path(\'M80 {h - 60}C120 {sy + 80} 200 {sy + 60} 260 {sy + 20}\')"><circle r="9" fill="{c["knob"]}"/></g>')
+    p.append(text(1030, h - 90, 'lb h m', 'Not offered on this box yet') + text(1030, h - 70, 'cp h m', 'a service that is off, said plainly'))
+    p.append(text(1030, h - 40, 'cp h m', 'a platform with no files: not on stage'))
+    p.append('</g>')
+    return ''.join(p)
+
+
 TOWER = {   # a village water tower seen from the side, in elevation
     'dark': dict(bg0='#0d1726', bg1='#1a2a40', ground='#1c2a22', river='#1d4a72', tank='#5b6b7d', tank2='#46566a',
                  water='#3b8fd6', leg='#8a9aab', pipe='#9aa7b4', wheel='#f59e0b', lock='#fbbf24', tap='#cbd5e1',
@@ -2642,6 +2710,16 @@ SCENES = {
              'that would leave less than twice its size plus the reserve free waits. It is switched on with '
              'VALARK_GITEA_IMPORT=1.',
         used=['docs/COMMUNITY.md']),
+    'theatre': dict(
+        chapter='Visitors and the admin', title='Front of house', h=560, draw=theatre,
+        desc='A small theatre in cross-section. The stage holds what is already on the box (Wikipedia as it is here, '
+             'apps for your platform, model files that are here) and the audience, anonymous neighbours, can walk up and '
+             'take a copy without signing in. Behind a Staff only door in the wings stand the levers: Mirror all '
+             'platforms, Add more to the library, Run self-heal and the .env how-to for a service. When only the admin '
+             'starts downloads, a visitor never sees those levers; a platform with no files is not on the stage at all, '
+             'and a service that is off says Not offered on this box yet. The admin, signed in or at the box, sees '
+             'everything.',
+        used=['docs/design/access-identity.md']),
     'tower': dict(
         chapter='Who can start downloads', title='The water tower', h=560, draw=tower,
         desc='A village water tower seen from the side. The tank is the library already on the Ark; taps at its foot '

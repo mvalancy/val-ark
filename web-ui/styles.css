@@ -1145,6 +1145,7 @@ body.subapp-fullscreen-open { overflow: hidden; }
     transition: opacity 0.2s;
 }
 .download-btn:hover { opacity: 0.85; }
+.dl-absent { font-size: 0.8em; color: var(--text-muted); font-style: italic; white-space: nowrap; }
 .download-btn-sm {
     display: inline-block;
     padding: 4px 10px;

@@ -3913,6 +3913,26 @@ function renderFooter() {
 // ===================== Consumer shell: Home status + Settings + Activity ======
 // The single-glance "is it well?" answer, driven by the live status the app already
 // fetches (disk, services, downloads). Green / amber / red, plus one sentence.
+// "The encyclopedias are starting (N loading)": kiwix-serve is still opening the library
+// (minutes on a big one on spinning disks) — /api/status/kiwix .starting / .loading.
+function _kiwixStartingText() {
+    const n = (_kiwixStatus && _kiwixStatus.loading) || 0;
+    return 'The encyclopedias are starting' + (n ? ' (' + n + ' loading)' : '');
+}
+// While it is starting, re-check every 20 s so Home / Health / Content flip to ready on
+// their own (the full /api/status/all load runs once per page load).
+let _kiwixPollTimer = null;
+function _watchKiwixStarting() {
+    if (_kiwixPollTimer || !(_kiwixStatus && _kiwixStatus.starting)) return;
+    _kiwixPollTimer = setInterval(() => {
+        fetch('/api/status/kiwix').then(r => r.ok ? r.json() : null).then(k => {
+            if (!k) return;
+            _kiwixStatus = k;
+            if (!k.starting) { clearInterval(_kiwixPollTimer); _kiwixPollTimer = null; }
+            scheduleRender();
+        }).catch(() => {});
+    }, 20000);
+}
 function computeHealth() {
     let active = 0;
     try { for (const d of _activeDownloads.values()) if (d.status === 'running') active++; } catch (_) {}
@@ -3926,6 +3946,7 @@ function computeHealth() {
     if (diskPct >= 97) return { level: 'attention', text: 'Storage is almost full — free up some space.' };
     if (failedJobs > 0) return { level: 'attention', text: failedJobs + (failedJobs > 1 ? ' downloads' : ' download') + ' failed — see Activity for the reason and Retry.' };
     if (down > 0) return { level: 'attention', text: down + (down > 1 ? ' services need' : ' service needs') + ' a restart.' };
+    if (_kiwixStatus && _kiwixStatus.starting) return { level: 'working', text: _kiwixStartingText() + ' — ready in a few minutes.' };
     if (active > 0) return { level: 'working', text: 'Downloading — ' + active + ' in progress. Keeps working offline.' };
     return { level: 'good', text: "All good — everything's running and offline-ready." };
 }
@@ -5062,6 +5083,9 @@ function computeComponents() {
     // 3) Library (Kiwix).
     if (_kiwixStatus && _kiwixStatus.running) comps.push({ key: 'library', icon: '📚', label: 'Library', level: 'good',
         state: (_kiwixStatus.files ? _kiwixStatus.files + ' collections' : 'Serving'), detail: 'The offline library is being served and ready to read.', fault: null, repair: null });
+    else if (_kiwixStatus && _kiwixStatus.starting) comps.push({ key: 'library', icon: '📚', label: 'Library', level: 'warn',
+        state: 'Starting' + (_kiwixStatus.loading ? ' (' + _kiwixStatus.loading + ' loading)' : ''),
+        detail: 'The library server is opening the collections. On a big library this takes a few minutes; nothing to fix.', fault: null, repair: null });
     else if (_hasLibraryContent()) comps.push({ key: 'library', icon: '📚', label: 'Library', level: 'warn', state: 'Restarting',
         detail: 'Collections are on the disk but the library server isn’t answering. Self-heal restarts it automatically.', fault: 'box', repair: { label: 'Run self-heal', act: 'selfheal' } });
     else comps.push({ key: 'library', icon: '📚', label: 'Library', level: 'good', state: 'No collections yet',
@@ -6409,6 +6433,11 @@ function renderContentLibrary() {
             <p style="margin-top:0.5rem"><a href="${getKiwixUrl()}" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600;font-size:1.1em">${esc(absUrl)}</a></p>
             <p style="margin-top:0.5rem;color:var(--text-muted)">Works completely offline — no internet needed.</p>
         </div>`;
+    } else if (_kiwixStatus && _kiwixStatus.starting) {
+        html += `<div class="detail-section" style="margin-top:2rem">
+            <h3>${esc(_kiwixStartingText())}</h3>
+            <p>The library server is opening the collections. On a big library this takes a few minutes — they appear right here once they're ready.</p>
+        </div>`;
     } else {
         html += `<div class="detail-section" style="margin-top:2rem">
             <h3>Serving Content</h3>
@@ -7267,7 +7296,7 @@ function setPlatform(platform) {
 let _apiAvailable = false;
 let _sseConnection = null;
 let _diskData = null;
-let _kiwixStatus = null; // {running, port, url, path, files}
+let _kiwixStatus = null; // {state, running, starting, loading, port, url, path, files}
 let _storageData = null; // {categories:[{key,label,color,bytes}], total, zimCount, disk} — live, includes ZIMs
 let _servicesStatus = null; // {id:{port,path,running}} — community sub-apps (chat/mail/forum/paste)
 let _tlsStatus = null; // {enabled, httpsPort, caDownload, domain, notAfter, ...} — local-CA HTTPS
@@ -7491,6 +7520,7 @@ async function initFromAPI() {
         // Populate kiwix status
         if (data.kiwix) {
             _kiwixStatus = data.kiwix;
+            _watchKiwixStarting();
         }
 
         // Single render after all data populated

@@ -144,7 +144,7 @@ function extract(name) {
   return m[0];
 }
 const ZIM_EXPECTED_SIZES = {};
-const sandbox = { fs, path, console, ROOT, ZIM_EXPECTED_SIZES, require };
+const sandbox = { fs, path, console, ROOT, ZIM_EXPECTED_SIZES, require, process: { env: {} } };   // no VALARK_ZIM_DIR: ROOT/content/zim
 vm.createContext(sandbox);
 // findZimFiles is async (a big library must not block the event loop at startup).
 Promise.resolve()

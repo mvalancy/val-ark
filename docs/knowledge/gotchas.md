@@ -761,6 +761,12 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   (`cachedScan`: one shared in-flight walk, stale-while-revalidate, an invalidated cache waits);
   `tests/test-startup-responsive.sh` times the first `/api/health` against a 120k-file fixture and
   rejects `*Sync(` in those functions. A new scan over the library must be async too.
+- **kiwix-serve is "starting" for minutes on a big library — report it, don't say "down".**
+  It opens every ZIM before it binds its port. `kiwixStatus.state` is `stopped | starting |
+  running` (`starting` carries `loading` = ZIMs being opened); the `/kiwix/` 503 page, Home's
+  banner and the Health card say "the encyclopedias are starting, try again in a few minutes"
+  instead of a shell command or "All good". `tests/test-kiwix-starting.sh` drives it with a stub
+  (`VALARK_KIWIX_BIN`, `VALARK_ZIM_DIR`, `VALARK_KIWIX_PORT`).
 - **The self-heal snapshot is `selfheal.json`, NOT `health.json` — the latter was already taken.**
   Phase 6a's `write_health()` first wrote `state/health.json`, but `librarian.sh maintain` has
   written its OWN `state/health.json` (disk/library stats: `data_root, avail_bytes, managed_items`)

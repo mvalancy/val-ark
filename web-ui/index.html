@@ -4092,9 +4092,13 @@ function applyAskReady(d) {
         if (get) {
             get.hidden = false;
             if (getBtn && d && d.modelId) getBtn.dataset.id = d.modelId;
-            if (getMsg) getMsg.textContent = ((d && d.reason === 'runtime')
+            // The server's plain reason (e.g. no runtime for this platform, or only models
+            // its runtime can't run) — the same words /api/ask streams.
+            if (getMsg) getMsg.textContent = ((d && d.message) || ((d && d.reason === 'runtime')
                 ? 'The AI helper runtime isn’t installed on this box yet.'
-                : 'The AI helper isn’t downloaded yet.') + (requestsLocked() ? ' The admin can add it.' : '');
+                : 'The AI helper isn’t downloaded yet.')) + (requestsLocked() ? ' The admin can add it.' : '');
+            // Only offer "Get the helper" when a model download would actually fix it.
+            if (getBtn) getBtn.hidden = !!(d && d.reason === 'runtime') || requestsLocked();
         }
     }
 }
@@ -4163,9 +4167,9 @@ async function askSubmit() {
                     if (ev.data && (ev.data.reason === 'runtime' || ev.data.reason === 'model')) {
                         const g = document.getElementById('askGet'), gm = document.getElementById('askGetMsg');
                         if (g) g.hidden = false;
-                        if (gm) gm.textContent = ev.data.reason === 'runtime'
+                        if (gm) gm.textContent = ev.data.message || (ev.data.reason === 'runtime'
                             ? 'The AI helper runtime isn’t installed on this box yet.'
-                            : 'The AI helper isn’t downloaded yet.';
+                            : 'The AI helper isn’t downloaded yet.');
                     }
                 } else if (ev.event === 'error' && !gotToken) {
                     ans.className = 'ask-answer soft';

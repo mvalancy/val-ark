@@ -6277,7 +6277,6 @@ function renderModelDetail(slug) {
 
     // Quick download box
     const recVariant = family.variants.find(v => v.topPick) || family.variants[0];
-    const recPath = 'models/' + recVariant.file;
     const recFilename = recVariant.file.split('/').pop();
     html += `<div class="detail-section" style="background:var(--bg-tertiary);padding:16px 20px;border-radius:var(--radius);border:1px solid var(--border)">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
@@ -6285,7 +6284,7 @@ function renderModelDetail(slug) {
                 <h3 style="font-size:1em;margin-bottom:4px">Recommended: ${esc(recVariant.name)} (${esc(recVariant.quant)}) - ${esc(recVariant.size)}</h3>
                 <p style="font-size:0.82em;color:var(--text-muted)">${esc(recVariant.note || 'Best balance of speed and quality')}</p>
             </div>
-            <a href="${recPath}" download class="download-btn" onclick="handleDownload(event,'${recPath}')">&#x2B07; Download ${esc(recFilename)}</a>
+            ${modelDownloadLink(recVariant.file, '&#x2B07; Download ' + esc(recFilename), 'download-btn')}
         </div>
         ${family.variants.length > 1 ? `<p style="font-size:0.78em;color:var(--text-muted);margin-top:8px">${family.variants.length} variants available below - scroll to Variants table for all downloads</p>` : ''}
     </div>`;
@@ -6307,13 +6306,12 @@ function renderModelDetail(slug) {
     html += '<table class="variant-table"><thead><tr><th>Name</th><th>Quant</th><th>Size</th><th>Download</th><th>Notes</th><th>Run Command</th></tr></thead><tbody>';
     family.variants.forEach(v => {
         const cmd = getCommand(v, family);
-        const dlPath = 'models/' + v.file;
         const filename = v.file.split('/').pop();
         html += `<tr>
             <td style="font-weight:600;color:var(--text-primary)">${esc(v.name)} ${v.topPick ? '<span style="color:var(--badge-top);font-size:0.75em;font-weight:700">TOP</span>' : ''}</td>
             <td class="highlight">${esc(v.quant)}</td>
             <td>${esc(v.size)}</td>
-            <td><a href="${dlPath}" download class="download-btn-sm" onclick="handleDownload(event,'${dlPath}')">${esc(filename)}</a></td>
+            <td>${modelDownloadLink(v.file, esc(filename), 'download-btn-sm')}</td>
             <td>${esc(v.note || '')}</td>
             <td class="variant-cmd-cell" onclick="event.stopPropagation();copyText(this)" title="Click to copy">${esc(cmd)}</td>
         </tr>`;
@@ -6598,6 +6596,26 @@ function renderContentDetail(contentId) {
 const CONTENT_STATUS = {};
 const CONTENT_INFO = {}; // {filename: {size, lastModified}}
 let _contentRaw = null;  // the last /api/status/content walk ({relpath: {size, lastModified}})
+let _modelsRaw = null;   // the last /api/status/all models scan ({category: {dir: {size, files: [...]}}})
+// Is a catalog model file ('llm/<dir>/<file>.gguf') on this box? true / false, or null when
+// the server gave no file listing (static file share, older server): keep the plain link then.
+function modelFilePresent(file) {
+    if (!_modelsRaw) return null;
+    const parts = String(file || '').split('/');
+    if (parts.length < 3) return null;
+    const entry = _modelsRaw[parts[0]] && _modelsRaw[parts[0]][parts[1]];
+    if (!entry) return false;
+    if (!Array.isArray(entry.files)) return null;
+    return entry.files.includes(parts[parts.length - 1]);
+}
+// A model download link only when the file is really here; otherwise say so (no 404 link).
+function modelDownloadLink(file, label, cls) {
+    const dlPath = 'models/' + file;
+    if (modelFilePresent(file) === false) {
+        return `<span class="dl-absent" title="${escAttr(file)} is not on this box">not on this box</span>`;
+    }
+    return `<a href="${escAttr(dlPath)}" download class="${cls}" onclick="handleDownload(event,'${escAttr(dlPath)}')">${label}</a>`;
+}
 
 // Presence match that survives the mirror rotating ZIM dates. Kiwix filenames carry
 // a build date (wikipedia_en_all_maxi_2026-02.zim), so an exact-filename check would
@@ -7552,6 +7570,7 @@ async function initFromAPI() {
 
         // Populate disk
         _diskData = data.disk;
+        if (data.models) _modelsRaw = data.models;
 
         // Populate tools
         if (data.tools) checkInstalledToolsFromAPI(data.tools);

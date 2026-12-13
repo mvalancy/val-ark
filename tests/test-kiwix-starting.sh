@@ -29,7 +29,7 @@ fail() { echo "FAIL: $1" >&2; FAIL=$((FAIL + 1)); }
 NODE="$HOME/.local/node/bin/node"; [ -x "$NODE" ] || NODE="$(command -v node 2>/dev/null)"
 . "$ROOT/tests/lib/require-cmd.sh"
 [ -n "$NODE" ] || missing_cmd node "kiwix-starting"
-command -v python3 >/dev/null || missing_cmd python3 "kiwix-starting"
+require_python3 "kiwix-starting"
 
 T="$(mktemp -d)"
 SRV_PID=""

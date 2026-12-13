@@ -568,6 +568,12 @@ async function scanContent() {
         }
     };
     await walk(contentDir, '');
+    // aria2 writes the final name from the first byte, with a <name>.aria2 control file
+    // beside it until the download is done: flag that file partial so nothing counts it
+    // as mirrored (the UI also skips *.part / *.aria2 keys themselves).
+    for (const k of Object.keys(content)) {
+        if (k.endsWith('.aria2') && content[k.slice(0, -6)]) content[k.slice(0, -6)].partial = true;
+    }
     // Lastbook may live outside content/ (VALARK_LASTBOOK_DIR on another disk). Report it under the
     // same lastbook/ prefix so its Library card is honest, flagged `external`: it is NOT served from
     // here (/api/archive is confined to the served trees), so the UI offers no download links for it.
@@ -3945,7 +3951,11 @@ async function findZimFiles() {
     const zimDir = process.env.VALARK_ZIM_DIR
         || (process.env.VALARK_CONTENT_DIR ? path.join(process.env.VALARK_CONTENT_DIR, 'zim') : path.join(ROOT, 'content', 'zim'));
     let names;
-    try { names = (await fs.promises.readdir(zimDir)).filter(f => f.endsWith('.zim')); } catch { return []; }
+    let all;
+    try { all = await fs.promises.readdir(zimDir); } catch { return []; }
+    // A .zim with an aria2 control file beside it is still downloading: not served yet.
+    const busy = new Set(all.filter(f => f.endsWith('.zim.aria2')).map(f => f.slice(0, -6)));
+    names = all.filter(f => f.endsWith('.zim') && !busy.has(f));
     const keep = async (f) => {
         // #112: realpath-contain each .zim before handing it to kiwix-serve.
         // The stat below FOLLOWS symlinks, so an in-tree X.zim symlink

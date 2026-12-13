@@ -65,8 +65,19 @@ mkdir -p "$T/tools-empty/$PLAT/llama-cpp"
 # (2) models/ with a fake assistant gguf > 10 MB (the >10M floor is verify.sh's filter)
 mkdir -p "$T/models/assistant/qwen2.5-1.5b-instruct"
 head -c 11000000 /dev/zero > "$T/models/assistant/qwen2.5-1.5b-instruct/model.gguf"
+# Non-chat ggufs SMALLER than the real model but over the 10 MB floor: smallest-first
+# selection used to pick the vision projector and every answer came back empty. They
+# must all be skipped (projector, embedding, vocab-only, a split gguf's later part).
+for f in mmproj-F16.gguf nomic-embed-text-v1.5.Q8_0.gguf ggml-vocab-llama.gguf big-chat-00002-of-00002.gguf; do
+  truncate -s 10600000 "$T/models/assistant/qwen2.5-1.5b-instruct/$f"
+done
 # empty models tree for the model fail-soft case
 mkdir -p "$T/models-empty"
+# a models tree holding ONLY a projector (+ embedding): not ready, reason model — never
+# an LLM run against a file that can't chat
+mkdir -p "$T/models-mmproj/assistant/some-vlm" "$T/models-mmproj/llm/x"
+truncate -s 10600000 "$T/models-mmproj/assistant/some-vlm/mmproj-model-f16.gguf"
+truncate -s 10600000 "$T/models-mmproj/llm/x/bge-small-embedding.gguf"
 
 mkdir -p "$T/content/zim"
 
@@ -103,7 +114,7 @@ S="$(curl -s --max-time 6 "$BA/api/status/ask")"
 echo "$S" | grep -q '"ready":true'       && pass || fail "status/ask ready:true when binary+model present (got: $S)"
 echo "$S" | grep -q '"reason":"ok"'       && pass || fail "status/ask reason ok (got: $S)"
 echo "$S" | grep -q 'llama-completion'     && pass || fail "status/ask surfaces the resolved runtime name (got: $S)"
-echo "$S" | grep -q 'model.gguf'           && pass || fail "status/ask surfaces the resolved model name (got: $S)"
+echo "$S" | grep -q '"model":"model.gguf"'  && pass || fail "status/ask picks the chat model, not a projector/embedding/vocab/split tail (got: $S)"
 
 # --- 2. happy path: a question streams the stub answer + a terminal done ----------
 askpost() { curl -s -N --max-time 15 -X POST -H 'Content-Type: application/json' -d "$1" "$BA/api/ask"; }
@@ -187,6 +198,19 @@ MB="$(curl -s -N --max-time 8 -X POST -H 'Content-Type: application/json' -d '{"
 echo "$MB" | grep -q '"reason":"model"'     && pass || fail "no-model ask streams soft reason model (got: $MB)"
 echo "$MB" | grep -qi 'Models tab'          && pass || fail "no-model soft message points at the Models tab"
 echo "$MB" | grep -q 'STUBANSWER'           && fail "no-model must NOT run any model" || pass
+
+###############################################################################
+# Server D — binary present, ONLY a vision projector + an embedding model → not
+# ready (reason model), and an ask is fail-soft instead of running the projector.
+###############################################################################
+PD=$(free_port); BD="http://127.0.0.1:$PD"
+boot D "$PD" "$T/tools" "$T/models-mmproj" "$T/stateD" && pass || true
+SD="$(curl -s --max-time 6 "$BD/api/status/ask")"
+echo "$SD" | grep -q '"ready":false'        && pass || fail "projector-only box → not ready (got: $SD)"
+echo "$SD" | grep -q '"reason":"model"'     && pass || fail "projector-only box → reason model (got: $SD)"
+MD="$(curl -s -N --max-time 8 -X POST -H 'Content-Type: application/json' -d '{"question":"hi"}' "$BD/api/ask")"
+echo "$MD" | grep -q '"reason":"model"'     && pass || fail "projector-only ask streams soft reason model (got: $MD)"
+echo "$MD" | grep -q 'STUBANSWER'           && fail "projector-only box must NOT run the projector as an LLM" || pass
 
 ###############################################################################
 # Server C — no binary at all → FAIL-SOFT reason:runtime (200, not 500).

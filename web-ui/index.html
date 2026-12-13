@@ -3998,6 +3998,10 @@ function applyAskReady(d) {
         if (sub) sub.textContent = 'Ask this box anything — it answers on its own AI, fully offline.';
     } else {
         input.disabled = true; btn.disabled = true;
+        // One state at a time: a not-ready helper never sits beside a "Thinking…" answer.
+        const ans = document.getElementById('askAnswer');
+        if (ans && ans.classList.contains('thinking')) { ans.hidden = true; ans.className = 'ask-answer soft'; }
+        if (btn.dataset.o) btn.textContent = btn.dataset.o;
         if (get) {
             get.hidden = false;
             if (getBtn && d && d.modelId) getBtn.dataset.id = d.modelId;
@@ -4032,6 +4036,7 @@ async function askSubmit() {
     const q = (input.value || '').trim();
     if (!q) { input.focus(); return; }
     _askBusy = true;
+    const getNote = document.getElementById('askGet'); if (getNote) getNote.hidden = true;
     btn.dataset.o = btn.textContent; btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Thinking…';
     ans.hidden = false; ans.className = 'ask-answer thinking';
     ans.textContent = 'Thinking — this can take a minute on this box…';
@@ -4067,6 +4072,14 @@ async function askSubmit() {
                 } else if (ev.event === 'soft') {
                     ans.className = 'ask-answer soft';
                     ans.textContent = (ev.data && ev.data.message) || 'The assistant isn’t available yet.';
+                    // No runtime/model after all: show the matching "get the helper" state too.
+                    if (ev.data && (ev.data.reason === 'runtime' || ev.data.reason === 'model')) {
+                        const g = document.getElementById('askGet'), gm = document.getElementById('askGetMsg');
+                        if (g) g.hidden = false;
+                        if (gm) gm.textContent = ev.data.reason === 'runtime'
+                            ? 'The AI helper runtime isn’t installed on this box yet.'
+                            : 'The AI helper isn’t downloaded yet.';
+                    }
                 } else if (ev.event === 'error' && !gotToken) {
                     ans.className = 'ask-answer soft';
                     ans.textContent = (ev.data && ev.data.message) || 'The assistant had a problem.';
@@ -4074,6 +4087,10 @@ async function askSubmit() {
             }
         }
         if (gotToken && !acc.trim()) ans.textContent = '(No answer — try rephrasing your question.)';
+        // The stream ended with no token and no soft/error frame: never leave "Thinking…" up.
+        if (!gotToken && ans.classList.contains('thinking')) {
+            ans.className = 'ask-answer soft'; ans.textContent = '(No answer — try rephrasing your question.)';
+        }
     } catch (e) {
         ans.className = 'ask-answer soft';
         ans.textContent = 'Could not reach the assistant: ' + ((e && e.message) || 'network error');

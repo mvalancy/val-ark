@@ -3215,13 +3215,27 @@ function _walkGguf(dir, cb, depth) {
         }
     }
 }
+// A .gguf that can't answer a chat prompt on its own: a vision projector (mmproj-*,
+// often the SMALLEST file in a multimodal model's folder, so smallest-first picked it
+// and every answer came back empty), an embedding / reranker model, a vocab-only file
+// (ggml-vocab-*), or a later part of a split gguf (-00002-of-00003); verify.sh skips
+// the same projectors and split tails.
+function _isChatGguf(file) {
+    const n = path.basename(file).toLowerCase();
+    if (/mmproj|embed|rerank|vocab/.test(n)) return false;
+    const part = /-(\d{5})-of-\d{5}\.gguf$/.exec(n);
+    if (part && parseInt(part[1], 10) !== 1) return false;
+    return true;
+}
 // Smallest generative .gguf > 10 MB — assistant/ (curated chat models) first, then
-// llm/, mirroring verify.sh's selection (the >10 MB floor skips zero-byte/stub ggufs
-// and embedding heads). Returns { path, size } or null.
+// llm/, mirroring verify.sh's selection (the >10 MB floor skips zero-byte/stub ggufs;
+// _isChatGguf skips projectors, embeddings, vocab files and split tails). None → null,
+// and the caller reports not-ready honestly. Returns { path, size } or null.
 function findAssistantModel() {
     for (const sub of ['assistant', 'llm']) {
         let best = null;
         _walkGguf(path.join(MODEL_ROOT, sub), (p, size) => {
+            if (!_isChatGguf(p)) return;
             if (size > 10 * 1024 * 1024 && (!best || size < best.size)) best = { path: p, size };
         });
         if (best) return best;

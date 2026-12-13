@@ -18,7 +18,6 @@ body.req-locked [data-req-btn],body.req-locked #askGetBtn,body.req-locked .dl-mi
 .req-locked-note{margin:12px auto 0;max-width:1100px;padding:10px 14px;border:1px solid var(--border,#2a2d34);border-radius:10px;font-size:.9em;color:var(--text-muted,#8a8f98)}
 .req-locked-note a{color:inherit;text-decoration:underline}
 </style>
-<div id="req-locked-note" class="req-locked-note" role="note" hidden>Downloads and requests on this Val Ark are started by its admin. Everything already here is yours to read and download. <a href="javascript:void(0)" onclick="signIn('Sign in as the admin to start downloads.')">Admin sign-in</a></div>
 <div id="app-root"></div>
 <!-- Opened straight from a file explorer (file://, no server.js): nothing can be loaded, so point
      at the static browse pages that librarian.sh site writes next to web-ui/ (#257). -->
@@ -8121,8 +8120,15 @@ function requestsLocked() { return !!(_authState && _authState.canRequest === fa
 function applyRequestLock() {
     const locked = requestsLocked();
     document.body.classList.toggle('req-locked', locked);
-    const note = document.getElementById('req-locked-note');
-    if (note) note.hidden = !locked;
+    // The note exists only while locked, so it never sits hidden in the page otherwise.
+    let note = document.getElementById('req-locked-note');
+    if (locked && !note) {
+        note = document.createElement('div');
+        note.id = 'req-locked-note'; note.className = 'req-locked-note'; note.setAttribute('role', 'note');
+        note.innerHTML = 'Downloads and requests on this Val Ark are started by its admin. Everything already here is yours to read and download. <a href="javascript:void(0)" onclick="signIn(\'Sign in as the admin to start downloads.\')">Admin sign-in</a>';
+        const root = document.getElementById('app-root');
+        if (root && root.parentNode) root.parentNode.insertBefore(note, root);
+    } else if (!locked && note) note.remove();
 }
 function signIn(afterMsg) {
     if (document.getElementById('signin-overlay')) return;

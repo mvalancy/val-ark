@@ -93,7 +93,7 @@ stop_pids "$SRV_PID"; SRV_PID=""
 # 6. The UI hides the request buttons for a non-admin when requests are admin-only.
 H="$ROOT/web-ui/index.html"
 grep -q 'body.req-locked button\[data-kind\]\[data-id\]' "$H" && grep -q 'body.req-locked #askGetBtn' "$H" \
-  && grep -q 'id="req-locked-note"' "$H" && grep -q 'function renderRequestsSection' "$H" \
+  && grep -q "note.id = 'req-locked-note'" "$H" && grep -q 'function renderRequestsSection' "$H" \
   && pass || fail "web UI: req-locked CSS hides request buttons + note + Settings section"
 
 echo "requests-policy: ${PASS} passed, ${FAIL} failed"

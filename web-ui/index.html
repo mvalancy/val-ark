@@ -12,6 +12,13 @@
 <body>
 <a href="#main-content" class="skip-link" onclick="event.preventDefault();var m=document.getElementById('main-content')||document.querySelector('main,[role=main]');if(m){m.setAttribute('tabindex','-1');m.focus();m.scrollIntoView();}">Skip to main content</a>
 
+<style>
+body.req-locked button[data-mirror-target],body.req-locked button[data-kind][data-id],body.req-locked .cat-mirror-btn,
+body.req-locked [data-req-btn],body.req-locked #askGetBtn,body.req-locked .dl-mini,body.req-locked .dl-dismiss{display:none!important}
+.req-locked-note{margin:12px auto 0;max-width:1100px;padding:10px 14px;border:1px solid var(--border,#2a2d34);border-radius:10px;font-size:.9em;color:var(--text-muted,#8a8f98)}
+.req-locked-note a{color:inherit;text-decoration:underline}
+</style>
+<div id="req-locked-note" class="req-locked-note" role="note" hidden>Downloads and requests on this Val Ark are started by its admin. Everything already here is yours to read and download. <a href="javascript:void(0)" onclick="signIn('Sign in as the admin to start downloads.')">Admin sign-in</a></div>
 <div id="app-root"></div>
 <!-- Opened straight from a file explorer (file://, no server.js): nothing can be loaded, so point
      at the static browse pages that librarian.sh site writes next to web-ui/ (#257). -->
@@ -4001,9 +4008,9 @@ function applyAskReady(d) {
         if (get) {
             get.hidden = false;
             if (getBtn && d && d.modelId) getBtn.dataset.id = d.modelId;
-            if (getMsg) getMsg.textContent = (d && d.reason === 'runtime')
+            if (getMsg) getMsg.textContent = ((d && d.reason === 'runtime')
                 ? 'The AI helper runtime isn’t installed on this box yet.'
-                : 'The AI helper isn’t downloaded yet.';
+                : 'The AI helper isn’t downloaded yet.') + (requestsLocked() ? ' The admin can add it.' : '');
         }
     }
 }
@@ -4135,7 +4142,7 @@ function renderSettings() {
         <p style="color:var(--text-muted);font-size:.9em">Val Ark keeps itself under its footprint cap and evicts the lowest-priority content when it needs room. Change the cap in <code>.env</code> (<code>VALARK_MAX_GB</code>) — a slider is coming to Advanced.</p></div>`;
     // Who can use Val Ark? — the Use Mode picker (#303). Admin-only on the server
     // (ADMIN_ONLY_POSTS); the gated modes stay disabled until an admin passcode exists.
-    html += _SETUP_CSS + renderUseModeSection();
+    html += _SETUP_CSS + renderUseModeSection() + renderRequestsSection();
     // Downloads & Priorities: the plain-language focus picker → curation weights.
     const curProfile = (_setupState && _setupState.profile) || '';
     html += `<div id="downloads" class="detail-section" style="margin-top:1.5rem"><h2>Downloads &amp; Priorities</h2>
@@ -5401,6 +5408,36 @@ function renderUseModeSection() {
         ${adminSet ? '' : `<p id="usemode-needs-pass" style="color:var(--text-muted);font-size:.9em">Set an admin passcode first (<code>scripts/valark setpassword</code> on the box). Without one nobody on your network could sign in, so Passworded and Accounts stay off.</p>`}
         <p style="color:var(--text-muted);font-size:.9em">Changing this needs the admin. Each change made here is written to the server log.</p></div>`;
 }
+// Who may start downloads and requests: anyone the Use Mode lets in (default), or only
+// the admin. Reading and downloading what is already here stays open either way.
+const _REQUEST_POLICIES = [
+    { id: 'anyone', icon: '📥', name: 'Anyone who can use the box',
+      desc: 'Neighbours can start downloads, mirror apps and request items. A request may make room by removing lower-priority content.' },
+    { id: 'admin', icon: '🛡️', name: 'Only the admin',
+      desc: 'Everyone can still read and download what is already here; only the admin adds new things or changes the download queue.' },
+];
+function renderRequestsSection() {
+    const st = _authState || {};
+    const cur = st.requests === 'admin' ? 'admin' : 'anyone';
+    const locked = !!st.requestsLocked;
+    return `<div id="requests" class="detail-section" style="margin-top:1.5rem"><h2>Who can start downloads?</h2>
+        <p>Right now: <strong id="requests-current" data-requests="${escAttr(cur)}">${esc((_REQUEST_POLICIES.find(m => m.id === cur) || _REQUEST_POLICIES[0]).name)}</strong>.</p>
+        <div class="setup-profiles" id="requests-picker">${_REQUEST_POLICIES.map(m => `<button class="setup-profile${cur === m.id ? ' on' : ''}" data-requests="${escAttr(m.id)}" aria-pressed="${cur === m.id}"${locked ? ' disabled' : ''} onclick="setRequestPolicy(this.dataset.requests)">
+                <span class="setup-profile-ic" aria-hidden="true">${m.icon}</span>
+                <span class="setup-profile-tx"><strong>${esc(m.name)}</strong><span class="setup-profile-desc">${esc(m.desc)}</span></span>
+            </button>`).join('')}</div>
+        ${locked ? `<p id="requests-locked" style="color:var(--text-muted);font-size:.9em">Fixed on the box by <code>VALARK_REQUESTS</code>, so it can't be changed here.</p>` : ''}
+        <p style="color:var(--text-muted);font-size:.9em">Changing this needs the admin. Each change made here is written to the server log.</p></div>`;
+}
+async function setRequestPolicy(requests) {
+    try {
+        const r = await fetch('/api/setup/requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requests }) });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.ok) { await refreshAuthState(); scheduleRender(); }
+        else if (isNeedsAuth(r, d)) signIn('Sign in to change who can start downloads.');
+        else alert(d.error || 'Could not change who can start downloads.');
+    } catch (e) { alert('Could not change who can start downloads.'); }
+}
 async function setUseMode(mode) {
     try {
         const r = await fetch('/api/setup/usemode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) });
@@ -6393,7 +6430,7 @@ function renderContentDetail(contentId) {
         } else if (item.requestId) {
             html += `<button class="dl-action-btn" data-kind="content" data-id="${escAttr(item.requestId)}" onclick="triggerRequestFromEl(this)" style="margin-top:12px">Mirror (${item.size})</button>`;
         } else {
-            html += `<button class="dl-action-btn" onclick="triggerDownload('content','${item.id}')" style="margin-top:12px">Mirror</button>`;
+            html += `<button class="dl-action-btn" data-req-btn onclick="triggerDownload('content','${item.id}')" style="margin-top:12px">Mirror</button>`;
         }
     }
     html += '</div>';
@@ -7502,6 +7539,7 @@ function connectSSE() {
 // Start a tools/models/content/update job. Returns { ok, id } or { error } — and a failure
 // to start is shown (toast), never swallowed.
 async function triggerDownload(type, target) {
+    if (requestsLocked()) { const m = 'On this Val Ark only the admin starts downloads and requests.'; uiToast(m, 'info'); return { error: m }; }
     if (!_apiAvailable) { const m = 'The Val Ark API is not reachable from this page.'; uiToast(m, 'error'); return { error: m }; }
     // Check disk space
     if (_diskData && _diskData.available < 1024 * 1024 * 1024) {
@@ -7539,6 +7577,7 @@ async function triggerDownload(type, target) {
 // the item and auto-evicts lowest-priority unpinned content to fit the footprint
 // cap. Progress + the final result come from the same job sync as triggerDownload.
 async function triggerRequest(kind, id, btn) {
+    if (requestsLocked()) { const m = 'On this Val Ark only the admin starts downloads and requests.'; uiToast(m, 'info'); return; }
     if (!_apiAvailable) { uiToast('The Val Ark API is not reachable from this page.', 'error'); return; }
     // A request for the complete English Wikipedia is ~124 GB: say so before starting it (the model
     // "Mirror all" buttons already confirm; this one did not).
@@ -8074,7 +8113,16 @@ const _SETUP_CSS = `<style>
 let _authState = null; // {commissioned, adminSet, useMode, trusted, authed}
 function refreshAuthState() {
     return fetch('/api/auth/status').then(r => r.ok ? r.json() : null)
-        .then(s => { if (s) _authState = s; return s; }).catch(() => null);
+        .then(s => { if (s) { _authState = s; applyRequestLock(); } return s; }).catch(() => null);
+}
+// Requests admin-only and this visitor isn't the admin: hide every button that would
+// fetch new bytes or steer the download queue (the server refuses them anyway) and say why.
+function requestsLocked() { return !!(_authState && _authState.canRequest === false); }
+function applyRequestLock() {
+    const locked = requestsLocked();
+    document.body.classList.toggle('req-locked', locked);
+    const note = document.getElementById('req-locked-note');
+    if (note) note.hidden = !locked;
 }
 function signIn(afterMsg) {
     if (document.getElementById('signin-overlay')) return;

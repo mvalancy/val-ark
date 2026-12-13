@@ -1219,7 +1219,17 @@ function sessionCookie(token, maxAgeSec, secure) {
 // POSTs that CHANGE the box's config/accounts — always admin (localhost or a
 // logged-in admin), regardless of Use Mode. "Use" actions (downloads/requests/
 // service starts) are gated per Use Mode instead (Open = anyone on the LAN).
-const ADMIN_ONLY_POSTS = new Set(['/api/service/adduser', '/api/setup/profile', '/api/maintenance/repair', '/api/setup/moderation', '/api/moderation/review', '/api/setup/usemode', '/api/setup/loop-install']);
+const ADMIN_ONLY_POSTS = new Set(['/api/service/adduser', '/api/setup/requests', '/api/setup/profile', '/api/maintenance/repair', '/api/setup/moderation', '/api/moderation/review', '/api/setup/usemode', '/api/setup/loop-install']);
+// POSTs that fetch new bytes onto the box (and a request may evict lower-priority
+// content to make room) or steer the shared download queue. In Open mode anyone on the
+// LAN may make them by default; when the admin sets "requests: admin" (Settings, or
+// VALARK_REQUESTS=admin in the environment/.env) they need the admin too, while reading
+// and downloading what is already on the box stays open.
+const REQUEST_POSTS = new Set(['/api/request', '/api/download/tools', '/api/download/models', '/api/download/content',
+    '/api/download/update', '/api/download/retry', '/api/download/cancel', '/api/download/dismiss']);
+function requestPolicy() { return commission.getRequests(STATE_DIR, cfg('VALARK_REQUESTS', '')); }
+// May this caller start downloads/requests right now (the UI hides those buttons otherwise)?
+function requestAllowed(req) { return requestPolicy().requests !== 'admin' || isAdmin(req); }
 const AUTH_EXEMPT_POSTS = new Set(['/api/auth/login', '/api/auth/logout', '/api/auth/recover', '/api/setup/commission']);
 
 // Peer IP, normalized (node reports LAN/tailnet IPv4 peers as IPv4-mapped IPv6).
@@ -1438,7 +1448,8 @@ function handleAPI(req, res, urlPath) {
                 // Read-only: is an admin set, which Use Mode, is this caller the
                 // trusted box/localhost (`trusted`) and are they an authenticated
                 // admin right now (`authed` = localhost or a valid session).
-                return sendJSON(res, req, { ...auth.status(STATE_DIR), trusted: isLocalhost(req), authed: isAdmin(req), localOnly: !isLanOrTailnet(req) });
+                return sendJSON(res, req, { ...auth.status(STATE_DIR), trusted: isLocalhost(req), authed: isAdmin(req), localOnly: !isLanOrTailnet(req),
+                    requests: requestPolicy().requests, requestsLocked: requestPolicy().locked, canRequest: requestAllowed(req) });
             case '/api/setup/state': {
                 // First-boot state for the wizard. Never leaks the claim token; only
                 // whether one is needed (LAN) or bypassed (this box/localhost).
@@ -1576,6 +1587,10 @@ function handleAPI(req, res, urlPath) {
             const needsAuth = safeModeState().safeMode || ADMIN_ONLY_POSTS.has(urlPath) || mode === 'passworded' || mode === 'accounts';
             if (needsAuth && !isAdmin(req)) {
                 return sendJSON(res, req, { error: 'Sign in required to do that on this network.', needsAuth: true }, 401);
+            }
+            // Requests: admin-only when the admin chose so (Open mode otherwise lets anyone).
+            if (!needsAuth && REQUEST_POSTS.has(urlPath) && !requestAllowed(req)) {
+                return sendJSON(res, req, { error: 'On this Val Ark only the admin starts downloads and requests. Everything already here is yours to read and download.', needsAuth: true, adminRequests: true }, 403);
             }
         }
 
@@ -1723,6 +1738,17 @@ function handleAPI(req, res, urlPath) {
                     try { auth.setUseMode(mode, STATE_DIR, isLocalhost(req) ? 'this box in Settings' : 'a signed-in admin in Settings'); }
                     catch (e) { return sendJSON(res, req, { error: e.message }, 409); }
                     result = { ok: true, useMode: mode, previous: before.useMode };
+                    break;
+                }
+                case '/api/setup/requests': {
+                    // Who may start downloads/requests: 'anyone' or 'admin'. Admin-only
+                    // (ADMIN_ONLY_POSTS). An operator override (VALARK_REQUESTS) wins, so
+                    // the saved choice can't be changed from the web while it is set.
+                    if (requestPolicy().locked) {
+                        return sendJSON(res, req, { error: 'VALARK_REQUESTS is set on this box, so this choice is fixed there.' }, 409);
+                    }
+                    result = commission.setRequests(STATE_DIR, body.requests);
+                    if (result.ok) console.error(`[access] Requests set to "${result.requests}" by ${isLocalhost(req) ? 'this box in Settings' : 'a signed-in admin in Settings'}`);
                     break;
                 }
                 case '/api/service/start':

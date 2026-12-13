@@ -182,6 +182,27 @@ function setModeration(dir, opts) {
   return { ok: true, moderation: m };
 }
 
+// Who may start downloads and requests: 'anyone' (default, every box set up
+// before this setting keeps working as it did) lets anyone the Use Mode lets in start a
+// download, a mirror or a per-item request; 'admin' keeps reading and downloading what is
+// already here open but makes everything that fetches new bytes (and so can evict
+// lower-priority content) admin-only. An operator override (VALARK_REQUESTS, passed in by
+// the caller from the environment or .env) wins over the saved choice and locks the toggle.
+const REQUEST_POLICIES = ['anyone', 'admin'];
+function getRequests(dir, override) {
+  const o = String(override || '').trim().toLowerCase();
+  if (REQUEST_POLICIES.includes(o)) return { requests: o, locked: true };
+  const v = readSettings(dir).requests;
+  return { requests: REQUEST_POLICIES.includes(v) ? v : 'anyone', locked: false };
+}
+function setRequests(dir, value) {
+  if (!REQUEST_POLICIES.includes(value)) return { error: 'Requests must be "anyone" or "admin".' };
+  const s = readSettings(dir);
+  s.requests = value;
+  writeSettings(s, dir);
+  return { ok: true, requests: value };
+}
+
 // Complete first-boot setup. Fail-closed on the claim token unless the caller is the
 // trusted box/localhost. `ctx.trusted` comes from the server's isLocalhost(req).
 function commission(dir, opts, ctx) {
@@ -251,7 +272,7 @@ function mdnsLabel(name) {
 
 module.exports = { state, commission, mdnsLabel, isCommissioned, ensureClaim, readClaim, consumeClaim, readSettings, writeSettings, PROFILES,
   ensureRecovery, readRecovery, regenerateRecovery, verifyRecovery, recoverAdmin, grandfather, configHealth, setProfile,
-  getModeration, setModeration };
+  getModeration, setModeration, getRequests, setRequests, REQUEST_POLICIES };
 
 // ---- CLI mode (invoked by scripts/valark) ------------------------------------
 if (require.main === module) {

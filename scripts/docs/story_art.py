@@ -2302,6 +2302,85 @@ def vending(t, theme, h):
     return ''.join(p)
 
 
+TOWER = {   # a village water tower seen from the side, in elevation
+    'dark': dict(bg0='#0d1726', bg1='#1a2a40', ground='#1c2a22', river='#1d4a72', tank='#5b6b7d', tank2='#46566a',
+                 water='#3b8fd6', leg='#8a9aab', pipe='#9aa7b4', wheel='#f59e0b', lock='#fbbf24', tap='#cbd5e1',
+                 drain='#7c5a3a', person='#e2e8f0', bucket='#94a3b8', sign='#f1e6cc', signink='#1f2328'),
+    'light': dict(bg0='#d8ecfa', bg1='#fbf4e4', ground='#b8d39c', river='#7fb8de', tank='#9fb0c2', tank2='#8597ab',
+                  water='#3b82c4', leg='#5f6f80', pipe='#6b7785', wheel='#d97706', lock='#b45309', tap='#475569',
+                  drain='#8a5a2e', person='#334155', bucket='#64748b', sign='#fffaf0', signink='#1f2328'),
+}
+
+
+def tower(t, theme, h):
+    """Who can start downloads: a village water tower seen from the side. The tank is the
+    library already on the Ark; taps at its foot let anyone the Use Mode lets in fill a bucket
+    (read and download what is here). The pipe from the river (the internet) has a valve
+    wheel: starting a download or a request turns it. A padlock on the wheel is the admin
+    setting: Settings > Who can start downloads? > Only the admin, or VALARK_REQUESTS=admin.
+    A drain near the top is the eviction a request may cause to make room."""
+    c = TOWER[theme]
+    ink = t['ink']
+    gy = h - 120
+    p = [f'<defs><linearGradient id="tb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["bg0"]}"/>'
+         f'<stop offset="1" stop-color="{c["bg1"]}"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath>'
+         f'<clipPath id="tankin"><rect x="470" y="150" width="260" height="170" rx="22"/></clipPath></defs>',
+         '<style>.lvl{animation:lvl 8s ease-in-out infinite alternate}@keyframes lvl{to{transform:translateY(8px)}}'
+         '.turn{transform-box:fill-box;transform-origin:50% 50%;animation:turn 9s ease-in-out infinite}'
+         '@keyframes turn{0%,40%{transform:rotate(0)}55%,100%{transform:rotate(90deg)}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#tb)"/>',
+         cloud(115, 150, .9, t),
+         f'<text x="150" y="236" class="xs m h">the internet, while it lasts</text>',
+         f'<rect y="{gy}" width="{W}" height="{h - gy}" fill="{c["ground"]}"/>']
+    # the river from the cloud, then the inlet pipe up to the tank, through the valve
+    p.append(f'<path d="M150 246C140 290 190 330 172 370" fill="none" stroke="{c["river"]}" stroke-width="14" stroke-linecap="round"/>'
+             f'<path d="M172 370H330V250H470" fill="none" stroke="{c["pipe"]}" stroke-width="12" stroke-linejoin="round"/>')
+    wx, wy = 330, 305
+    spokes = ''.join(f'<path d="M{wx} {wy}l{math.cos(a) * 30:.1f} {math.sin(a) * 30:.1f}" stroke="{c["wheel"]}" stroke-width="5" stroke-linecap="round"/>'
+                     for a in (0, math.pi / 2, math.pi, 3 * math.pi / 2))
+    p.append(f'<g class="turn"><circle cx="{wx}" cy="{wy}" r="32" fill="none" stroke="{c["wheel"]}" stroke-width="7"/>{spokes}'
+             f'<circle cx="{wx}" cy="{wy}" r="6" fill="{c["wheel"]}"/></g>')
+    # padlock on the wheel + the admin's key
+    p.append(f'<g transform="translate({wx + 26} {wy + 18})"><path d="M-10 0v-10a10 10 0 0 1 20 0v10" fill="none" stroke="{c["lock"]}" stroke-width="4"/>'
+             f'<rect x="-15" y="0" width="30" height="24" rx="4" fill="{c["lock"]}"/><circle cx="0" cy="11" r="3.5" fill="{t["halo"]}"/></g>')
+    p.append(text(250, 398, 'lb h m', 'The valve: new downloads') + text(250, 416, 'cp h m', 'Request, Mirror, Get the helper'))
+    p.append(text(250, 434, 'cp h m', 'locked: only the admin turns it'))
+    # water travelling up the pipe (traveller)
+    p.append(f'<circle r="6" fill="{c["water"]}" class="go" style="offset-path:path(\'M172 370H330V250H470\')"/>')
+    # the tower: legs, tank, water inside
+    p.append(f'<path d="M500 320L470 {gy}M700 320L730 {gy}M560 320L550 {gy}M640 320L650 {gy}M480 {gy - 80}H720M490 {gy - 160}H710" '
+             f'stroke="{c["leg"]}" stroke-width="6" stroke-linecap="round"/>'
+             f'<path d="M470 150L600 104L730 150Z" fill="{c["tank2"]}"/>'
+             f'<rect x="470" y="150" width="260" height="170" rx="22" fill="{c["tank"]}"/>'
+             f'<g clip-path="url(#tankin)"><g class="lvl"><path d="M460 200q35 -10 70 0t70 0t70 0t70 0V330H460Z" fill="{c["water"]}" opacity=".9"/></g></g>'
+             f'<rect x="470" y="150" width="260" height="170" rx="22" fill="none" stroke="{ink}" stroke-width="2.5"/>')
+    p.append(text(600, 254, 'lb h m', 'The library') + text(600, 274, 'cp h m', 'everything already on the Ark'))
+    # the drain near the top: eviction to make room
+    p.append(f'<path d="M730 182H800V236" fill="none" stroke="{c["drain"]}" stroke-width="9" stroke-linejoin="round"/>'
+             f'<circle r="5" fill="{c["water"]}" class="go" style="offset-path:path(\'M730 182H800V250\');animation-delay:-3s"/>')
+    p.append(text(812, 210, 'sm h', 'A request may make room:') + text(812, 228, 'xs h', 'the least valuable unpinned item drains out'))
+    # the taps at the foot and the neighbours with buckets
+    for k, x in enumerate((840, 960, 1080)):
+        p.append(f'<path d="M690 320V{gy - 90}H{x}V{gy - 34}" fill="none" stroke="{c["tap"]}" stroke-width="7" stroke-linejoin="round"/>'
+                 f'<circle r="4" fill="{c["water"]}" class="go" style="offset-path:path(\'M{x} {gy - 34}V{gy - 6}\');animation-delay:-{k * 2}s"/>'
+                 f'<path d="M{x - 16} {gy - 22}h32l-4 22h-24Z" fill="{c["bucket"]}"/>'
+                 f'<circle cx="{x + 40}" cy="{gy - 64}" r="11" fill="{c["person"]}"/>'
+                 f'<path d="M{x + 40} {gy - 52}v32M{x + 40} {gy - 42}l-18 14M{x + 40} {gy - 20}l-8 20M{x + 40} {gy - 20}l8 20" '
+                 f'stroke="{c["person"]}" stroke-width="5" stroke-linecap="round"/>')
+    p.append(text(970, gy - 140, 'lb h m', 'The taps: always open') + text(970, gy - 122, 'cp h m', 'neighbours read and download what is here'))
+    # the sign: the setting
+    sx, sy = 70, gy + 18
+    p.append(f'<rect x="{sx}" y="{sy}" width="560" height="74" rx="8" fill="{c["sign"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<text x="{sx + 16}" y="{sy + 24}" style="font:700 13px system-ui,sans-serif;fill:{c["signink"]}">Settings &gt; Who can start downloads?</text>'
+             f'<text x="{sx + 16}" y="{sy + 44}" style="font:13px system-ui,sans-serif;fill:{c["signink"]}">Anyone who can use the box (the default) or Only the admin</text>'
+             f'<text x="{sx + 16}" y="{sy + 63}" style="font:12px ui-monospace,Menlo,monospace;fill:{c["signink"]}">VALARK_REQUESTS=admin in .env fixes it on the box</text>')
+    p.append(text(660, gy + 44, 'cp h', 'Admin-only: POST /api/request and /api/download/*')
+             + text(660, gy + 64, 'cp h', 'Reading and downloading stay open in Open mode'))
+    p.append('</g>')
+    return ''.join(p)
+
+
 SCENES = {
     'voyage': dict(
         chapter='Chapter 1', title='One Ark, end to end', h=560, draw=voyage, site_chapter='The whole Ark',
@@ -2563,6 +2642,16 @@ SCENES = {
              'that would leave less than twice its size plus the reserve free waits. It is switched on with '
              'VALARK_GITEA_IMPORT=1.',
         used=['docs/COMMUNITY.md']),
+    'tower': dict(
+        chapter='Who can start downloads', title='The water tower', h=560, draw=tower,
+        desc='A village water tower seen from the side. The tank is the library already on the Ark; taps at its foot '
+             'stay open, so anyone the Use Mode lets in reads and downloads what is here. A pipe brings new water from '
+             'the river, the internet, through a valve wheel: Request, Mirror and Get the helper turn it, and a request '
+             'may make room by draining the least valuable unpinned item. A padlock on the wheel is the admin setting: '
+             'Settings > Who can start downloads? > Anyone who can use the box (the default) or Only the admin; '
+             'VALARK_REQUESTS=admin in .env fixes it on the box. Locked, POST /api/request and /api/download/* need '
+             'the admin, and the web UI hides those buttons for everyone else.',
+        used=['docs/design/access-identity.md']),
 }
 
 

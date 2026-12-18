@@ -729,6 +729,12 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   filtered with `isOperatorCmd()` so a new `scripts/…` example is admin-only by default. A
   `MODEL_PATHS` entry can carry `visitorEnv` for the visitor's line. `tests/test-visitor-ux.sh`
   renders the fill card both ways and fails if an ungated copy of the sign-up commands is left.
+  Round 4 found three more: Settings ▸ About & Rescue's `scripts/valark reset --tier1`/`setpassword`,
+  the Health tile's "One-click repairs" (a `SETTINGS_SECTIONS` row may carry `visitorPurpose`), and the
+  quick start's "Request … or `./scripts/librarian.sh fill`" (`quickstartAssistantHint()`: the request
+  half needs `!requestsLocked()`, the script half `showOpHowTo()`). The test now also fails on any
+  `scripts/valark reset|setpassword` with no `showOpHowTo()` just before it. Own-machine setup
+  commands (`./start.sh …`) stay: the visitor runs those on their own copy.
 
 ## Recovery card / forgot-password (Phase 2)
 

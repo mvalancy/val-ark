@@ -4206,7 +4206,7 @@ const SETTINGS_SECTIONS = [
     { id: 'downloads', ic: '⬇',  name: 'Downloads & Priorities', purpose: 'Pick what matters; watch & control downloads', href: '#/activity', adv: false },
     { id: 'apps',      ic: '🧩', name: 'Apps & Services',       purpose: 'Turn features on/off; manage app accounts', href: '#/community', adv: false },
     { id: 'network',   ic: '🌐', name: 'Network & Access',      purpose: 'The box’s name/address; who can get in; HTTPS', href: '#/https', adv: false },
-    { id: 'health',    ic: '❤️', name: 'Health',                purpose: 'Is everything running? Any alerts? One-click repairs', href: '#/health', adv: false },
+    { id: 'health',    ic: '❤️', name: 'Health',                purpose: 'Is everything running? Any alerts? One-click repairs', visitorPurpose: 'Is everything running? Any alerts?', href: '#/health', adv: false },
     { id: 'activity',  ic: '📋', name: 'Activity',              purpose: 'What happened, and any problems', href: '#/activity', adv: true },
     { id: 'update',    ic: '⤴️', name: 'Update',                purpose: 'Get the latest, safely — with rollback', href: '#/settings#update', adv: true },
     { id: 'replicate', ic: '🧬', name: 'Backup & Replicate',    purpose: 'Copy Val Ark to another box (offline)', href: '/bootstrap.sh', adv: true },
@@ -4241,7 +4241,7 @@ function renderSettings() {
         const external = s.href.startsWith('/');
         html += `<a class="settings-item" href="${s.href}"${external ? ' target="_blank" rel="noopener"' : ''} data-section="${s.id}">
             <span class="si-ic" aria-hidden="true">${s.ic}</span>
-            <span class="si-b"><span class="si-name">${esc(s.name)}</span><span class="si-p">${esc(s.purpose)}</span></span>
+            <span class="si-b"><span class="si-name">${esc(s.name)}</span><span class="si-p">${esc(showOpHowTo() || !s.visitorPurpose ? s.purpose : s.visitorPurpose)}</span></span>
             <span class="si-arrow" aria-hidden="true">&rsaquo;</span>
         </a>`;
     }
@@ -4275,9 +4275,9 @@ function renderSettings() {
             <button class="dl-action-btn" onclick="openRecoveryCard()">Show recovery card</button>
             <button class="dl-action-btn" style="background:transparent;color:var(--text-primary,#e8eaed);border-color:var(--border,#2a2d34)" onclick="recoverFlow()">Reset admin passcode</button>
         </div>
-        <p>Or from the box itself:</p>
+        ${showOpHowTo() ? `<p>Or from the box itself:</p>
         <div class="code-block" onclick="copyText(this)"><span class="copy-hint">copy</span>scripts/valark reset --tier1   # forget admin, keep everything</div>
-        <div class="code-block" onclick="copyText(this)"><span class="copy-hint">copy</span>scripts/valark setpassword     # set a new admin passcode</div>
+        <div class="code-block" onclick="copyText(this)"><span class="copy-hint">copy</span>scripts/valark setpassword     # set a new admin passcode</div>` : ''}
         <p style="color:var(--text-muted);font-size:.9em">Resets never touch your Library or models — content is physically separate from settings.</p></div>`;
     html += '</div>';
     return html;
@@ -5518,7 +5518,7 @@ function renderUseModeSection() {
                 <span class="setup-profile-ic" aria-hidden="true">${m.icon}</span>
                 <span class="setup-profile-tx"><strong>${esc(m.name)}: ${esc(m.label)}</strong><span class="setup-profile-desc">${esc(m.desc)}</span></span>
             </button>`; }).join('')}</div>
-        ${adminSet ? '' : `<p id="usemode-needs-pass" style="color:var(--text-muted);font-size:.9em">Set an admin passcode first (<code>scripts/valark setpassword</code> on the box). Without one nobody on your network could sign in, so Passworded and Accounts stay off.</p>`}
+        ${adminSet ? '' : `<p id="usemode-needs-pass" style="color:var(--text-muted);font-size:.9em">Set an admin passcode first${showOpHowTo() ? ' (<code>scripts/valark setpassword</code> on the box)' : ''}. Without one nobody on your network could sign in, so Passworded and Accounts stay off.</p>`}
         <p style="color:var(--text-muted);font-size:.9em">Changing this needs the admin. Each change made here is written to the server log.</p></div>`;
 }
 // Who may start downloads and requests: anyone the Use Mode lets in (default), or only
@@ -6738,6 +6738,16 @@ async function checkContentStatus() {
 // =============================================================================
 // QUICK START
 // =============================================================================
+// Where the quick start's setup assistant + Linux docs come from: request them (only if this
+// viewer may start downloads) or the box's fill script (operator how-to, admin only). A visitor
+// on a box with admin-only requests gets neither — they cannot act on it.
+function quickstartAssistantHint() {
+    const canReq = !requestsLocked(), op = showOpHowTo();
+    const req = 'Request the assistant model + Linux docs from the Models &amp; Library pages';
+    const fill = '<code>./scripts/librarian.sh fill</code>';
+    const txt = canReq && op ? `${req}, or ${fill}.` : canReq ? `${req}.` : op ? `Fetch the assistant model + Linux docs with ${fill}.` : '';
+    return txt ? `<div class="code-label">${txt}</div>` : '';
+}
 function renderQuickStart() {
     const p = PLATFORMS[currentPlatform];
     const s = p.sep;
@@ -6877,7 +6887,7 @@ function renderQuickStart() {
         <h2>Stuck &amp; offline? The Ark can help you</h2>
         <p>Val Ark prioritizes <strong>Linux &amp; shell docs</strong> in the <a href="#/content" style="color:var(--accent)">Library</a> (archlinux, alpine, Ubuntu, askubuntu, unix.stackexchange, bash/git/docker) and ships a tiny <strong>setup assistant</strong> — a small chat model good at shell commands. Mirror the assistant + llama.cpp, then ask it your setup questions with no internet:</p>
         <div class="code-block" onclick="copyText(this)"><span class="copy-hint">click to copy</span>llama-completion -m models/assistant/qwen2.5-1.5b-instruct/*.gguf -p "How do I mount a disk and set VAL_ARK_DATA on Ubuntu?" -no-cnv</div>
-        <div class="code-label">Request the assistant model + Linux docs from the Models &amp; Library pages, or <code>./scripts/librarian.sh fill</code>.</div>
+        ${quickstartAssistantHint()}
     </div>`;
 
     // Step 4: Browse the Library

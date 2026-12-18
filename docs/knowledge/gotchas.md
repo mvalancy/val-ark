@@ -1070,6 +1070,14 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   only when they scroll into view (IntersectionObserver), and rows that come from an API listing
   (`/api/packages`, the dev stack) carry `data-known="1"` and are not probed at all
   (`tests/test-probe-limit.sh`).
+- <a id="pkg-first-call-fast"></a>**The first `/api/packages` after a restart must not wait on the
+  walk.** Stale-while-revalidate only helps once a copy is in memory; on a big library the cold walk
+  (competing with the storage `du` for the same disks) made the first call take ~50 s. `getPackages()`
+  now answers the saved `state/packages.json` (written atomically after every finished build) with
+  `stale: true, building: true`, or, with nothing saved, the running build's own list after
+  `VALARK_PACKAGES_FIRST_WAIT_MS` (1500) with `building: true`. Downloads shows "Still counting…" and
+  re-asks every 3 s. `computePackages(list)` fills the list it is given; sort a **copy** for a partial
+  answer, never the array the build still appends to. Test hook: `VALARK_TEST_PACKAGES_DELAY_MS`.
 - **`*.stale-loose-copy-*` is not a package.** A disk tidy-up can leave a superseded duplicate
   beside the real copy under that name; `_pkgHidden()` keeps it (and dot-entries) out of the
   manifest, the tools/models status scans and the autoindex.

@@ -751,8 +751,9 @@ async function _pkgInProgress(name, full, isDir) {
     return false;
 }
 
-async function computePackages() {
-    const packages = [];
+// `packages` is the build's own list, filled as the walk goes: getPackages() can answer a
+// first request with what it holds so far (building: true) instead of waiting on the walk.
+async function computePackages(packages = []) {
 
     // 1) Apps/tools: tools/<platform>/<entry> — each a separately downloadable
     //    archive at /api/archive/tools/<platform>/<entry> (dirs stream as .tar.gz).
@@ -903,6 +904,9 @@ async function computePackages() {
         });
     }
 
+    const testDelay = Number(process.env.VALARK_TEST_PACKAGES_DELAY_MS || 0);   // tests: a slow library
+    if (testDelay > 0) await new Promise((r) => setTimeout(r, testDelay));
+
     // 4) Complete local ZIMs: content/zim/*.zim (a bare `.zim`, not a `.part`),
     //    served at /api/archive/content/zim/<file> (readable in-shell via Kiwix).
     const zimDir = _pkgZimDir();
@@ -924,32 +928,81 @@ async function computePackages() {
         });
     }
 
-    // Stable ordering: by kind, then name.
+    return _packagesResult(packages);
+}
+// Stable ordering (by kind, then name) on a copy, so a partial answer never reorders the
+// list a running build is still appending to.
+function _packagesResult(list) {
     const KIND_ORDER = { app: 0, model: 1, content: 2, source: 3 };
-    packages.sort((a, b) =>
+    const packages = list.slice().sort((a, b) =>
         ((KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9)) || String(a.name).localeCompare(String(b.name)));
-
     return { generatedAt: new Date().toISOString(), version: APP_VERSION, count: packages.length, packages };
 }
 
 // Cached manifest (60s), stale-while-revalidate: a stale copy is answered at once while one
 // background rebuild runs (a cold walk of a big library on a slow disk array takes a while).
 // Never rejects → an empty inventory on any error.
+//
+// The FIRST call after a restart has no copy in memory. On a big library the walk competes
+// with the storage measurement for the disks and took ~50 s, so that call no longer waits on
+// it: it gets the last complete inventory persisted in state/packages.json (stale: true), or,
+// on a box that never finished one, what the running build has found so far after a short
+// wait. Both carry building: true; the UI says "still counting…" and asks again.
+const PACKAGES_FILE = path.join(STATE_DIR, 'packages.json');
 let _packagesBuild = null;
+let _packagesPartial = null;   // the running build's list (filled as it walks)
+let _packagesLoaded = false;   // state/packages.json read (once per process)
+function _packagesFirstWaitMs() {
+    const v = Number(cfg('VALARK_PACKAGES_FIRST_WAIT_MS', '1500'));
+    return Number.isFinite(v) && v >= 0 ? v : 1500;
+}
+function _savePackages(data) {
+    try {
+        const tmp = PACKAGES_FILE + '.tmp';
+        fs.writeFileSync(tmp, JSON.stringify(data));
+        fs.renameSync(tmp, PACKAGES_FILE);
+    } catch (_) { /* read-only/absent state dir: memory only */ }
+}
+function _loadSavedPackages() {
+    try {
+        const j = JSON.parse(fs.readFileSync(PACKAGES_FILE, 'utf8'));
+        if (j && Array.isArray(j.packages)) return j;
+    } catch (_) { /* none yet or unreadable */ }
+    return null;
+}
 function _buildPackages() {
     if (!_packagesBuild) {
-        _packagesBuild = computePackages()
-            .catch(() => ({ generatedAt: new Date().toISOString(), version: APP_VERSION, count: 0, packages: [] }))
+        const list = [];
+        _packagesPartial = list;
+        _packagesBuild = computePackages(list)
+            .then((data) => { _savePackages(data); return data; },
+                  () => ({ generatedAt: new Date().toISOString(), version: APP_VERSION, count: 0, packages: [] }))
             .then((data) => { _packagesCache = { data, ts: Date.now() }; return data; })
-            .finally(() => { _packagesBuild = null; });
+            .finally(() => { _packagesBuild = null; _packagesPartial = null; });
     }
     return _packagesBuild;
 }
 async function getPackages() {
     const { data, ts } = _packagesCache;
     if (data && (Date.now() - ts) < PACKAGES_TTL) return data;
-    if (data) { _buildPackages(); return data; }
-    return _buildPackages();
+    if (data) { _buildPackages(); return data.stale ? Object.assign({}, data, { building: true }) : data; }
+    if (!_packagesLoaded) {
+        _packagesLoaded = true;
+        const saved = _loadSavedPackages();
+        if (saved) {
+            // ts 0: stale at once, so every call until the rebuild lands takes the branch below.
+            _packagesCache = { data: Object.assign({}, saved, { stale: true }), ts: 0 };
+            _buildPackages();
+            return Object.assign({}, _packagesCache.data, { building: true });
+        }
+    }
+    const build = _buildPackages();
+    const wait = _packagesFirstWaitMs();
+    let timer;
+    const done = await Promise.race([build, new Promise((r) => { timer = setTimeout(() => r(null), wait); })]);
+    clearTimeout(timer);
+    if (done) return done;
+    return Object.assign(_packagesResult(_packagesPartial || []), { building: true });
 }
 
 // Total bytes under a directory tree, ASYNC so a multi-hundred-GB walk never

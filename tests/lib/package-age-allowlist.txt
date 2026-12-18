@@ -1,0 +1,7 @@
+# Vetted exceptions to the 48h package cooldown (SECURITY.md "Dependency policy").
+# One per line, pipe-separated:
+#   ecosystem:name@version | GHSA-xxxx-xxxx-xxxx or CVE-YYYY-NNNN | reviewer (GitHub handle) | review date | expiry | reason
+# Dates are YYYY-MM-DD; expiry is at most 14 days after the review date and an expired line FAILS
+# tests/test-package-age.sh (delete it once the version is 48h old). Empty by default.
+# Example (not active):
+#   npm:example-lib@1.2.4 | GHSA-aaaa-bbbb-cccc | octocat | 2026-01-10 | 2026-01-12 | fixes remote code execution in 1.2.3, provenance verified

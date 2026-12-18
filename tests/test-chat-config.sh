@@ -74,6 +74,7 @@ build_harness() {
         echo 'log(){ :; }; warn(){ :; }; err(){ echo "ERR $*" >&2; }'
         echo "THELOUNGE_SRC='$B/src'; LOG_DIR_CHAT='$B/logs'; export CALLS='$B/calls'"
         echo "_chat_node(){ echo '$B/bin/node'; }"
+        echo ". '$ROOT/scripts/lib/pkg-cooldown.sh'"
         awk '/^THELOUNGE_PROD_MARK=/' "$ROOT/scripts/services/chat.sh"
         awk '/^_build_thelounge\(\) \{/,/^}$/' "$ROOT/scripts/services/chat.sh"
         echo '_build_thelounge'
@@ -82,6 +83,7 @@ build_harness() {
 }
 : > "$B/calls"; build_harness
 grep -q 'npm run build NODE_ENV=production' "$B/calls" && pass || fail "The Lounge must be built with NODE_ENV=production (got: $(cat "$B/calls"))"
+grep -q 'npm install --before=.*NODE_ENV=unset' "$B/calls" && pass || fail "deps install with a 48h --before cooldown (#497)"
 grep -q 'npm install.*NODE_ENV=production' "$B/calls" && fail "dependencies must not be installed with NODE_ENV=production (would skip webpack)" || pass
 ls -A "$B/src" | grep -q '^\.valark-production-build$' && pass || fail "a production build is marked"
 : > "$B/calls"; build_harness

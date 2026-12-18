@@ -38,6 +38,10 @@ Every important folder also carries an `AGENTS.md` with local operating notes (`
    offline-first, works-on-a-bare-box constraint is a feature, not an accident.
 4. **Never push to `main`.** `main` is release-only, via a reviewed PR from `dev` (or
    `release/*`). See the pipeline below.
+5. **48h package cooldown.** Never add, bump or install a package version (npm, PyPI, action) less
+   than 48 hours old; pin exact versions and commit lockfiles; serve-time installs go through
+   `scripts/lib/pkg-cooldown.sh`. Only a vetted critical security fix may skip the wait, via the
+   expiring allowlist, with the owner's approval: [SECURITY.md → Dependency policy](SECURITY.md#dependency-policy).
 
 ## The delivery pipeline
 

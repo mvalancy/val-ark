@@ -69,7 +69,7 @@ python3 "$T/svgcheck.py" "$T"/fail/*.svg "$T"/pass/*.svg >&2 && pass || fail "ev
 H="$T/hostile"; mkdir -p "$H/r"
 python3 - "$H/r" <<'PY'
 import json, sys
-nasty = '<script>alert(1)</script> "q" \'s\' & ]]> | `tick` \x00\x07\x1b [x](http://evil) ' + 'A' * 500
+nasty = '<script>alert(1)</script> "q" \'s\' & ]]> | `tick` \x00\x07\x1b [x](https://example.com/x) ' + 'A' * 500
 json.dump({"suite": 's"><script>', "title": nasty, "summary": {"passed": 1, "failed": 1, "skipped": 0, "durationMs": 10 ** 12},
            "cases": [{"name": nasty, "status": "failed", "detail": nasty + "\n<b>second line</b>"}]},
           open(sys.argv[1] + '/nasty.json', 'w'))
@@ -83,7 +83,7 @@ grep -q '[^\\]<script' "$H/o/comment.md" "$H/o/summary.md" 2>/dev/null && fail "
 grep -q '[^\\]\](http' "$H/o/comment.md" "$H/o/summary.md" 2>/dev/null && fail "a case name must not become a live markdown link" || pass
 
 # --- 4. the untrusted-stats path re-validates (what ci-comment.yml + release run) -
-printf '%s' '{"passed":"7","failed":-3,"skipped":1e99,"sha":"abc<script>","run":"12;x","label":"<img src=x onerror=1>","suites":[{"id":"a\"b","title":"<b>t</b>","passed":1e12}],"failures":[{"suite":"s","name":"`](http://evil)","detail":"| a | b |"}],"extra":{"deep":1}}' > "$T/evil-stats.json"
+printf '%s' '{"passed":"7","failed":-3,"skipped":1e99,"sha":"abc<script>","run":"12;x","label":"<img src=x onerror=1>","suites":[{"id":"a\"b","title":"<b>t</b>","passed":1e12}],"failures":[{"suite":"s","name":"`](https://example.com/x)","detail":"| a | b |"}],"extra":{"deep":1}}' > "$T/evil-stats.json"
 python3 "$V" comment --stats "$T/evil-stats.json" --out "$T/evil-comment.md" --run-url "https://github.com/o/r/actions/runs/1" \
     && pass || fail "comment must accept (and sanitize) odd stats.json"
 head -1 "$T/evil-comment.md" | grep -qx '<!-- valark-ci-visuals -->' && pass || fail "comment.md must start with the sticky marker"

@@ -2153,6 +2153,78 @@ def bento(t, theme, h):
     return ''.join(p)
 
 
+GALLERY = {   # a gallery wall with three frames under spotlights
+    'dark': dict(wall0='#191d26', wall1='#232937', floor='#2b2219', floor2='#241c15', frame='#c9a24a', frame2='#8f6f2a',
+                 canvas='#e9e1cf', canvasink='#3a3a3a', empty='#11151c', beam='#fde68a', label='#f1e6cc', labelink='#1f2328',
+                 rope='#b91c1c', tape='#f59e0b'),
+    'light': dict(wall0='#f7f2e8', wall1='#ece3d2', floor='#b58a5c', floor2='#a27a4f', frame='#a87b25', frame2='#7d5a19',
+                  canvas='#fffdf6', canvasink='#4b5563', empty='#ddd4c2', beam='#fbbf24', label='#fffaf0', labelink='#1f2328',
+                  rope='#b91c1c', tape='#d97706'),
+}
+
+
+def gallery(t, theme, h):
+    """What the Wikipedia banner promises: a gallery wall with three frames, one per English
+    Wikipedia build. The frame "with images" (maxi) hangs empty behind a rope and tape:
+    its ZIM is still a .part file, so it is not on the box and nothing claims it. The frame
+    "without images" (nopic) is lit and hung: the banner names that build, and its Open
+    button walks straight into that book in the Kiwix reader. The "short version" (mini)
+    hangs too, the next best. Only a complete file is ever counted as mirrored."""
+    c = GALLERY[theme]
+    ink = t['ink']
+    fy = h - 110
+    p = [f'<defs><linearGradient id="gw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["wall0"]}"/>'
+         f'<stop offset="1" stop-color="{c["wall1"]}"/></linearGradient>'
+         f'<linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["beam"]}" stop-opacity=".55"/>'
+         f'<stop offset="1" stop-color="{c["beam"]}" stop-opacity="0"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#gw)"/>',
+         f'<rect y="{fy}" width="{W}" height="{h - fy}" fill="{c["floor"]}"/>'
+         + ''.join(f'<path d="M{x} {fy}V{h}" stroke="{c["floor2"]}" stroke-width="3"/>' for x in range(60, W, 120))]
+    frames = (
+        (250, 'maxi', 'With images', 'wikipedia_en_all_maxi...zim.part', False),
+        (600, 'nopic', 'Without images', 'all 6.8 million articles', True),
+        (950, 'mini', 'Short version', 'the opening of each article', True),
+    )
+    for k, (x, flav, name, sub, hung) in enumerate(frames):
+        top, fw, fh = 150, 230, 190
+        if hung:
+            p.append(f'<path d="M{x - 30} 0L{x - 150} {fy}H{x + 150}L{x + 30} 0Z" fill="url(#gb)" class="tw" '
+                     f'style="animation-delay:-{k * 1.3:.1f}s"/>')
+            p.append(f'<rect x="{x - fw / 2 - 14}" y="{top - 14}" width="{fw + 28}" height="{fh + 28}" fill="{c["frame"]}" stroke="{c["frame2"]}" stroke-width="3"/>'
+                     f'<rect x="{x - fw / 2}" y="{top}" width="{fw}" height="{fh}" fill="{c["canvas"]}"/>')
+            # a page of an encyclopedia: a big W, lines of text, a picture only on maxi
+            p.append(f'<text x="{x - fw / 2 + 22}" y="{top + 52}" style="font:700 42px Georgia,serif;fill:{c["canvasink"]}">W</text>')
+            for i in range(6):
+                lw = fw - 70 - (i % 3) * 22 if flav == 'nopic' else (fw - 120 if i < 2 else 0)
+                if lw > 0:
+                    p.append(f'<path d="M{x - fw / 2 + 66 if i < 2 else x - fw / 2 + 22} {top + 32 + i * 24}h{lw}" '
+                             f'stroke="{c["canvasink"]}" stroke-width="5" stroke-linecap="round" opacity=".55"/>')
+        else:
+            # the empty hook, the outline where the frame will go, the rope and tape
+            p.append(f'<rect x="{x - fw / 2 - 14}" y="{top - 14}" width="{fw + 28}" height="{fh + 28}" fill="{c["empty"]}" '
+                     f'stroke="{t["line"]}" stroke-width="2.5" stroke-dasharray="10 8"/>'
+                     f'<circle cx="{x}" cy="{top - 30}" r="5" fill="{t["line"]}"/>')
+            p.append(f'<path d="M{x - fw / 2 - 30} {top + 70}L{x + fw / 2 + 30} {top + 130}M{x - fw / 2 - 30} {top + 130}L{x + fw / 2 + 30} {top + 70}" '
+                     f'stroke="{c["tape"]}" stroke-width="12" opacity=".85"/>')
+            p.append(f'<path d="M{x - 150} {fy - 70}Q{x} {fy - 20} {x + 150} {fy - 70}" fill="none" stroke="{c["rope"]}" stroke-width="7" class="sway"/>'
+                     f'<path d="M{x - 150} {fy - 80}V{fy}M{x + 150} {fy - 80}V{fy}" stroke="{c["frame2"]}" stroke-width="8" stroke-linecap="round"/>')
+            p.append(text(x, top + 104, 'lb h m', 'still downloading'))
+        # the museum label under each frame
+        ly = top + fh + 30
+        p.append(f'<rect x="{x - 110}" y="{ly}" width="220" height="56" rx="4" fill="{c["label"]}" stroke="{ink}" stroke-width="1.5"/>'
+                 f'<text x="{x}" y="{ly + 22}" class="m" style="font:700 13px system-ui,sans-serif;fill:{c["labelink"]}">{name}</text>'
+                 f'<text x="{x}" y="{ly + 42}" class="m" style="font:12px system-ui,sans-serif;fill:{c["labelink"]}">{esc(sub)}</text>')
+    # a visitor walking to the lit frame (traveller), and where the door leads
+    p.append(f'<g class="go" style="offset-path:path(\'M80 {fy - 40}H600\')"><circle cy="-46" r="12" fill="{ink}"/>'
+             f'<path d="M0 -34v36M0 -24l-14 16M0 -24l14 16M0 2l-10 30M0 2l10 30" stroke="{ink}" stroke-width="5" stroke-linecap="round"/></g>')
+    p.append(text(600, 120, 'it h m', 'Open Wikipedia → this book, in the Kiwix reader'))
+    p.append(text(600, h - 60, 'cp h m', 'The banner names the build that is really here: "All 6.8 million articles, without images, are here"')
+             + text(600, h - 38, 'cp h m', 'A .part or aria2 download in progress never counts as Mirrored, and kiwix-serve is not given it'))
+    p.append('</g>')
+    return ''.join(p)
+
+
 STAMPS = {   # a sheet of postage stamps on an album page
     'dark': dict(page='#1f2430', page2='#262c3a', paper='#f1e6cc', perf='#1f2430', ink='#1f2328', post='#c2410c',
                  c0='#1d63ed', c1='#0f766e', c2='#7c3aed', c3='#b45309', c4='#be123c'),
@@ -2298,6 +2370,158 @@ def vending(t, theme, h):
              f'<text x="0" y="48" class="m" style="font:italic 11px Georgia,serif;fill:#4b5563">while it runs, then locked</text></g>')
     p.append(text(600, h - 50, 'lb h m', 'docker pull with no internet: the Ark serves images to the LAN, read-only, over its own TLS')
              + text(600, h - 28, 'cp h m', 'Enable it with VALARK_SERVICES="... registry"; scripts/services/registry.sh status prints each machine\'s setup'))
+    p.append('</g>')
+    return ''.join(p)
+
+
+THEATRE = {   # a small theatre in cross-section: stage, wings, seats
+    'dark': dict(bg0='#120f17', bg1='#1f1826', curtain='#9f1239', curtain2='#7f0f2e', stage='#5c3c22', stage2='#46301c',
+                 wing='#1b2230', seat='#3b2f4a', seat2='#2c2338', lamp='#fde68a', prop='#93c5fd', prop2='#86efac',
+                 lever='#cbd5e1', knob='#f59e0b', sign='#f1e6cc', signink='#1f2328', person='#e2e8f0'),
+    'light': dict(bg0='#fbf3e6', bg1='#efe1cb', curtain='#be123c', curtain2='#9f1239', stage='#b07a45', stage2='#8a5a2e',
+                  wing='#dfe5ec', seat='#7c6a92', seat2='#5f4f74', lamp='#f59e0b', prop='#2563eb', prop2='#16a34a',
+                  lever='#475569', knob='#d97706', sign='#fffaf0', signink='#1f2328', person='#334155'),
+}
+
+
+def theatre(t, theme, h):
+    """What an anonymous visitor sees when only the admin starts downloads: a small theatre
+    in cross-section. The stage holds what is on the box (Wikipedia, apps, models) and the
+    audience can walk up and take a copy. The levers (Mirror, Mirror all platforms, the
+    Add more catalog, Run self-heal, the .env how-to for a service) stand in the wings
+    behind a Staff only door: the admin sees them, a visitor does not. A platform with no
+    files is not set on the stage at all, and a service that is not running says Not
+    offered on this box yet."""
+    c = THEATRE[theme]
+    ink = t['ink']
+    sy = h - 190
+    p = [f'<defs><linearGradient id="th" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["bg0"]}"/>'
+         f'<stop offset="1" stop-color="{c["bg1"]}"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#th)"/>']
+    # the wings (right): a lit room behind a door
+    wx = 860
+    p.append(f'<rect x="{wx}" y="110" width="{W - wx}" height="{sy - 110}" fill="{c["wing"]}"/>'
+             f'<path d="M{wx} 110V{sy}" stroke="{ink}" stroke-width="3"/>')
+    for k, (lab, y) in enumerate((('Mirror all platforms', 160), ('Add more to the library', 205),
+                                  ('Run self-heal', 250), ('Enable in .env', 295))):
+        p.append(f'<path d="M{wx + 40} {y}h40" stroke="{c["lever"]}" stroke-width="6" stroke-linecap="round"/>'
+                 f'<g class="sway" style="animation-delay:-{k * .7:.1f}s"><path d="M{wx + 80} {y}l14 -22" stroke="{c["lever"]}" stroke-width="5" stroke-linecap="round"/>'
+                 f'<circle cx="{wx + 94}" cy="{y - 22}" r="7" fill="{c["knob"]}"/></g>'
+                 + text(wx + 116, y + 4, 'sm', lab))
+    p.append(text(wx + 170, sy - 30, 'cp m', 'the admin works these'))
+    # the staff-only door on the boundary
+    p.append(f'<rect x="{wx - 18}" y="{sy - 120}" width="36" height="120" fill="{c["stage2"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<rect x="{wx - 70}" y="{sy - 160}" width="140" height="30" rx="4" fill="{c["sign"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<text x="{wx}" y="{sy - 140}" class="m" style="font:700 12px system-ui,sans-serif;fill:{c["signink"]}">STAFF ONLY</text>')
+    # the stage: curtains, floor, props (what is on the box)
+    p.append(f'<rect x="40" y="{sy}" width="{wx - 40}" height="26" fill="{c["stage"]}"/>'
+             f'<rect x="40" y="{sy + 26}" width="{wx - 40}" height="14" fill="{c["stage2"]}"/>'
+             f'<path d="M40 100H{wx}V130Q{wx - 60} 150 {wx - 90} {sy}H{wx - 120}Q{wx - 110} 170 {wx - 160} 130H200Q150 170 160 {sy}H130Q100 150 40 130Z" fill="{c["curtain"]}"/>'
+             f'<path d="M40 100H{wx}V118H40Z" fill="{c["curtain2"]}"/>')
+    for k, x in enumerate((260, 450, 640)):
+        p.append(f'<path d="M{x} 118L{x - 60} {sy}H{x + 60}Z" fill="{c["lamp"]}" opacity=".16" class="tw" style="animation-delay:-{k}s"/>')
+    props = ((260, 'Wikipedia', 'without images', c['prop']), (450, 'Apps', 'your platform', c['prop2']), (640, 'Models', 'files that are here', c['prop']))
+    for x, a, b, col in props:
+        p.append(f'<rect x="{x - 44}" y="{sy - 70}" width="88" height="70" rx="6" fill="{col}" stroke="{ink}" stroke-width="2"/>'
+                 f'<text x="{x}" y="{sy - 38}" class="m" style="font:700 13px system-ui,sans-serif;fill:#fff">{a}</text>'
+                 + text(x, sy + 60, 'cp h m', b))
+    p.append(text(450, 160, 'lb h m', 'On stage: what is already on the box'))
+    p.append(text(450, 180, 'cp h m', 'read it, download it, no sign-in'))
+    # the seats and the audience; one visitor walks up to the stage and back (traveller)
+    for r in range(2):
+        y = h - 110 + r * 46
+        p.append(f'<rect x="{90 + r * 20}" y="{y}" width="{700 - r * 40}" height="30" rx="8" fill="{c["seat"] if r == 0 else c["seat2"]}"/>')
+        for k in range(7):
+            x = 150 + r * 20 + k * 90
+            p.append(f'<circle cx="{x}" cy="{y - 8}" r="11" fill="{c["person"]}" opacity="{.9 - r * .25:.2f}"/>')
+    p.append(f'<g class="go" style="offset-path:path(\'M80 {h - 60}C120 {sy + 80} 200 {sy + 60} 260 {sy + 20}\')"><circle r="9" fill="{c["knob"]}"/></g>')
+    p.append(text(1030, h - 90, 'lb h m', 'Not offered on this box yet') + text(1030, h - 70, 'cp h m', 'a service that is off, said plainly'))
+    p.append(text(1030, h - 40, 'cp h m', 'a platform with no files: not on stage'))
+    p.append('</g>')
+    return ''.join(p)
+
+
+SORTER = {   # a child's wooden shape-sorter box, seen from the front
+    'dark': dict(bg0='#121822', bg1='#1d2633', table='#3a2a1e', table2='#2d2017', box='#b4533a', box2='#8f3f2b',
+                 hole='#120d0a', round='#3b82f6', tri='#a855f7', sq='#22c55e', star='#f59e0b', tag='#f1e6cc',
+                 tagink='#1f2328', ok='#4ade80', no='#f87171'),
+    'light': dict(bg0='#f6efe2', bg1='#eadcc4', table='#b07a45', table2='#8a5a2e', box='#d9623f', box2='#b44c2f',
+                  hole='#2b1d14', round='#2563eb', tri='#9333ea', sq='#16a34a', star='#d97706', tag='#fffaf0',
+                  tagink='#1f2328', ok='#15803d', no='#b91c1c'),
+}
+
+
+def _shape(kind, x, y, r, fill, extra=''):
+    if kind == 'round':
+        return f'<circle cx="{x}" cy="{y}" r="{r}" fill="{fill}"{extra}/>'
+    if kind == 'tri':
+        return (f'<path d="M{x} {y - r}L{x + r * .95:.1f} {y + r * .7:.1f}H{x - r * .95:.1f}Z" fill="{fill}"{extra}/>')
+    return f'<rect x="{x - r * .85:.1f}" y="{y - r * .85:.1f}" width="{r * 1.7:.1f}" height="{r * 1.7:.1f}" rx="4" fill="{fill}"{extra}/>'
+
+
+def sorter(t, theme, h):
+    """Which model Ask runs: a wooden shape-sorter. Each hole in the lid is a runtime the box
+    has: the round hole is the stock llama.cpp build for this platform; the triangle hole is a
+    BitNet build, drawn as a pencil outline because the box usually has none (bitnet.sh
+    mirrors source only). Blocks are model files: round ones are mainstream instruct GGUFs in
+    a normal quant (Qwen, Llama, Gemma, Phi), and drop in; the triangle is a BitNet i2_s file,
+    which no round hole takes, so Ask skips it. With no hole for this platform at all, the
+    lid says not ready, in words, and /api/ask says the same instead of an empty answer."""
+    c = SORTER[theme]
+    ink = t['ink']
+    ty = h - 150
+    p = [f'<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["bg0"]}"/>'
+         f'<stop offset="1" stop-color="{c["bg1"]}"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<style>.drop{animation:drop 6s cubic-bezier(.5,0,.7,.4) infinite}'
+         '@keyframes drop{0%,25%{transform:translateY(0);opacity:1}60%{transform:translateY(96px);opacity:1}'
+         '61%,100%{transform:translateY(96px);opacity:0}}'
+         '.nudge{animation:nudge 6s ease-in-out infinite}'
+         '@keyframes nudge{0%,30%{transform:translateX(0)}40%{transform:translateX(-10px)}50%{transform:translateX(10px)}60%,100%{transform:translateX(0)}}'
+         '@media (prefers-reduced-motion:reduce){.drop{opacity:1!important;transform:none!important}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#sg)"/>',
+         f'<rect y="{ty}" width="{W}" height="{h - ty}" fill="{c["table"]}"/>'
+         f'<path d="M0 {ty + 34}H{W}M0 {ty + 78}H{W}" stroke="{c["table2"]}" stroke-width="3"/>']
+    # the box: front face and lid (a parallelogram), holes in the lid
+    bx, bw, by, bh = 380, 440, ty - 190, 190
+    p.append(f'<path d="M{bx} {by}L{bx + 50} {by - 70}H{bx + bw + 50}L{bx + bw} {by}Z" fill="{c["box2"]}"/>'
+             f'<path d="M{bx + bw} {by}L{bx + bw + 50} {by - 70}V{by + bh - 70}L{bx + bw} {by + bh}Z" fill="{c["box2"]}" opacity=".8"/>'
+             f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" fill="{c["box"]}" stroke="{ink}" stroke-width="2"/>')
+    hy = by - 35
+    p.append(f'<ellipse cx="{bx + 150}" cy="{hy}" rx="44" ry="18" fill="{c["hole"]}"/>'
+             f'<path d="M{bx + 330} {hy - 20}L{bx + 372} {hy + 14}H{bx + 288}Z" fill="none" stroke="{c["hole"]}" '
+             f'stroke-width="2.5" stroke-dasharray="6 5"/>')
+    p.append(text(bx + 150, by + 44, 'lb h m', 'llama.cpp') + text(bx + 150, by + 64, 'cp h m', 'built for this platform'))
+    p.append(text(bx + 330, by + 44, 'lb h m', 'BitNet build') + text(bx + 330, by + 64, 'cp h m', 'usually absent (source only)'))
+    p.append(text(bx + bw / 2, by + 120, 'it h m', 'Ask only runs a block that fits a hole')
+             + text(bx + bw / 2, by + 146, 'cp h m', 'GET /api/status/ask names the pair, or says why there is none'))
+    # the round block drops in (traveller-free: the block is drawn at rest above the hole)
+    p.append(f'<g class="drop">{_shape("round", bx + 150, hy - 100, 34, c["round"], f" stroke=\"{ink}\" stroke-width=\"2\"")}'
+             + f'<text x="{bx + 150}" y="{hy - 96}" class="m" style="font:700 13px system-ui,sans-serif;fill:#fff">Qwen</text></g>')
+    p.append(text(bx + 150, hy - 150, 'sm h m', 'instruct, Q4_K_M'))
+    # waiting blocks on the table, left: the mainstream ones
+    for k, (lab, x) in enumerate((('Llama', 120), ('Gemma', 210), ('Phi', 300))):
+        p.append(_shape('round', x, ty + 2 - 30, 28, c['round'], f' stroke="{ink}" stroke-width="2" opacity=".9"')
+                 + f'<text x="{x}" y="{ty - 24}" class="m" style="font:700 12px system-ui,sans-serif;fill:#fff">{lab}</text>')
+    p.append(text(210, ty + 30, 'cp h m', 'mainstream instruct models: picked first'))
+    # the triangle block, right, refused: it nudges at the round hole and stays out
+    tx = 980
+    p.append(f'<g class="nudge">{_shape("tri", tx, ty - 40, 44, c["tri"], f" stroke=\"{ink}\" stroke-width=\"2\"")}</g>'
+             + f'<text x="{tx}" y="{ty - 28}" class="m" style="font:700 13px system-ui,sans-serif;fill:#fff">i2_s</text>')
+    p.append(text(tx, ty - 110, 'lb h m', 'BitNet 1-bit model') + text(tx, ty - 90, 'cp h m', 'stock llama.cpp prints nothing'))
+    p.append(text(tx, ty + 30, 'cp h m', 'skipped unless a BitNet build is there'))
+    # the tag on the box: what a visitor reads when nothing fits
+    gx, gy = 70, 120
+    p.append(f'<path d="M{gx + 250} {gy + 40}C{gx + 300} {gy + 60} {bx - 20} {by - 20} {bx + 20} {by + 10}" class="ld"/>'
+             f'<rect x="{gx}" y="{gy}" width="270" height="92" rx="10" fill="{c["tag"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<circle cx="{gx + 18}" cy="{gy + 18}" r="5" fill="{c["hole"]}"/>'
+             f'<text x="{gx + 34}" y="{gy + 24}" style="font:700 13px system-ui,sans-serif;fill:{c["tagink"]}">No block fits?</text>'
+             f'<text x="{gx + 16}" y="{gy + 48}" style="font:12px system-ui,sans-serif;fill:{c["tagink"]}">Ask is greyed out with the reason:</text>'
+             f'<text x="{gx + 16}" y="{gy + 66}" style="font:12px system-ui,sans-serif;fill:{c["tagink"]}">no runtime for this platform, or</text>'
+             f'<text x="{gx + 16}" y="{gy + 84}" style="font:12px system-ui,sans-serif;fill:{c["tagink"]}">only models it cannot run</text>')
+    p.append(f'<circle cx="{bx + 150}" cy="{hy}" r="54" fill="none" stroke="{c["ok"]}" stroke-width="2" class="ring"/>')
+    p.append(text(600, h - 40, 'cp h m', 'A run that ends without a word streams a plain error, never a bare "done"'))
     p.append('</g>')
     return ''.join(p)
 
@@ -2534,6 +2758,16 @@ SCENES = {
              'is checked against the sha256 upstream publishes (GitHub release digests, kernel.org sha256sums.asc). '
              'scripts/tools/git.sh mirrors it; the INSTALL.txt in each tools/<platform>/git/ says which to use.',
         used=['docs/TOOLS.md']),
+    'gallery': dict(
+        chapter='English Wikipedia', title='The gallery wall', h=560, draw=gallery,
+        desc='A gallery wall with three frames, one per English Wikipedia build. The frame for the build with images '
+             'hangs empty behind a rope and tape, still downloading: its ZIM is only a .part file, so the box never '
+             'calls it Mirrored and the banner never promises it. The frame for the build without images is lit and '
+             'hung, and its label says all 6.8 million articles; the short version, the opening of each article, '
+             'hangs beside it. The banner names the build that is really here, says when the image build is still '
+             'downloading, and Open Wikipedia walks straight into that book in the Kiwix reader. A .part or aria2 '
+             'download in progress never counts as Mirrored, and kiwix-serve is not given it.',
+        used=['docs/SERVING.md']),
     'stamps': dict(
         chapter='Software', title='The stamp sheet', h=660, draw=stamps,
         desc='A sheet of postage stamps on an album page, one big stamp per platform: '
@@ -2642,6 +2876,26 @@ SCENES = {
              'that would leave less than twice its size plus the reserve free waits. It is switched on with '
              'VALARK_GITEA_IMPORT=1.',
         used=['docs/COMMUNITY.md']),
+    'theatre': dict(
+        chapter='Visitors and the admin', title='Front of house', h=560, draw=theatre,
+        desc='A small theatre in cross-section. The stage holds what is already on the box (Wikipedia as it is here, '
+             'apps for your platform, model files that are here) and the audience, anonymous neighbours, can walk up and '
+             'take a copy without signing in. Behind a Staff only door in the wings stand the levers: Mirror all '
+             'platforms, Add more to the library, Run self-heal and the .env how-to for a service. When only the admin '
+             'starts downloads, a visitor never sees those levers; a platform with no files is not on the stage at all, '
+             'and a service that is off says Not offered on this box yet. The admin, signed in or at the box, sees '
+             'everything.',
+        used=['docs/design/access-identity.md']),
+    'sorter': dict(
+        chapter='Ask Val Ark', title='The shape sorter', h=560, draw=sorter,
+        desc='A wooden shape-sorter box. Each hole in the lid is an AI runtime the box has: a round hole for the '
+             'stock llama.cpp build for this platform, and a dashed triangle for a BitNet build, which a box usually '
+             'lacks because only its source is mirrored. Blocks are model files. Round blocks, mainstream instruct '
+             'models in a normal quant such as Qwen, Llama, Gemma and Phi, drop into the round hole, and Ask picks '
+             'them first. The triangle, a BitNet i2_s file, fits no hole, so Ask skips it. When no block fits, Ask is '
+             'greyed out with the reason in words (no runtime for this platform, or only models it cannot run), '
+             'GET /api/status/ask says the same, and a run that ends without a word streams a plain error.',
+        used=['docs/knowledge/gotchas.md']),
     'tower': dict(
         chapter='Who can start downloads', title='The water tower', h=560, draw=tower,
         desc='A village water tower seen from the side. The tank is the library already on the Ark; taps at its foot '

@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: read   # list/download the CI run's visual report artifacts (#487)
 
 jobs:
   release:
@@ -62,6 +63,40 @@ jobs:
           ( cd "$OUT" && sha256sum "$BUNDLE" "$TARBALL" > SHA256SUMS )
           echo "dir=${OUT}" >> "$GITHUB_OUTPUT"
 
+      # Visual test report (#487). The tag was cut from a commit CI already tested, so find the
+      # newest SUCCESSFUL ci.yml run whose head commit is the tag or one of its ancestors
+      # (a release PR's head is dev's tip, an ancestor of the merge on main), and attach its
+      # pictures + offline HTML report to the Release and put the scoreboard in the notes.
+      # Fail-soft: no matching run / expired artifacts -> the release ships without them.
+      - name: Attach the CI visual test report
+        id: visuals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          VERSION="${GITHUB_REF_NAME#v}"
+          WORK="${RUNNER_TEMP}/ci-visuals"; mkdir -p "$WORK/in" "$WORK/rep" "$WORK/pub"
+          RUN=""
+          while read -r id sha; do
+            if [ -n "$sha" ] && git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then RUN="$id"; break; fi
+          done < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --status success --limit 60 \
+                     --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
+          if [ -z "$RUN" ] || ! gh run download "$RUN" --repo "$GITHUB_REPOSITORY" -n valark-ci-visuals -D "$WORK/in" || [ ! -s "$WORK/in/stats.json" ]; then
+            echo "no green CI visuals found for ${GITHUB_REF_NAME}; releasing without them"; exit 0
+          fi
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" -n valark-test-report -D "$WORK/rep" 2>/dev/null
+          for f in "$WORK"/in/*.svg "$WORK"/in/*.png; do
+            [ -f "$f" ] && cp "$f" "$WORK/pub/val-ark-ci-$(basename "$f")"
+          done
+          [ -s "$WORK/rep/report.html" ] && cp "$WORK/rep/report.html" "$WORK/pub/val-ark-test-report-${VERSION}.html"
+          IMG=""
+          [ -f "$WORK/pub/val-ark-ci-scoreboard.png" ] && IMG="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/val-ark-ci-scoreboard.png"
+          python3 tests/report/visuals.py release-notes --stats "$WORK/in/stats.json" --out "$WORK/notes.md" \
+            --image-url "$IMG" --run-url "https://github.com/${GITHUB_REPOSITORY}/actions/runs/${RUN}" || exit 0
+          { cat "$WORK/notes.md"; printf '\n### Changes\n\n'; cat /tmp/changelog.md; } > "$WORK/body.md"
+          cp "$WORK/body.md" /tmp/changelog.md
+          echo "attached CI run $RUN visuals"
+
       - name: Create release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
@@ -73,3 +108,4 @@ jobs:
             ${{ steps.artifacts.outputs.dir }}/val-ark-*.bundle
             ${{ steps.artifacts.outputs.dir }}/val-ark-*.tar.gz
             ${{ steps.artifacts.outputs.dir }}/SHA256SUMS
+            ${{ runner.temp }}/ci-visuals/pub/*

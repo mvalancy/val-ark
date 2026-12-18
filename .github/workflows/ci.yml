@@ -51,6 +51,17 @@ jobs:
         with:
           node-version: '20'
 
+      # Rolling pass-rate history for the trend sparkline (#487). Read-only restore of the
+      # newest cache written by a dev push (a PR can read its base branch's cache but never
+      # write dev's), so a PR run shows "dev's last runs + this one". Parsed defensively.
+      - name: Restore pass-rate history
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-history
+          key: ci-history-${{ github.run_id }}
+          restore-keys: |
+            ci-history-
+
       - name: Install Playwright + browser
         working-directory: tests/screenshots
         run: |
@@ -63,6 +74,27 @@ jobs:
           VALARK_DISABLE_KIWIX: '1'  # no kiwix binary in CI; content view runs kiwix-disabled
         run: bash tests/run-all.sh
 
+      # Cinematic results (#487): SVG scoreboard / suite heat strip / trend / failure
+      # spotlight + job-summary markdown, rendered by python3 stdlib from the same
+      # tests/results/*.json the HTML report reads. Never fails the job.
+      - name: Render the visual test report
+        id: visuals
+        if: always()
+        env:
+          RUN_LABEL: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 tests/report/visuals.py render \
+            --results tests/results --out tests/results/visuals \
+            --history .ci-history/history.json --history-out .ci-history/history.json \
+            --label "${RUN_LABEL} @ ${HEAD_SHA:0:7}" --sha "$HEAD_SHA" --ref "$RUN_LABEL" \
+            --run "$GITHUB_RUN_ID" --run-url "$RUN_URL" --date "$(date -u +%F)" || true
+          # PNGs reuse the Chromium the suite just used (embeddable in release notes/chat).
+          node tests/report/rasterize.mjs tests/results/visuals || true
+          # The summary tab renders mermaid natively; images are linked via artifacts below.
+          [ -s tests/results/visuals/summary.md ] && cat tests/results/visuals/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Upload the offline test report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -70,3 +102,30 @@ jobs:
           name: valark-test-report
           path: tests/results/
           if-no-files-found: warn
+
+      # Just the pictures + markdown + stats.json: small, and the ONLY thing the PR-comment
+      # workflow (ci-comment.yml) and the release workflow consume.
+      - name: Upload the visual test report (SVG + PNG + stats)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: valark-ci-visuals
+          path: tests/results/visuals/
+          if-no-files-found: ignore
+
+      # Playwright writes failure screenshots (and traces) here; absent on a green run.
+      - name: Upload Playwright failure screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: valark-playwright-screenshots
+          path: tests/screenshots/test-results/
+          if-no-files-found: ignore
+
+      # Only a push to dev extends the history (PR runs are shown against it, never saved).
+      - name: Save pass-rate history
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-history
+          key: ci-history-${{ github.run_id }}

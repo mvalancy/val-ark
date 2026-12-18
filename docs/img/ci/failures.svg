@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 346" width="1200" height="346" role="img" aria-label="Val Ark CI: failure spotlight"><title>Val Ark CI: failure spotlight</title><desc>Failure spotlight: 3 failing cases.</desc><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--bg1)"/><stop offset="1" style="stop-color:var(--bg2)"/></linearGradient></defs><style>
+svg{--bg1:#fdf8ef;--bg2:#f5ecdb;--card:#fffdf8;--line:#dccdb4;--ink:#1f2328;--mut:#59636e;--ok:#2da44e;--bad:#cf222e;--skip:#8c959f;--amb:#f59e0b}
+@media (prefers-color-scheme:dark){svg{--bg1:#1b2028;--bg2:#12161c;--card:#232a34;--line:#3a4552;--ink:#e6edf3;--mut:#9aa7b4}}
+.card{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.ch{font:700 12px system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:.22em;fill:var(--amb);text-transform:uppercase}
+.tt{font:italic 600 34px Georgia,'Times New Roman',serif;fill:var(--ink)}
+.st{font:15px system-ui,sans-serif;fill:var(--mut)}
+.lb{font:600 14px system-ui,sans-serif;fill:var(--ink)}
+.sm{font:12px system-ui,sans-serif;fill:var(--mut)}
+.big{font:700 44px system-ui,sans-serif;fill:var(--ink)}
+.mid{font:700 30px system-ui,sans-serif;fill:var(--ink)}
+.ok{fill:var(--ok)}.bad{fill:var(--bad)}.skip{fill:var(--skip)}
+.okl{stroke:var(--ok)}.badl{stroke:var(--bad)}.trk{stroke:var(--line)}
+.mono{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;fill:var(--mut)}
+.ring{animation:ring 1.4s cubic-bezier(.3,1,.5,1) backwards}
+.pulse{transform-box:fill-box;transform-origin:50% 50%;animation:pulse 1.8s ease-in-out infinite}
+.rise{transform-box:fill-box;transform-origin:0 50%;animation:rise 1s cubic-bezier(.3,1.2,.5,1) backwards}
+@keyframes ring{from{stroke-dasharray:0 600}}
+@keyframes pulse{0%,100%{opacity:.45;transform:scale(.85)}50%{opacity:1;transform:scale(1.15)}}
+@keyframes rise{from{transform:scaleX(.02);opacity:0}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style><rect width="1200" height="346" rx="18" fill="url(#bg)"/><text x="64" y="44" class="ch">Failure spotlight</text><text x="64" y="84" class="tt">3 to fix</text><text x="1136" y="44" class="st" text-anchor="end">what broke, where</text><rect x="48" y="120" width="1104" height="62" rx="10" class="card"/><rect x="48" y="120" width="6" height="62" rx="3" class="bad"/><circle cx="82" cy="150" r="8" class="bad pulse"/><text x="104" y="138" class="lb">ci-visuals</text><text x="104" y="156" class="sm">Bash validators</text><text x="104" y="172" class="mono">FAIL: scoreboard.svg must have a &lt;title&gt; &lt;b&gt;&amp;&lt;/b&gt;</text><rect x="48" y="188" width="1104" height="62" rx="10" class="card"/><rect x="48" y="188" width="6" height="62" rx="3" class="bad"/><circle cx="82" cy="218" r="8" class="bad pulse"/><text x="104" y="206" class="lb">health: self-heal tile shows last repair</text><text x="104" y="224" class="sm">Playwright: health</text><text x="104" y="240" class="mono">expected 'Repaired' but saw 'Idle'</text><rect x="48" y="256" width="1104" height="62" rx="10" class="card"/><rect x="48" y="256" width="6" height="62" rx="3" class="bad"/><circle cx="82" cy="286" r="8" class="bad pulse"/><text x="104" y="274" class="lb">health: sparkline renders 24 points</text><text x="104" y="292" class="sm">Playwright: health</text><text x="104" y="308" class="mono">Timeout 5000ms exceeded waiting for locator .spark</text></svg>

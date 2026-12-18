@@ -16,6 +16,7 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 - [Shell / ops](#shell--ops)
 - [Cross‑architecture (arm64 boxes: Jetson / Grace‑Blackwell / Rockchip)](#crossarchitecture-arm64-boxes-jetson--graceblackwell--rockchip-class)
 - [Storage / data root](#storage--data-root)
+- [Agent-session lessons: server, deploy and path traps](#agent-session-lessons-server-deploy-and-path-traps)
 
 **Downloads, mirroring & catalog**
 - [Downloads / mirroring](#downloads--mirroring)
@@ -1043,6 +1044,20 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 
 ## Ask assistant (`POST /api/ask`, #67)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../img/story/sorter-dark.svg">
+  <img src="../img/story/sorter-light.svg" width="100%" alt="Storybook scene: The shape sorter. A wooden shape-sorter box. Each hole in the lid is an AI runtime the box has: a round hole for the stock llama.cpp build for this platform, and a dashed triangle for a BitNet build, which a box usually lacks because only its source is mirrored. Blocks are model files. Round blocks, mainstream instruct models in a normal quant such as Qwen, Llama, Gemma and Phi, drop into the round hole, and Ask picks them first. The triangle, a BitNet i2_s file, fits no hole, so Ask skips it. When no block fits, Ask is greyed out with the reason in words (no runtime for this platform, or only models it cannot run), GET /api/status/ask says the same, and a run that ends without a word streams a plain error.">
+</picture>
+
+- **Model pick: only a model the box's runtime can run.** A BitNet file (`ggml-model-i2_s.gguf`,
+  ternary `i2_s`/`tq1_0`/`tq2_0` quants) is small, so smallest-first picked it, but stock llama.cpp
+  can't run it: `llama-completion` printed nothing and `/api/ask` streamed a bare `event: done`.
+  `pickAskPair()` in `server.js` returns the model AND the runtime for it: a ternary file only with a
+  built BitNet runtime (`tools/<platform>/bitnet/…/llama-cli`; `bitnet.sh` mirrors source only, so
+  normally never), and mainstream instruct GGUFs (Qwen, Llama, Gemma, Phi…) ahead of the rest. No
+  pair → `/api/status/ask` is not ready with a plain `message` (no llama.cpp for this platform, or
+  only models it can't run) that the Home card shows, and a run that exits without a word streams
+  an `event: error` instead of an empty answer.
 - **Model pick: smallest-first must skip ggufs that can't chat.** A multimodal model's folder holds a
   vision projector (`mmproj-*.gguf`) that is usually the smallest file over the 10 MB floor, so a
   plain "smallest .gguf" pick ran the projector as the LLM and every answer came back empty.
@@ -1314,3 +1329,59 @@ case closes the inbox before release and proves its three notifications stay unr
 The full notification spec passes all 12 tests, including dismissal persistence and
 attribute-injection defenses. Use controlled response ordering, not extra sleeps or
 retries, to test this race.
+
+
+<a id="ci-visuals"></a>
+## CI visuals: what GitHub renders, and the workflow_run trap (#487)
+
+- **Job summary and PR comments:** mermaid blocks (`pie`, `xychart-beta`) are recognised server
+  side (`data-type="mermaid"` in the comment's `body_html`) and drawn by the browser. `data:` images
+  are sanitised and repo-relative images do not resolve in a summary, so SVG/PNG go out as artifacts
+  (and PNG in release notes), never inline in the summary. Mermaid x-axis labels must be plain
+  `[A-Za-z0-9 ._-]` strings (`mm_label`), or the chart fails to parse.
+- **`workflow_run` only starts from the default branch.** `ci-comment.yml` cannot fire on the PR that
+  adds or changes it; it works only once released to `main`. Changes to it cannot be proven on their
+  own PR: test the renderer (`visuals.py comment`) offline and post one comment by hand to check
+  rendering.
+- **An artifact from a PR is untrusted input.** The commenting workflow reads only `stats.json` and
+  re-validates every field through `visuals.py comment`; it never posts the artifact's own `comment.md`
+  and never checks out PR code. Keep it that way.
+- **History cache:** only a push to `dev` saves `.ci-history`; PRs restore it read-only, so a PR cannot
+  rewrite dev's trend. The cache can expire, in which case the trend simply starts over.
+- **Secret scan:** do not put `http://<bare-word>` in test fixtures (`evil` tripped `test-secrets.sh`);
+  use `https://example.com/...`.
+
+## Agent-session lessons: server, deploy and path traps
+
+Distilled from the Nov-Dec session; one rule each, evidence in parentheses.
+
+- **Answer `/api/health` right after listening.** Library scans, kiwix discovery and catalogue builds run in the
+  background; show a "starting" state (503 page, status `state: starting`) instead of blocking. A 45 s blocked start
+  looked dead to supervisors and QA (#474/#475, health now ~4.5 s).
+- **`/api/archive/<dir>` directory tars stream the whole archive and ignore Range.** Never probe them with Range or
+  point QA/crawlers at them; use the per-file route (a QA agent pulled a 384 MB archive by accident).
+- **Anything that picks "the smallest .gguf" must skip companions:** `mmproj-*`, embedding, reranker, `ggml-vocab-*`
+  and non-first split parts. A vision projector bundled with Qwen4 (#432) became the "smallest chat model" and Ask ran
+  it (#468). Prefer keeping projectors out of `models/llm`, and report "no usable chat model" over running a wrong one.
+- **A "swap into place" must check every step.** Unchecked `mkdir`/`find`/`mv` made a failed swap print "mirrored"
+  (#462); a failed clone left an INSTALL-hint dir that blocked every later clone and made the tool read "Install guide
+  only" (#436).
+- **Data dir symlinks:** serving uses realpath containment, so resolve the allowed roots through their symlinks too.
+  A mirror `tools` link pointing at an overlay instead of the library made every software download 404 after 0.1.50
+  (`/api/archive/tools` 404, wrong package count). Sweeps/prunes must `lstat` and never follow a symlink out of
+  `--dest` (#227, #182).
+- **`@`, `%`, `:` and `,` in a path break builds and container mounts.** Don't build or bind-mount from a path with `@`
+  (NAS volume trees such as `<volume>/@apps`) or from a GVFS/SMB mount (ngircd's build failed on `@`; `docker -v`
+  rejects `:`/`,`). Mount state at a plain path and point env paths there; see [ARM64-NAS](../ARM64-NAS.md).
+- **The Lounge crashes on Node 24** (offline changelog fetch, then a `p-cancelable` crash). Run it on the mirrored
+  Node 22.
+- **Supervise and order services; test with a real reboot.** An `ExecStartPost` background child dies with its unit:
+  use a separate service plus timer. Order units after the storage volume and network target and avoid
+  `multi-user.target` ordering cycles; after any deploy change, reboot once and confirm every unit and collector returns.
+- **Never run SQLite or a test server over an SMB/network mount; never two collectors on one store.** A server walking a
+  network tree stalled and rendered blank pages; writing an export line by line to SMB stalled for hours (build locally,
+  copy in bulk). A collector grew to 1.25 GB in 12 days: cap its memory or restart it on a schedule, and add a periodic
+  self-check.
+- **Commissioning on a "grandfathered" library answers "already set up".** In Passworded mode with anonymous reads off,
+  ZIMs showed "Sign in to view this Val Ark"; the neighbour-facing goal is anonymous reads of content/apps/models with
+  admin-only changes (#473, `VALARK_REQUESTS=admin`).

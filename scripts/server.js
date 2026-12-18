@@ -361,7 +361,7 @@ function makeToolVerifier(target) {
         // du — the scan's own size only counts what it visited and would understate.
         const real = have.filter(p => p.state !== 'hint');
         let sz = 0;
-        for (const p of real) { p.diskBytes = await duAsync(path.join(toolsDir, p.platform, name)); sz += p.diskBytes; }
+        for (const p of real) { p.diskBytes = (await duAsync(path.join(toolsDir, p.platform, name))) || 0; sz += p.diskBytes; }
         const hintOnly = have.filter(p => p.state === 'hint').map(p => p.platform);
         const summary = (out.alreadyMirrored ? 'Already mirrored — nothing new to download. ' : (real.length ? 'Mirrored ' : 'Install guide only for ')) +
             (real.length ? real.map(p => p.platform).join(', ') : hintOnly.join(', ')) +
@@ -568,6 +568,12 @@ async function scanContent() {
         }
     };
     await walk(contentDir, '');
+    // aria2 writes the final name from the first byte, with a <name>.aria2 control file
+    // beside it until the download is done: flag that file partial so nothing counts it
+    // as mirrored (the UI also skips *.part / *.aria2 keys themselves).
+    for (const k of Object.keys(content)) {
+        if (k.endsWith('.aria2') && content[k.slice(0, -6)]) content[k.slice(0, -6)].partial = true;
+    }
     // Lastbook may live outside content/ (VALARK_LASTBOOK_DIR on another disk). Report it under the
     // same lastbook/ prefix so its Library card is honest, flagged `external`: it is NOT served from
     // here (/api/archive is confined to the served trees), so the UI offers no download links for it.
@@ -604,6 +610,12 @@ async function scanModels() {
             if (!stat) continue;
             if (stat.isDirectory()) {
                 models[category][entry] = shallowDirInfo(fullPath);
+                // The finished files in it, so the UI links only to a file that is here
+                // (a catalog entry whose file is absent shows "not on this box", not a 404).
+                const names = (await readdirAsync(fullPath)).slice(0, 2000);
+                const busy = new Set(names.filter(n => n.endsWith('.aria2')).map(n => n.slice(0, -6)));
+                models[category][entry].files = names.filter(n => !n.startsWith('.') && !busy.has(n)
+                    && !/\.(part|aria2|tmp)$/i.test(n)).slice(0, 500);
             } else if (stat.isFile()) {
                 models[category][entry] = {
                     size: stat.size,
@@ -883,7 +895,9 @@ function duAsync(dir) {
         try { if (!fs.existsSync(dir)) return resolve(0); real = fs.realpathSync(dir); }
         catch { return resolve(0); }
         execFile('du', ['-sb', real], { timeout: 120000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
-            if (err) return resolve(0);
+            // A walk that failed or timed out is unknown (null), not empty: the total
+            // must not silently leave out a tree it couldn't size.
+            if (err) return resolve(null);
             resolve(parseInt(String(stdout).trim().split(/\s+/)[0], 10) || 0);
         });
     });
@@ -905,14 +919,15 @@ async function computeStorage() {
         { key: 'sources',    label: 'Source Code',             color: '#f472b6', dir: path.join(ROOT, 'sources') },
         { key: 'devstack',   label: 'Developer Stack',         color: '#22d3ee', dir: DEVSTACK_DIR },
     ];
-    const categories = [];
+    const categories = [], incomplete = [];
     for (const d of defs) {
         const bytes = await duAsync(d.dir);     // one at a time: kind to the FUSE mount
-        if (bytes > 0) categories.push({ key: d.key, label: d.label, color: d.color, bytes });
+        if (bytes === null) incomplete.push(d.label);
+        else if (bytes > 0) categories.push({ key: d.key, label: d.label, color: d.color, bytes });
     }
     const zimCount = readdirSafe(path.join(ROOT, 'content', 'zim')).filter(f => f.endsWith('.zim')).length;
     const total = categories.reduce((s, c) => s + c.bytes, 0);
-    const data = { categories, total, zimCount, disk: getDiskStatus() };
+    const data = { categories, total, zimCount, incomplete, disk: getDiskStatus() };
     _storageCache = { data, timestamp: Date.now() };
     return data;
 }
@@ -1386,7 +1401,7 @@ function handleAPI(req, res, urlPath) {
             case '/api/status/models':
                 return getModelsStatus().then(d => sendJSON(res, req, d));
             case '/api/status/kiwix':
-                return sendJSON(res, req, kiwixStatus);
+                return sendJSON(res, req, kiwixStatusFor(req));
             case '/api/status/storage':
                 return sendJSON(res, req, getStorageStatus());
             case '/api/status/services':
@@ -1396,7 +1411,7 @@ function handleAPI(req, res, urlPath) {
                     .then(([tools, content, models]) => sendJSON(res, req, {
                         disk: getDiskStatus(),
                         tools, content, models,
-                        kiwix: kiwixStatus,
+                        kiwix: kiwixStatusFor(req),
                     }));
             case '/api/status/downloads':
                 // Every live + recent job (incl. failures with their reason). The UI re-syncs
@@ -1420,6 +1435,8 @@ function handleAPI(req, res, urlPath) {
                 // by the /api/status/ prefix (reveals host load), same class as .../disk.
                 const m = getHostMetrics();          // uses + updates the live baseline
                 _metricsPrev = m._sample || _metricsPrev;
+                // Host name and kernel release identify the machine: admin only.
+                if (!isAdmin(req) && m.host) m.host = { arch: m.host.arch, platform: m.host.platform, uptime: m.host.uptime };
                 return sendJSON(res, req, m);
             }
             case '/api/status/metrics/history': {
@@ -3185,6 +3202,17 @@ function boxAddress(req) {
         else if (m.label !== label) reason = 'not published yet';
         else reason = m.reason || 'not published yet';
     }
+    // A visitor who isn't the admin gets no LAN IP and no machine host name: only the
+    // published <name>.local, else the address they already used (their Host header).
+    // The first-boot wizard (not commissioned yet) still shows the IP to the claimer.
+    if (!isAdmin(req) && boxCommissioned()) {
+        const used = req?.headers?.host ? `${scheme}://${req.headers.host}/` : null;
+        return {
+            name: s.name || 'valark', label, host: `${label}.local`, mdns: live, canPublish: false, hostLabel: '',
+            localUrl, ip: null, ipUrl: null,
+            url: live ? localUrl : (used || localUrl), altUrl: null, reason,
+        };
+    }
     return {
         name: s.name || 'valark', label, host: `${label}.local`,
         mdns: live,                                   // <label>.local is being announced now
@@ -3299,34 +3327,83 @@ function _isChatGguf(file) {
     if (part && parseInt(part[1], 10) !== 1) return false;
     return true;
 }
-// Smallest generative .gguf > 10 MB — assistant/ (curated chat models) first, then
-// llm/, mirroring verify.sh's selection (the >10 MB floor skips zero-byte/stub ggufs;
-// _isChatGguf skips projectors, embeddings, vocab files and split tails). None → null,
-// and the caller reports not-ready honestly. Returns { path, size } or null.
-function findAssistantModel() {
-    for (const sub of ['assistant', 'llm']) {
-        let best = null;
-        _walkGguf(path.join(MODEL_ROOT, sub), (p, size) => {
-            if (!_isChatGguf(p)) return;
-            if (size > 10 * 1024 * 1024 && (!best || size < best.size)) best = { path: p, size };
-        });
-        if (best) return best;
+// A BitNet / ternary quant (i2_s, tq1_0, tq2_0, "bitnet", "1.58-bit"): stock llama.cpp
+// can't run these. llama-completion loads the file, prints nothing and exits, so Ask
+// streamed only `event: done` with no answer. They're only usable with a BitNet build.
+function _isTernaryGguf(file) {
+    return /i2_s|i1_s|tq1_0|tq2_0|bitnet|ternary|1\.58/i.test(file);
+}
+// A BitNet runtime, if the box has a BUILT one (scripts/tools/bitnet.sh mirrors the
+// source only, so this is normally null) — the single-shot binary from its build dir.
+function findBitnetBin() {
+    const base = path.join(_askToolsDir(), _askPlatformDir(), 'bitnet');
+    for (const name of ['llama-completion', 'llama-cli']) {
+        const hit = _findAskExec(base, name);
+        if (hit && (name === 'llama-completion' || _llamaHasCnv(hit))) return hit;
     }
     return null;
+}
+// Rank a chat gguf (lower is better): a mainstream instruct/chat model first (Qwen,
+// Llama, Gemma, Phi, Mistral, SmolLM …), then any mainstream family, then the rest.
+// The relative path counts, so a folder name like qwen2.5-1.5b-instruct/ is enough.
+function _askModelTier(rel) {
+    const n = rel.toLowerCase();
+    const family = /qwen|llama|gemma|phi|mistral|smollm|granite|olmo/.test(n);
+    const chat = /instruct|chat|[-_.]it[-_.]|[-_.]it$/.test(n);
+    if (family && chat) return 0;
+    if (family) return 1;
+    return 2;
+}
+// Pick the model Ask runs AND the runtime that can run it, or explain why there's none.
+// assistant/ (curated chat models) first, then llm/; within a folder the best tier, then
+// the smallest file > 10 MB (the floor skips zero-byte/stub ggufs; _isChatGguf skips
+// projectors, embeddings, vocab files and split tails). A ternary quant is only a
+// candidate when a BitNet runtime is built. Returns
+//   { model: {path, size}|null, bin: string|null, reason: 'ok'|'runtime'|'model', message }
+function pickAskPair() {
+    const llama = findLlamaBin();
+    let bitnet;                     // resolved lazily — only when a ternary file is seen
+    const plat = _askPlatformDir();
+    let sawTernary = false;
+    for (const sub of ['assistant', 'llm']) {
+        const root = path.join(MODEL_ROOT, sub);
+        let best = null;
+        _walkGguf(root, (p, size) => {
+            if (!_isChatGguf(p) || size <= 10 * 1024 * 1024) return;
+            const rel = path.relative(root, p);
+            let bin = llama;
+            if (_isTernaryGguf(rel)) {
+                sawTernary = true;
+                if (bitnet === undefined) bitnet = findBitnetBin();
+                bin = bitnet;
+            }
+            if (!bin) return;
+            const c = { path: p, size, bin, tier: _askModelTier(rel) };
+            if (!best || c.tier < best.tier || (c.tier === best.tier && size < best.size)) best = c;
+        });
+        if (best) return { model: { path: best.path, size: best.size }, bin: best.bin, reason: 'ok', message: '' };
+    }
+    if (!llama) {
+        return { model: null, bin: null, reason: 'runtime',
+                 message: `The AI helper runtime (llama.cpp) isn’t on this box for its platform (${plat}) yet.` };
+    }
+    if (sawTernary) {
+        return { model: null, bin: llama, reason: 'model',
+                 message: 'The only AI models on this box are BitNet (1-bit) models, which this box’s llama.cpp can’t run. A regular chat model is needed.' };
+    }
+    return { model: null, bin: llama, reason: 'model',
+             message: 'No assistant model installed yet — add one from the Library ▸ Models tab.' };
 }
 // Read-only readiness (GET /api/status/ask) — pure presence checks, NEVER runs
 // inference. Read-gated for free by the /api/status/ prefix (isReadGated).
 function getAskStatus() {
-    const bin = findLlamaBin();
-    const model = findAssistantModel();
-    let reason = 'ok';
-    if (!bin) reason = 'runtime';
-    else if (!model) reason = 'model';
+    const pick = pickAskPair();
     return {
-        ready: !!bin && !!model,
-        runtime: bin ? path.basename(bin) : null,
-        model: model ? path.basename(model.path) : null,
-        reason,
+        ready: pick.reason === 'ok',
+        runtime: pick.bin ? path.basename(pick.bin) : null,
+        model: pick.model ? path.basename(pick.model.path) : null,
+        reason: pick.reason,
+        message: pick.message,
         modelId: 'qwen2.5-1.5b-instruct-gguf',   // the one-click "get the helper" target
     };
 }
@@ -3378,10 +3455,10 @@ function handleAsk(req, res, body) {
     }
 
     // FAIL-SOFT ladder: a bare box has no binary and/or no model. Never a 5xx.
-    const bin = findLlamaBin();
-    if (!bin) return soft('runtime', 'The AI helper runtime isn’t installed on this box yet.');
-    const model = findAssistantModel();
-    if (!model) return soft('model', 'No assistant model installed yet — add one from the Library ▸ Models tab.');
+    // Only a model the box's runtime can actually run (no BitNet file on stock llama.cpp).
+    const pick = pickAskPair();
+    if (pick.reason !== 'ok') return soft(pick.reason, pick.message);
+    const bin = pick.bin, model = pick.model;
     // Memory guard: refuse rather than OOM-kill community services loading the model.
     try {
         const os = require('os');
@@ -3433,7 +3510,7 @@ function handleAsk(req, res, body) {
     const t0 = Date.now();
     const { StringDecoder } = require('string_decoder');
     const dec = new StringDecoder('utf8');
-    let wrote = 0, finished = false;
+    let wrote = 0, said = false, finished = false;
     const finish = (ev, data) => {
         if (finished) return; finished = true;
         clearTimeout(killer);
@@ -3454,14 +3531,19 @@ function handleAsk(req, res, body) {
         wrote += d.length;
         if (wrote > ASK_MAX_ANSWER_BYTES) return finish('error', { message: 'Answer truncated (too long).' });
         const s = dec.write(d);
-        if (s) sse('token', { t: s });
+        if (s) { if (/\S/.test(s)) said = true; sse('token', { t: s }); }
     });
     child.on('error', () => {
         // Headers already flushed (SSE), so signal via a stream frame, not a status code.
         if (wrote === 0) finish('soft', { ready: false, reason: 'runtime', message: 'The assistant couldn’t run on this box.' });
         else finish('error', { message: 'The assistant stopped unexpectedly.' });
     });
-    child.on('close', () => finish(null));
+    // The runtime exited without a word (a model it can't run, a crash on load): say so,
+    // never a bare `done` that leaves the asker staring at nothing.
+    child.on('close', (code) => finish(said ? null : 'error', said ? null : {
+        message: `The assistant produced no answer: the model (${path.basename(model.path)}) didn’t run on this box’s AI runtime`
+            + (code ? ` (exit ${code})` : '') + '. The admin may need a different model.',
+    }));
     // Client vanished mid-answer → SIGKILL the child and free the admission slot NOW.
     // Bind to res ('close'), NOT req: handleAsk runs inside readBody(req).then(...), so
     // the request body is already fully drained and req's 'close' has ALREADY fired at
@@ -3640,13 +3722,17 @@ function serveCaCert(res) {
         res.end('Val Ark CA not generated yet — run scripts/lib/tls.sh ensure');
     }
 }
-function serveTlsStatus(res) {
+function serveTlsStatus(req, res) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', ...SECURITY_HEADERS });
-    res.end(JSON.stringify({
+    const out = {
         enabled: TLS.enabled, httpsPort: TLS.httpsPort, caDownload: TLS.caRoute,
         domain: TLS.domain, notAfter: TLS.notAfter, fingerprintSha256: TLS.fingerprint,
         sans: TLS.sans, forceHttps: process.env.VALARK_FORCE_HTTPS === '1',
-    }));
+    };
+    // The certificate's names list every address of the box (LAN, link-local, tailnet):
+    // the admin's to see. The UI needs only enabled / port / CA link.
+    if (!isAdmin(req)) { delete out.sans; delete out.domain; }
+    res.end(JSON.stringify(out));
 }
 
 // Server
@@ -3691,7 +3777,7 @@ function handleRequest(req, res) {
     // TLS status for the UI (also served over http so the "switch to HTTPS"
     // banner can render before the user has trusted the CA).
     if (urlPath === '/api/status/tls') {
-        return serveTlsStatus(res);
+        return serveTlsStatus(req, res);
     }
 
     // Offline self-replication: hand out a bootstrap script with THIS host baked in
@@ -3824,6 +3910,13 @@ function kiwixState(state, files) {
     };
 }
 let kiwixStatus = kiwixState('stopped', 0);
+// kiwix-serve's own loopback address and port are internal: the admin sees them,
+// everyone else uses the same-origin /kiwix/ path the UI links to.
+function kiwixStatusFor(req) {
+    if (isAdmin(req)) return kiwixStatus;
+    const { url, port, ...rest } = kiwixStatus;
+    return rest;
+}
 
 function findKiwixServe() {
     // VALARK_KIWIX_BIN: an explicit kiwix-serve (a system install, or a test stub).
@@ -3861,7 +3954,11 @@ async function findZimFiles() {
     const zimDir = process.env.VALARK_ZIM_DIR
         || (process.env.VALARK_CONTENT_DIR ? path.join(process.env.VALARK_CONTENT_DIR, 'zim') : path.join(ROOT, 'content', 'zim'));
     let names;
-    try { names = (await fs.promises.readdir(zimDir)).filter(f => f.endsWith('.zim')); } catch { return []; }
+    let all;
+    try { all = await fs.promises.readdir(zimDir); } catch { return []; }
+    // A .zim with an aria2 control file beside it is still downloading: not served yet.
+    const busy = new Set(all.filter(f => f.endsWith('.zim.aria2')).map(f => f.slice(0, -6)));
+    names = all.filter(f => f.endsWith('.zim') && !busy.has(f));
     const keep = async (f) => {
         // #112: realpath-contain each .zim before handing it to kiwix-serve.
         // The stat below FOLLOWS symlinks, so an in-tree X.zim symlink

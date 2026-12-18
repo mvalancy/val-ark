@@ -18,7 +18,7 @@ feature. This file is a map so you can jump to the right section instead of scro
 | `favicon.svg` | App favicon. |
 | `README.md` | Human-facing overview + the page-structure diagram. |
 
-## Gotchas — two non-negotiable rules
+## Gotchas — non-negotiable rules
 
 1. **ZERO dependencies.** No npm, bundler, CDN, or external library — ever. Edit `index.html` /
    `styles.css` directly and open the file in a browser. When you touch CSS, bump the cache-buster
@@ -27,6 +27,10 @@ feature. This file is a map so you can jump to the right section instead of scro
    attribute; `esc()` only for text between tags (`esc()` leaves quotes intact → attribute break-out,
    #121). Prefer `data-*` + event delegation over inline handlers with interpolated data. See
    [`gotchas.md#esc-not-onclick-safe-121`](../docs/knowledge/gotchas.md#esc-not-onclick-safe-121).
+
+3. **Throttle probes.** Availability `HEAD`s go through one shared queue (max 6 at a time), only when a link
+   scrolls into view, never for rows already known from `/api/packages` (probe flood, #402/#470); `HEAD` on a
+   large file must answer headers at once (#471).
 
 ## Section → line index
 

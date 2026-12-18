@@ -46,7 +46,7 @@ Where things go:
    the **git‑tracked `.env.example`**), never in git, docs, PRs, issues, or session memory. Refer
    to machines by role ("the ARM64 NAS node"), use placeholders (`<ark-host>`, `<data>`). The repo
    is PUBLIC.
-4. **Commit the knowledge with the code** it describes, so history stays coherent.
+5. **Commit the knowledge with the code** it describes, so history stays coherent.
 
 Session‑private, per‑user notes still belong in an assistant's own memory; this base is only
 for what's worth **sharing and version‑controlling**.

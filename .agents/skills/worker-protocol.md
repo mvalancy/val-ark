@@ -37,6 +37,35 @@ PR; you never merge it.
   can kill you mid-task; pushed work survives, unpushed work is lost. See
   [`recovery.md`](recovery.md).
 - **Parallel port clashes:** if a test starts the server, export a unique `VALARK_WEB_PORT`.
+- **Merges make every other open PR stale (branch protection requires up-to-date).** Plan the order,
+  merge one, run `gh pr update-branch <n>` on the rest once, then wait on the *new* head SHA — never
+  poll CI on an old one. Each round is one full CI run (about 9 min median, 13 worst; ~16
+  `update-branch` rounds in the Nov-Dec session, e.g. #421-#423, #480-#485).
+- **Local tests: run only what you touched** (`tests/test-*.sh` for the area, plus `test-doc-links`,
+  `test-doc-art`, `test-secrets`). Do **not** run the full Playwright suite locally (it exhausted laptop
+  memory repeatedly, and a fresh worktree has no Playwright deps anyway); CI runs it. Say "Playwright not
+  run locally" in the PR.
+- **Never a bare `git stash`** (one stash stack is shared by every worktree; another agent can pop yours),
+  and never `git checkout -- <file>` to "undo" a mutation (it wiped an uncommitted fix). Use a WIP commit or
+  a scratch copy.
+- **Clean up after a confirmed MERGE only** (`gh pr view <n> --json state` says MERGED): `git worktree
+  remove`, `git branch -D`, `git push origin --delete <branch>`, `git worktree prune`. If `gh pr merge`
+  cannot delete the local branch, another worktree (often a leftover under `.claude/worktrees/`) still has
+  it checked out. Never `rm -rf` a variable path; use `"${R:?}/${f:?}"` if you must.
+- **Merge helpers must check state first** and merge with `--squash --match-head-commit <sha>` so an
+  unreviewed late push cannot ride in; a waiter once deleted the #449 branch after CI failed (restored with
+  `git push origin <sha>:refs/heads/<branch>` + `gh pr reopen`).
+- **Run `gh`/`git` from inside the repo** (or `git -C <repo>`, `gh -R <owner>/<repo>`); from a scratch dir
+  they fail with "not a git repository".
+- **Retry network steps (clone, `gh` calls, pushes), never logic steps.** Router DNS and the GitHub API
+  fail transiently (about 1 lookup in 5 at worst); a retried logic step hides a real failure.
+- **Shared-table rows conflict** (CLAUDE.md Project Context, doc map). Edit the minimum text, and on a
+  conflict keep both sides' sentences and diff the two row versions to confirm only your sentence differs
+  (#287, #261).
+- **Keep the PR title, body, "Closes #N" list and test counts in step with scope** after review changes it
+  (#285 still said "Closes #255 and #286" after the scope changed).
+- **A script edited in place while a loop runs it misbehaves**: write a new file and `mv` it (new inode).
+  After any scripted edit, re-read the file (one Python edit wrote a literal `\n` into `loop.sh`).
 
 ## Checklist
 - [ ] Defect independently re-verified against code

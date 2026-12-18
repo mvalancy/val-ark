@@ -126,3 +126,16 @@ report nonsense (e.g. a populated mirror returning `count:0`):
   `data-*` attribute (escAttr-escaped at render) and read it via `getAttribute` in a constant
   handler (`dlMiniAction`/`triggerRequestFromEl`/`reviewModFromEl`/`startServiceFromEl`), so it
   never reaches a JS or HTML parser as code. When in doubt, don't interpolate.
+
+## Operating rhythm (from the Nov-Dec session)
+
+- **CI budget:** about 9-13 min per run, of which ~610 s is 75 shell test files run serially and ~190 s the
+  Playwright part (parallel execution is #467). Plan waves around ~10 min per round; 14 of 200 runs failed,
+  almost all real bugs. The post-merge run on `dev` is free on a public repo, keep it.
+- **"Ship" means the whole wave** (dev PR, release PR, tag, back-merge) and "close the issues and PRs": the
+  answer to "always be pushing to main" is a release PR per wave, never a direct push.
+- **Burn the backlog without being asked**; apps and library (`prio:apps`) before more models; one ticket per
+  PR, each user-facing one with its own storybook scene.
+- **After a deploy, run an independent read-only "new user" QA pass** (see [`../skills/qa.md`](../skills/qa.md)).
+- **Review independence works:** pin the PR head SHA in the brief and review from a detached worktree or a
+  `git archive` copy (#402 took 2 rounds and 10 findings).

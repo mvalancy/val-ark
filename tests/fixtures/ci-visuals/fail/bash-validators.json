@@ -1,0 +1,43 @@
+{
+ "suite": "bash-validators",
+ "title": "Bash validators",
+ "generated": "2026-01-01 00:00:00 UTC",
+ "summary": {
+  "passed": 95,
+  "failed": 1,
+  "skipped": 2,
+  "durationMs": 41200
+ },
+ "cases": [
+  {
+   "name": "case 0",
+   "status": "passed",
+   "durationMs": 0,
+   "detail": ""
+  },
+  {
+   "name": "case 1",
+   "status": "passed",
+   "durationMs": 0,
+   "detail": ""
+  },
+  {
+   "name": "case 2",
+   "status": "passed",
+   "durationMs": 0,
+   "detail": ""
+  },
+  {
+   "name": "ci-visuals",
+   "status": "failed",
+   "durationMs": 0,
+   "detail": "FAIL: scoreboard.svg must have a <title> <b>&</b>"
+  },
+  {
+   "name": "skipped case",
+   "status": "skipped",
+   "durationMs": 0,
+   "detail": "needs a VM"
+  }
+ ]
+}

@@ -34,6 +34,21 @@ what you verified yourself against the actual code — not the PR description.
   [`release.md`](release.md).)
 - **CI green ≠ works on the box.** Offline stubs can't prove real binaries accept new flags. If a
   fix changes how an external binary is invoked, flag a real-box verification item (non-blocking).
+- **Prove the tests are not vacuous:** revert the fix in a scratch copy or detached worktree and require the
+  new tests to fail (done routinely on #231, #237, #248). Never mutate with `git checkout --` or a bare
+  `git stash` in a shared checkout.
+- **Stub-green is not real-green.** For anything wrapping a real binary or API, require one run against the
+  real thing plus failure-path tests (partial download, failed swap, 405 on HEAD, Range ignored, API down).
+  Missed by stubs: #444 (SIGPIPE under pipefail failed every intact tarball), #462 (failed swap said
+  "mirrored"), #442 (older binary labelled newer), #440 (no `ip` on macOS), #465 (REPL output leaked into Ask).
+- **Docs lens: cite code for every claim.** For each sentence or SVG label find the file:line that proves it.
+  Typical overclaims: "no reads, no changes", "fill never deletes", "internet gets nothing", wrong wizard step
+  order, "anonymous clone works". Nearly every storybook/docs PR (#400-#402, #425, #262, #275) came back
+  NOT merge-ready for one of these. Reject near-duplicate scenes (same form re-skinned).
+- **Data-row PRs** (`data/*.tsv`): check against the live upstream, see the checklist in
+  [`data/AGENTS.md`](../../data/AGENTS.md#gotchas).
+- **CI-only failure: read the log first** (`gh run view <id> --log | grep FAIL`); do not tune timeouts on a
+  guess (#407 was a same-second ctime race; a 60 s stub limit changed nothing).
 
 ## Checklist
 - [ ] Head SHA pinned

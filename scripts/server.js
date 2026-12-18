@@ -1401,7 +1401,7 @@ function handleAPI(req, res, urlPath) {
             case '/api/status/models':
                 return getModelsStatus().then(d => sendJSON(res, req, d));
             case '/api/status/kiwix':
-                return sendJSON(res, req, kiwixStatus);
+                return sendJSON(res, req, kiwixStatusFor(req));
             case '/api/status/storage':
                 return sendJSON(res, req, getStorageStatus());
             case '/api/status/services':
@@ -1411,7 +1411,7 @@ function handleAPI(req, res, urlPath) {
                     .then(([tools, content, models]) => sendJSON(res, req, {
                         disk: getDiskStatus(),
                         tools, content, models,
-                        kiwix: kiwixStatus,
+                        kiwix: kiwixStatusFor(req),
                     }));
             case '/api/status/downloads':
                 // Every live + recent job (incl. failures with their reason). The UI re-syncs
@@ -1435,6 +1435,8 @@ function handleAPI(req, res, urlPath) {
                 // by the /api/status/ prefix (reveals host load), same class as .../disk.
                 const m = getHostMetrics();          // uses + updates the live baseline
                 _metricsPrev = m._sample || _metricsPrev;
+                // Host name and kernel release identify the machine: admin only.
+                if (!isAdmin(req) && m.host) m.host = { arch: m.host.arch, platform: m.host.platform, uptime: m.host.uptime };
                 return sendJSON(res, req, m);
             }
             case '/api/status/metrics/history': {
@@ -3200,6 +3202,17 @@ function boxAddress(req) {
         else if (m.label !== label) reason = 'not published yet';
         else reason = m.reason || 'not published yet';
     }
+    // A visitor who isn't the admin gets no LAN IP and no machine host name: only the
+    // published <name>.local, else the address they already used (their Host header).
+    // The first-boot wizard (not commissioned yet) still shows the IP to the claimer.
+    if (!isAdmin(req) && boxCommissioned()) {
+        const used = req?.headers?.host ? `${scheme}://${req.headers.host}/` : null;
+        return {
+            name: s.name || 'valark', label, host: `${label}.local`, mdns: live, canPublish: false, hostLabel: '',
+            localUrl, ip: null, ipUrl: null,
+            url: live ? localUrl : (used || localUrl), altUrl: null, reason,
+        };
+    }
     return {
         name: s.name || 'valark', label, host: `${label}.local`,
         mdns: live,                                   // <label>.local is being announced now
@@ -3709,13 +3722,17 @@ function serveCaCert(res) {
         res.end('Val Ark CA not generated yet — run scripts/lib/tls.sh ensure');
     }
 }
-function serveTlsStatus(res) {
+function serveTlsStatus(req, res) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', ...SECURITY_HEADERS });
-    res.end(JSON.stringify({
+    const out = {
         enabled: TLS.enabled, httpsPort: TLS.httpsPort, caDownload: TLS.caRoute,
         domain: TLS.domain, notAfter: TLS.notAfter, fingerprintSha256: TLS.fingerprint,
         sans: TLS.sans, forceHttps: process.env.VALARK_FORCE_HTTPS === '1',
-    }));
+    };
+    // The certificate's names list every address of the box (LAN, link-local, tailnet):
+    // the admin's to see. The UI needs only enabled / port / CA link.
+    if (!isAdmin(req)) { delete out.sans; delete out.domain; }
+    res.end(JSON.stringify(out));
 }
 
 // Server
@@ -3760,7 +3777,7 @@ function handleRequest(req, res) {
     // TLS status for the UI (also served over http so the "switch to HTTPS"
     // banner can render before the user has trusted the CA).
     if (urlPath === '/api/status/tls') {
-        return serveTlsStatus(res);
+        return serveTlsStatus(req, res);
     }
 
     // Offline self-replication: hand out a bootstrap script with THIS host baked in
@@ -3893,6 +3910,13 @@ function kiwixState(state, files) {
     };
 }
 let kiwixStatus = kiwixState('stopped', 0);
+// kiwix-serve's own loopback address and port are internal: the admin sees them,
+// everyone else uses the same-origin /kiwix/ path the UI links to.
+function kiwixStatusFor(req) {
+    if (isAdmin(req)) return kiwixStatus;
+    const { url, port, ...rest } = kiwixStatus;
+    return rest;
+}
 
 function findKiwixServe() {
     // VALARK_KIWIX_BIN: an explicit kiwix-serve (a system install, or a test stub).

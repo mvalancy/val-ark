@@ -22,7 +22,7 @@ feat/… fix/… docs/… chore/…   ← one job each · branch off dev · wher
 | Branch | Purpose | Push directly? | Merges via |
 |--------|---------|----------------|-----------|
 | **`main`** | Always releasable; source of tagged releases. The self‑replication mirror serves the tagged release. | **Never.** | reviewed PR from `dev` (or `release/*`), tests green |
-| **`dev`** | Integration line; must stay buildable + green. | Prefer PR; small trivial commits OK by the maintainer. | PR from a work branch |
+| **`dev`** | Integration line; must stay buildable + green. | **No** — PR-only (branch protection). | PR from a work branch |
 | **`feat/<slug>`** *(also `fix/ docs/ chore/ refactor/ test/`)* | **One** job/topic; isolated so N of them run in parallel. | Yes — it's your branch. | PR into `dev` |
 | **`hotfix/<slug>`** | Urgent production fix. | Own branch off `main`. | PR to `main` **and** back‑merge to `dev` |
 
@@ -58,8 +58,10 @@ the decisions it produced.
 
 - **One job = one branch off `dev`.** Independent jobs (e.g. "commissioning wizard" vs. "storage
   pool" vs. "docs") proceed simultaneously on their own branches.
-- **Use git worktrees** for concurrent local/agent work: `git worktree add ../valark-<slug>
-  feat/<slug>` — each agent gets an isolated checkout; no shared dirty tree.
+- **Use git worktrees** for concurrent local/agent work: `git fetch origin && git worktree add
+  ../valark-<slug> -b feat/<slug> origin/dev` — each agent gets an isolated checkout; no shared
+  dirty tree. Don't use a bare `git stash` (it is shared across worktrees); never `rm -rf` a
+  variable path.
 - **Rebase/merge `dev` frequently** to stay current and shrink final conflicts.
 - **Minimize overlap:** avoid two live branches heavily editing the same file (e.g. the big
   `web-ui/index.html` or `server.js`); if unavoidable, split the work along clear seams or
@@ -67,7 +69,7 @@ the decisions it produced.
   `<data>/val-ark/state/coordination/` (the loop reads them) — those agents **don't push to git**.
 - **Agents claim before they start:** open/assign the issue so two agents don't take the same job.
 
-## Secrets & config (never in git — see [[val-ark-secrets-hygiene]])
+## Secrets & config (never in git)
 
 - **Host‑specific values** (host names, local IPs, creds, host paths) go ONLY in the **git‑ignored
   `.env`**; the **git‑tracked `.env.example`** documents the keys/shape with placeholders.
@@ -87,7 +89,3 @@ docs/knowledge/
 docs/*.md                     ← reference docs (ARCHITECTURE, COMMUNITY, PLATFORMS, …)
 .env.example (git)  ·  .env (git‑ignored, per‑box secrets)
 ```
-
-> Current state: PR #1 (`feature/discover-request-community`) currently targets `main` — per this
-> strategy a large branch like it should land on **`dev`** first, then `dev → main` at a release.
-> Retarget it to `dev` (or merge to `dev`) to adopt the model going forward.

@@ -7428,7 +7428,7 @@ let _apiAvailable = false;
 let _sseConnection = null;
 let _diskData = null;
 let _kiwixStatus = null; // {state, running, starting, loading, port, url, path, files}
-let _storageData = null; // {categories:[{key,label,color,bytes}], total, zimCount, disk} — live, includes ZIMs
+let _storageData = null; // {categories:[{key,label,color,bytes,measuredAt,ageS,stale}], total, zimCount, incomplete, measuring, disk} — live, includes ZIMs
 let _servicesStatus = null; // {id:{port,path,running}} — community sub-apps (chat/mail/forum/paste)
 let _tlsStatus = null; // {enabled, httpsPort, caDownload, domain, notAfter, ...} — local-CA HTTPS
 const _activeDownloads = new Map();
@@ -7589,13 +7589,23 @@ function formatBytes(bytes) {
     return (bytes / Math.pow(1024, i)).toFixed(i > 1 ? 1 : 0) + ' ' + units[i];
 }
 
+// "measured 3 hrs ago" for a figure that is not from this pass (stale) or is over an hour
+// old; '' for a fresh one. Uses the server's ageS so a skewed client clock can't distort it.
+function storageAgeNote(c) {
+    if (!c || typeof c.ageS !== 'number' || !(c.stale || c.ageS > 3600)) return '';
+    return 'measured ' + _ago(new Date(Date.now() - c.ageS * 1000).toISOString());
+}
+
 // Storage Breakdown — uses LIVE sizes from /api/status/storage (which include
 // the ZIM library, models, tools, installers and sources) once they arrive;
 // falls back to the static estimate for first paint / API-less file:// use.
 function renderStorageBreakdown() {
     let cats, total, totalLabel;
     if (_storageData && _storageData.categories && _storageData.categories.length) {
-        cats = _storageData.categories.map(c => ({ label: c.label, bytes: c.bytes, color: c.color }));
+        // A figure from an earlier complete measurement (a big library on slow disks can take
+        // longer than one pass) keeps its slice and says how old it is; only a tree that was
+        // never fully measured makes the total "at least".
+        cats = _storageData.categories.map(c => ({ label: c.label, bytes: c.bytes, color: c.color, note: storageAgeNote(c) }));
         total = _storageData.total || cats.reduce((s, c) => s + c.bytes, 0);
         totalLabel = formatBytes(total);
         if (_storageData.incomplete && _storageData.incomplete.length) totalLabel = 'at least ' + totalLabel + ' measured';
@@ -7615,7 +7625,7 @@ function renderStorageBreakdown() {
     });
     html += '</div><div class="storage-legend">';
     cats.forEach(c => {
-        html += `<div class="storage-legend-item"><div class="storage-dot" style="background:${c.color}"></div>${esc(c.label)} (${formatBytes(c.bytes)})</div>`;
+        html += `<div class="storage-legend-item"><div class="storage-dot" style="background:${c.color}"></div>${esc(c.label)} (${formatBytes(c.bytes)}${c.note ? ' · ' + esc(c.note) : ''})</div>`;
     });
     html += '</div></div>';
     return html;
@@ -7666,7 +7676,11 @@ async function initFromAPI() {
         const loadStorage = (tries) => fetch('/api/status/storage')
             .then(r => r.ok ? r.json() : null)
             .then(s => {
-                if (s && s.categories && s.categories.length) { _storageData = s; scheduleRender(); }
+                if (s && s.categories && s.categories.length) {
+                    _storageData = s; scheduleRender();
+                    // Last complete figures shown while the box re-measures: refresh now and then.
+                    if (s.measuring && tries > 0) setTimeout(() => loadStorage(tries - 1), 60000);
+                }
                 else if (tries > 0) setTimeout(() => loadStorage(tries - 1), 5000);
             })
             .catch(() => {});

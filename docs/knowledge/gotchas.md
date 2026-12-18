@@ -424,6 +424,18 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   missing). Never use a "findmnt resolves to non-root fs" heuristic — it wrongly locks out valid
   single-disk-server layouts where the data root lives on the root fs.
 
+- <a id="storage-measure-converge-510"></a>**One `du` per tree never finishes on a big slow library (#510).**
+  The storage breakdown sized each tree with a single `du -sb` capped at 120 s; tens of TB of models on a
+  spinning-disk array took just over that, so every pass killed du, threw the result away and served
+  `incomplete: ['AI Models']` ("at least … measured") forever. Now `computeStorage()` in `server.js` gives
+  each unit `VALARK_STORAGE_DU_TIMEOUT_S` (default 900 s, background only), **splits** a unit whose du
+  times out into its loose files (stat sizes) plus one unit per child folder (down to 3 levels, remembered
+  so later passes converge), and persists every complete figure in `state/storage-measure.json` (tmp +
+  rename). A tree a pass cannot re-measure keeps its last complete figure with `measuredAt`/`ageS` and
+  `stale: true`, and the UI says "measured 3 hrs ago"; only a tree never measured is `incomplete`. Split
+  pieces are separate `du` runs, so a hard link shared between two pieces counts twice.
+  `tests/test-storage-measure.sh` drives it with a `du` PATH shim that sleeps past a 1 s budget.
+
 ## First-run / bootstrap hand-off (#90)
 
 - <a id="bootstrap-handoff-90"></a>**`./start.sh` (no args) opens the interactive TUI menu — it does NOT start the

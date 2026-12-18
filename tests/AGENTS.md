@@ -19,6 +19,7 @@ them into one hostable HTML report.
 | `lib/secret_scan.py` + `lib/secrets-allowlist.txt` | Offline secret/private-host leak scanner behind `test-secrets.sh` (LAN IPs, private-TLD + bare URL hosts, tracked secret files); reviewed exceptions live in the allowlist. |
 | `report/generate.mjs` | Reads every common-schema `results/*.json` and renders ONE self-contained offline `results/report.html` (inline CSS/JS, failures-first, dark/light). Exits 1 if any case failed. |
 | `report/from-playwright.mjs` | Converts Playwright's JSON reporter output into the common schema (one file per spec, id `playwright-<spec>`) so it feeds `generate.mjs`. |
+| `report/visuals.py` + `report/rasterize.mjs` | CI visuals (#487): results JSON -> SVG scoreboard / suite heat strip / trend / failure spotlight + `summary.md` (mermaid) + `comment.md` + `stats.json`; `comment` / `release-notes` subcommands re-validate an UNTRUSTED `stats.json`. Stdlib only; deterministic. `test-ci-visuals.sh` checks it against `fixtures/ci-visuals/` and the committed `docs/img/ci/` samples (`UPDATE=1` to refresh). See [README](README.md#the-visual-pipeline-ci-results-as-pictures). |
 | `test-*.sh` | Bash validators (deps, models, tls, tools, urls, moderation, loop-lock, path-containment, **doc-links**, **doc-art**, **secrets**, **static-site**, …). Auto-discovered by the `test-*.sh` glob; no registration. |
 | `test-mirror-honesty.sh` | A mirror/clone job ends honest: verified `complete` or a visible `failed` with a reason (piper-tts "fake download" regression). Shell layer (shim `curl`/`git`: 404/403/zero-byte/stall/rate-limit/no-arch-asset/auth) + real server jobs (wrapped layout, nothing-mirrored, crash, stall, busy, corrupt archive, real-byte progress, cancel, retry, queue, SSE snapshot, restart recovery). `VALARK_TEST_SCRIPTS_SRC=<old checkout> VALARK_TEST_PARTS=B` = negative control. |
 | `services/run.sh` | Community-services e2e (chat/mail/forum/paste) against a **live Ark** (`VALARK_URL`) — status shape, `/app/<id>/` proxy frames, account model, localhost-only sign-up. |
@@ -69,6 +70,20 @@ them into one hostable HTML report.
 - **`test-doc-links.sh` is offline** — internal `.md` links + anchors only. A renamed heading breaks
   every TOC/breadcrumb pointing at it; fix the link or restore the slug. External URL liveness stays
   in `test-urls.sh`. Both guards also run as a **fail-fast CI step before the browser install** (#130).
+- **Local runs: only the affected `tests/test-*.sh`** (plus `test-doc-links`, `test-doc-art`, `test-secrets`).
+  The full Playwright suite is CI's job (laptop memory; no Playwright deps in a fresh worktree); say so in the PR.
+- **CI-only failure: read the log before theorising** (`gh run view <id> --log | grep FAIL`; push diagnostics
+  that print the `FAIL:` lines). `test-devstack-ui.sh` blocked a release for days on a wrong timeout guess; the
+  cause was a same-second ctime race (#407).
+- **CI vs a dev box checklist.** CI has ext4 (not ZFS: allocated-block sizes differ, six
+  `test-cad-agent-references` cases failed only on ZFS), a newer git (a skip-reason string can differ: match both,
+  #428), OpenSSL 3.5 (stub servers must send `Content-Length`), a working `unshare -r`, no memory pressure, and
+  Python 3.12 with pinned PyYAML (don't use newer syntax).
+- **Test servers:** set a unique `VALARK_WEB_PORT`, stop each server before starting the next, kill by PID, use
+  headless Chrome `--timeout=` (not `--virtual-time-budget`, which hangs on SSE), and never touch the owner's
+  browser; a leaked server or Chrome has wasted days.
+- **Stubs are not the real thing**: for a PR wrapping a real binary or API, add failure-path tests and run it once
+  for real (see [review skill](../.agents/skills/review.md)).
 
 ## Related
 

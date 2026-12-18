@@ -73,6 +73,17 @@ that is the case:
   on uncommitted tracked changes (issue #64).
 - `required_approving_review_count = 0` means no human approval is required; your review is the
   gate — be rigorous.
+- **Verify the back-merge has TWO parents** (`git rev-list --parents -n1 <sha>` prints two parents). The
+  0.1.29 back-merge landed as a single-parent squash (#293) and 0.1.30 had to be re-parented with
+  `commit-tree`. Also tolerate "back-merge PR already exists" (#466), and refuse to run against a stale
+  `origin/main` (VERSION mismatch after DNS failures).
+- **Merge with `--match-head-commit`, check `gh pr view --json state` before every `gh pr merge`**
+  (a prep script retried a merge on an already-merged PR and stalled 0.1.28).
+- **Background release jobs and CI waiters get killed under memory pressure** (0.1.28, 0.1.44). Report it
+  and resume by hand from the recorded freeze commit `F`; do not blindly re-run. Prefer one-shot `gh pr
+  checks` over long polls, and kill any watcher still waiting on an old SHA before you push a new head.
+- **Release helpers belong in the repo, not an agent scratch dir** (tracked in an issue; the `Co-Authored-By`
+  model name must come from the running model).
 
 ## Checklist
 - [ ] VERSION bumped on dev (own PR), unprefixed tag free
@@ -83,3 +94,4 @@ that is the case:
 - [ ] Tag pushed; release workflow fired
 - [ ] `main` back-merged into `dev` (merge commit); `origin/dev..origin/main` is empty
 - [ ] Follow-up tickets + real-box verification queued
+- [ ] Back-merge commit has two parents (`git rev-list --parents -n1`)

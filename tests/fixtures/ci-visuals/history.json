@@ -1,0 +1,92 @@
+[
+ {
+  "run": "100",
+  "sha": "135e4f0",
+  "ts": "2026-01-01",
+  "passed": 780,
+  "failed": 0,
+  "skipped": 3,
+  "durationMs": 200000
+ },
+ {
+  "run": "101",
+  "sha": "246e4f1",
+  "ts": "2026-01-02",
+  "passed": 781,
+  "failed": 0,
+  "skipped": 3,
+  "durationMs": 200900
+ },
+ {
+  "run": "102",
+  "sha": "357e4f2",
+  "ts": "2026-01-03",
+  "passed": 782,
+  "failed": 0,
+  "skipped": 3,
+  "durationMs": 201800
+ },
+ {
+  "run": "103",
+  "sha": "468e4f3",
+  "ts": "2026-01-04",
+  "passed": 783,
+  "failed": 2,
+  "skipped": 3,
+  "durationMs": 202700
+ },
+ {
+  "run": "104",
+  "sha": "579e4f4",
+  "ts": "2026-01-05",
+  "passed": 784,
+  "failed": 0,
+  "skipped": 3,
+  "durationMs": 203600
+ },
+ {
+  "run": "105",
+  "sha": "68ae4f5",
+  "ts": "2026-01-06",
+  "passed": 785,
+  "failed": 0,
+  "skipped": 3,
+  "durationMs": 204500
+ },
+ {
+  "run": "106",
+  "sha": "79be4f6",
+  "ts": "2026-01-07",
+  "passed": 786,
+  "failed": 2,
+  "skipped": 3,
+  "durationMs": 205400
+ },
+ {
+  "run": "107",
+  "sha": "8ace4f7",
+  "ts": "2026-01-08",
+  "passed": 787,
+  "failed": 0,
+  "skipped": 3,
+  "durationMs": 206300
+ },
+ {
+  "run": "108",
+  "sha": "9bde4f8",
+  "ts": "2026-01-09",
+  "passed": 788,
+  "failed": 0,
+  "skipped": 3,
+  "durationMs": 207200
+ },
+ {
+  "run": "109",
+  "sha": "acee4f9",
+  "ts": "2026-01-10",
+  "passed": 789,
+  "failed": 0,
+  "skipped": 3,
+  "durationMs": 208100
+ }
+]

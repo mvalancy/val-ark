@@ -27,25 +27,14 @@ The hub that indexes these is [README.md](README.md) (owned elsewhere — link i
 
 ## Pop-up art (the chapter scenes)
 
-Screenshots live in [`screenshots/<topic>/`](screenshots/) (`web-ui/`, `serving/`, `mirror-honesty/`, and `terminal/` once `scripts/screenshots.sh` records one); drawn art lives in [`img/`](img/).
+The procedure, conventions and test rules for every drawn scene live in one place: the
+[doc-authoring skill](../.agents/skills/doc-authoring.md#b-the-house-visual-style-the-storybook). In short:
 
-Every human-facing doc (guides, design, knowledge, the code READMEs, CONTRIBUTING and SECURITY) opens with an animated pop-up-book scene, with a light and a dark version under [`img/popup/`](img/popup/). They are **generated**, so never hand-edit an SVG there:
-
-- Scenes, captions and the docs each scene belongs to live in `SCENES` in [`scripts/docs/popup_art.py`](../scripts/docs/popup_art.py) (stdlib only, deterministic). Run `python3 scripts/docs/popup_art.py` to rewrite them; `--list` shows where each scene is used.
-- `DOC_TREE` in the same file draws `docs-tree-{light,dark}.svg`, the whole docs hierarchy as a tree on the [doc map](README.md#the-documentation-tree) and the front page. Add a new doc to it, with its own scene.
-- **Storybook scenes** (`img/story/`, #398) come from `SCENES` in [`scripts/docs/story_art.py`](../scripts/docs/story_art.py): one hand-composed scene per idea, each in its own form (so far a landscape, a ship's-hold cutaway, a night-watch frieze, an open book, a comic strip, an island map, a trail, a noticeboard, a sorting machine, a star chart, a blueprint, a print-shop interior in cutaway, a workbench seen from straight above, a first-aid pocket case opened flat, a glasshouse in elevation, a card catalogue with one drawer pulled out, a pegboard shadow board, an isometric stack of crates, a shelf of specimen jars, the cut end of a log, a city line map seen from above, a canal lock in side elevation, a recipe card pinned to a kitchen wall, a pneumatic-tube post room in cutaway, a telephone exchange switchboard seen face on, a bento box seen from above, a sheet of postage stamps, a vending machine seen face on and a village water tower in elevation). **Anything worth telling users gets one, shipped in the same PR as the feature, and a new scene must not repeat a form already used.** Write the facts it shows into its `desc` (that is also the alt text), check them against the code, and look at it in a browser in both themes before committing. The scene must be complete with animations off. Run `python3 scripts/docs/story_art.py`; the same test checks them.
-- **The static browse site's headers are storybook scenes too** (#424): each section of `scripts/lib/static_site.py` (`SECTIONS`, and `HOME_ART` for the front page) names a scene about what that page holds, as `story/<id>`, never a docs chapter's pop-up header. The scene lists `site:<section>` (or `site:home`) in its `used=`, and `story_art.py --check` fails when the two disagree; a scene used only by the site needs no doc to embed it. A scene that is also a docs chapter can carry a `site_chapter` label: the site then uses `<id>-site-{light,dark}.svg` (the front page's voyage says "The whole Ark", not "Chapter 1"). The installers' line map (`metro`) reads its lines and counts from `data/installers.tsv`, so a change to that file makes the SVG stale until `story_art.py` is rerun (a stop whose row is gone stops the generator). The site copies the pairs it names into its own `browse/art/`, so it works from a plain file share.
-- **How-it-works diagrams** (`img/flow/`) come from `DIAGRAMS` in [`scripts/docs/flow_art.py`](../scripts/docs/flow_art.py): parts as cards, arrows with travelling dots, or a ring for a cycle. Run `python3 scripts/docs/flow_art.py`; the same test checks them. Prefer one of these over a mermaid chart for a reader-facing explanation, and keep the mermaid in a `<details>` block for the detail.
-- Embed a scene as a `<picture>` with a `prefers-color-scheme: dark` `<source>` (copy an existing one). The `alt` text is the scene's title and caption (for a storybook scene, its title and `desc`).
-- A caption is a claim about the doc. Keep it true, like any other line in a guide.
-- [`tests/test-doc-art.sh`](../tests/test-doc-art.sh) fails if:
-  - the SVGs are stale;
-  - an SVG has a script, an external reference, or no `<title>`/`<desc>`;
-  - an SVG skips `prefers-reduced-motion`, or goes over 40 KB;
-  - a scene isn't used as a light/dark pair (a storybook scene used only by the browse site, `site:` in `used=`, is exempt);
-  - a doc listed in a scene's or diagram's `used=` doesn't embed it;
-  - a tracked human-facing doc is missing from `DOC_TREE` (nested `AGENTS.md`, `.github/`, `.agents/` skills and the app's `data/dev-stack-guides/` are exempt).
-- The resting state is the fully opened scene, so reduced motion (and any renderer that won't animate) shows the finished picture.
+- Screenshots live in [`screenshots/<topic>/`](screenshots/); drawn art lives in [`img/`](img/) (`popup/`, `story/`, `flow/`, `hero/`).
+- Every SVG there is **generated**; never hand-edit one. Generators: [`popup_art.py`](../scripts/docs/popup_art.py) (headers + `DOC_TREE`), [`story_art.py`](../scripts/docs/story_art.py) (storybook scenes; the static browse site's page headers too, #424), [`flow_art.py`](../scripts/docs/flow_art.py) (diagrams). Each has `--check` and `--list`.
+- Every human-facing doc opens with a pop-up scene; every user-facing feature gets a new-form storybook scene in the same PR.
+- [`tests/test-doc-art.sh`](../tests/test-doc-art.sh) enforces staleness, safety, accessibility (`<title>`/`<desc>`), `prefers-reduced-motion`, the 40 KB budget, light/dark `<picture>` pairs and `DOC_TREE` coverage.
+- A caption is a claim about the doc. Keep it true.
 
 ## Canonical source — edit the owner, link everywhere else
 

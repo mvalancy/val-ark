@@ -361,7 +361,7 @@ function makeToolVerifier(target) {
         // du — the scan's own size only counts what it visited and would understate.
         const real = have.filter(p => p.state !== 'hint');
         let sz = 0;
-        for (const p of real) { p.diskBytes = await duAsync(path.join(toolsDir, p.platform, name)); sz += p.diskBytes; }
+        for (const p of real) { p.diskBytes = (await duAsync(path.join(toolsDir, p.platform, name))) || 0; sz += p.diskBytes; }
         const hintOnly = have.filter(p => p.state === 'hint').map(p => p.platform);
         const summary = (out.alreadyMirrored ? 'Already mirrored — nothing new to download. ' : (real.length ? 'Mirrored ' : 'Install guide only for ')) +
             (real.length ? real.map(p => p.platform).join(', ') : hintOnly.join(', ')) +
@@ -895,7 +895,9 @@ function duAsync(dir) {
         try { if (!fs.existsSync(dir)) return resolve(0); real = fs.realpathSync(dir); }
         catch { return resolve(0); }
         execFile('du', ['-sb', real], { timeout: 120000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
-            if (err) return resolve(0);
+            // A walk that failed or timed out is unknown (null), not empty: the total
+            // must not silently leave out a tree it couldn't size.
+            if (err) return resolve(null);
             resolve(parseInt(String(stdout).trim().split(/\s+/)[0], 10) || 0);
         });
     });
@@ -917,14 +919,15 @@ async function computeStorage() {
         { key: 'sources',    label: 'Source Code',             color: '#f472b6', dir: path.join(ROOT, 'sources') },
         { key: 'devstack',   label: 'Developer Stack',         color: '#22d3ee', dir: DEVSTACK_DIR },
     ];
-    const categories = [];
+    const categories = [], incomplete = [];
     for (const d of defs) {
         const bytes = await duAsync(d.dir);     // one at a time: kind to the FUSE mount
-        if (bytes > 0) categories.push({ key: d.key, label: d.label, color: d.color, bytes });
+        if (bytes === null) incomplete.push(d.label);
+        else if (bytes > 0) categories.push({ key: d.key, label: d.label, color: d.color, bytes });
     }
     const zimCount = readdirSafe(path.join(ROOT, 'content', 'zim')).filter(f => f.endsWith('.zim')).length;
     const total = categories.reduce((s, c) => s + c.bytes, 0);
-    const data = { categories, total, zimCount, disk: getDiskStatus() };
+    const data = { categories, total, zimCount, incomplete, disk: getDiskStatus() };
     _storageCache = { data, timestamp: Date.now() };
     return data;
 }
@@ -1398,7 +1401,7 @@ function handleAPI(req, res, urlPath) {
             case '/api/status/models':
                 return getModelsStatus().then(d => sendJSON(res, req, d));
             case '/api/status/kiwix':
-                return sendJSON(res, req, kiwixStatus);
+                return sendJSON(res, req, kiwixStatusFor(req));
             case '/api/status/storage':
                 return sendJSON(res, req, getStorageStatus());
             case '/api/status/services':
@@ -1408,7 +1411,7 @@ function handleAPI(req, res, urlPath) {
                     .then(([tools, content, models]) => sendJSON(res, req, {
                         disk: getDiskStatus(),
                         tools, content, models,
-                        kiwix: kiwixStatus,
+                        kiwix: kiwixStatusFor(req),
                     }));
             case '/api/status/downloads':
                 // Every live + recent job (incl. failures with their reason). The UI re-syncs
@@ -1432,6 +1435,8 @@ function handleAPI(req, res, urlPath) {
                 // by the /api/status/ prefix (reveals host load), same class as .../disk.
                 const m = getHostMetrics();          // uses + updates the live baseline
                 _metricsPrev = m._sample || _metricsPrev;
+                // Host name and kernel release identify the machine: admin only.
+                if (!isAdmin(req) && m.host) m.host = { arch: m.host.arch, platform: m.host.platform, uptime: m.host.uptime };
                 return sendJSON(res, req, m);
             }
             case '/api/status/metrics/history': {
@@ -3197,6 +3202,17 @@ function boxAddress(req) {
         else if (m.label !== label) reason = 'not published yet';
         else reason = m.reason || 'not published yet';
     }
+    // A visitor who isn't the admin gets no LAN IP and no machine host name: only the
+    // published <name>.local, else the address they already used (their Host header).
+    // The first-boot wizard (not commissioned yet) still shows the IP to the claimer.
+    if (!isAdmin(req) && boxCommissioned()) {
+        const used = req?.headers?.host ? `${scheme}://${req.headers.host}/` : null;
+        return {
+            name: s.name || 'valark', label, host: `${label}.local`, mdns: live, canPublish: false, hostLabel: '',
+            localUrl, ip: null, ipUrl: null,
+            url: live ? localUrl : (used || localUrl), altUrl: null, reason,
+        };
+    }
     return {
         name: s.name || 'valark', label, host: `${label}.local`,
         mdns: live,                                   // <label>.local is being announced now
@@ -3706,13 +3722,17 @@ function serveCaCert(res) {
         res.end('Val Ark CA not generated yet — run scripts/lib/tls.sh ensure');
     }
 }
-function serveTlsStatus(res) {
+function serveTlsStatus(req, res) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', ...SECURITY_HEADERS });
-    res.end(JSON.stringify({
+    const out = {
         enabled: TLS.enabled, httpsPort: TLS.httpsPort, caDownload: TLS.caRoute,
         domain: TLS.domain, notAfter: TLS.notAfter, fingerprintSha256: TLS.fingerprint,
         sans: TLS.sans, forceHttps: process.env.VALARK_FORCE_HTTPS === '1',
-    }));
+    };
+    // The certificate's names list every address of the box (LAN, link-local, tailnet):
+    // the admin's to see. The UI needs only enabled / port / CA link.
+    if (!isAdmin(req)) { delete out.sans; delete out.domain; }
+    res.end(JSON.stringify(out));
 }
 
 // Server
@@ -3757,7 +3777,7 @@ function handleRequest(req, res) {
     // TLS status for the UI (also served over http so the "switch to HTTPS"
     // banner can render before the user has trusted the CA).
     if (urlPath === '/api/status/tls') {
-        return serveTlsStatus(res);
+        return serveTlsStatus(req, res);
     }
 
     // Offline self-replication: hand out a bootstrap script with THIS host baked in
@@ -3890,6 +3910,13 @@ function kiwixState(state, files) {
     };
 }
 let kiwixStatus = kiwixState('stopped', 0);
+// kiwix-serve's own loopback address and port are internal: the admin sees them,
+// everyone else uses the same-origin /kiwix/ path the UI links to.
+function kiwixStatusFor(req) {
+    if (isAdmin(req)) return kiwixStatus;
+    const { url, port, ...rest } = kiwixStatus;
+    return rest;
+}
 
 function findKiwixServe() {
     // VALARK_KIWIX_BIN: an explicit kiwix-serve (a system install, or a test stub).

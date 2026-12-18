@@ -217,9 +217,9 @@ Grace-Blackwell, OpenWRT routers).
 
 ## Running Tests
 
-The Playwright suite under `tests/screenshots/` (12 specs: server-api, web-ui, install-icons,
+The Playwright suite under `tests/screenshots/` (13 specs: server-api, web-ui, install-icons,
 ui-exercise, health, metrics, notifications, packages, nav, mirror-jobs-ui,
-library-responsive, escattr-sweep) parametrizes over every tool, so the test count scales
+library-responsive, escattr-sweep, ask-persist) parametrizes over every tool, so the test count scales
 with the catalog (hundreds of tests).
 
 ```bash

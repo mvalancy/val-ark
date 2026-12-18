@@ -729,6 +729,12 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   filtered with `isOperatorCmd()` so a new `scripts/…` example is admin-only by default. A
   `MODEL_PATHS` entry can carry `visitorEnv` for the visitor's line. `tests/test-visitor-ux.sh`
   renders the fill card both ways and fails if an ungated copy of the sign-up commands is left.
+  Round 4 found three more: Settings ▸ About & Rescue's `scripts/valark reset --tier1`/`setpassword`,
+  the Health tile's "One-click repairs" (a `SETTINGS_SECTIONS` row may carry `visitorPurpose`), and the
+  quick start's "Request … or `./scripts/librarian.sh fill`" (`quickstartAssistantHint()`: the request
+  half needs `!requestsLocked()`, the script half `showOpHowTo()`). The test now also fails on any
+  `scripts/valark reset|setpassword` with no `showOpHowTo()` just before it. Own-machine setup
+  commands (`./start.sh …`) stay: the visitor runs those on their own copy.
 
 ## Recovery card / forgot-password (Phase 2)
 
@@ -1070,6 +1076,14 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   only when they scroll into view (IntersectionObserver), and rows that come from an API listing
   (`/api/packages`, the dev stack) carry `data-known="1"` and are not probed at all
   (`tests/test-probe-limit.sh`).
+- <a id="pkg-first-call-fast"></a>**The first `/api/packages` after a restart must not wait on the
+  walk.** Stale-while-revalidate only helps once a copy is in memory; on a big library the cold walk
+  (competing with the storage `du` for the same disks) made the first call take ~50 s. `getPackages()`
+  now answers the saved `state/packages.json` (written atomically after every finished build) with
+  `stale: true, building: true`, or, with nothing saved, the running build's own list after
+  `VALARK_PACKAGES_FIRST_WAIT_MS` (1500) with `building: true`. Downloads shows "Still counting…" and
+  re-asks every 3 s. `computePackages(list)` fills the list it is given; sort a **copy** for a partial
+  answer, never the array the build still appends to. Test hook: `VALARK_TEST_PACKAGES_DELAY_MS`.
 - **`*.stale-loose-copy-*` is not a package.** A disk tidy-up can leave a superseded duplicate
   beside the real copy under that name; `_pkgHidden()` keeps it (and dot-entries) out of the
   manifest, the tools/models status scans and the autoindex.
@@ -1139,6 +1153,14 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   (`pgrep -f HOLDME` empty) **and** a subsequent ask is not 503 (slot freed). That assertion fails
   against the `req.on('close')` build and passes with the `res.on('close')` fix — the coverage gap that
   let the bug ship was that no test exercised a mid‑stream disconnect.
+- <a id="ask-card-survives-rerender"></a>**Home is re-rendered wholesale; the Ask card's state must live
+  outside the DOM (#524).** Any status change (Kiwix "starting" → running, the banner, a poll) calls
+  `router()`, which rebuilds Home from template strings, so the answer box came back hidden and the input
+  empty ~5 s after an answer. The card now draws the question, answer and busy button from `_ask` /
+  `_askBusy`, the input's `input` event keeps `_ask.q`, and every write goes through `_askShow()`, which
+  updates the state and whichever `#askAnswer` is on screen (a stream started before a re-render keeps
+  writing into the new card). Never hold an element reference across an `await` in page code that a
+  re-render can replace. `tests/screenshots/specs/ask-persist.spec.ts` answers, flips the status, re-renders.
 
 ## Server path safety (#101)
 

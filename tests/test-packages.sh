@@ -248,5 +248,53 @@ for u in $(echo "$P4" | "$NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on
 done
 stop_pids "$SRV_PID"; SRV_PID=""
 
+# --- 5. First call after a restart answers fast (a slow library walk) ----------
+# On a big library the inventory walk took ~50 s while the storage measurement ran, and the
+# first GET /api/packages waited for all of it. Now: no saved inventory → what the build has
+# found so far after a short wait, building: true; the finished list is saved to
+# state/packages.json; after a restart that saved list is answered at once (stale: true,
+# building: true) while the rebuild runs. VALARK_TEST_PACKAGES_DELAY_MS stalls the walk
+# before its ZIM step, so the partial answer has the apps but not the ZIM yet.
+TOOLS="$T/tools" SOURCES="$T/sources" MODELS="$T/models" CONTENT="$T/content"
+mkdir -p "$T/s5"
+SLOW_MS=5000   # the stalled walk (ms); not a port, so kept out of the VAR=NNNN form port-hygiene flags
+jq_node() { "$NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const f=new Function("j",process.argv[1]);process.exit(f(j)?0:1)})' "$1"; }
+PORT=$(free_port); B="http://127.0.0.1:$PORT"
+VALARK_TEST_PACKAGES_DELAY_MS=$SLOW_MS VALARK_PACKAGES_FIRST_WAIT_MS=800 start_srv "$PORT" "$T/s5"
+[ "$(wait_up "$PORT")" = 1 ] && pass || fail "server did not start on :$PORT (slow walk)"
+t0=$(date +%s%N); P5="$(curl -s --max-time 10 "$B/api/packages")"; ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+[ "$ms" -lt 3000 ] && pass || fail "first /api/packages on a slow walk must answer in under 3 s (took ${ms} ms)"
+echo "$P5" | jq_node 'return j.building===true && j.count===j.packages.length
+    && j.packages.some(p=>p.id==="app:linux-x86_64:helix") && !j.packages.some(p=>p.kind==="content")' \
+  && pass || fail "first call: partial list (apps, no ZIM yet) with building:true — got: $(echo "$P5" | head -c 300)"
+done5=""
+for i in $(seq 1 40); do
+    P5="$(curl -s --max-time 10 "$B/api/packages")"
+    echo "$P5" | jq_node 'return !j.building && j.packages.some(p=>p.kind==="content")' && { done5=1; break; }
+    sleep 0.5
+done
+[ -n "$done5" ] && pass || fail "the background build must land: full list, building gone"
+[ -s "$T/s5/packages.json" ] && jq_node 'return j.packages.some(p=>p.id==="content:wikipedia_en_all_mini.zim")' < "$T/s5/packages.json" \
+  && pass || fail "the finished inventory must be saved to state/packages.json"
+stop_pids "$SRV_PID"; SRV_PID=""
+# Restart: the saved inventory answers at once, flagged, while the rebuild runs.
+PORT=$(free_port); B="http://127.0.0.1:$PORT"
+VALARK_TEST_PACKAGES_DELAY_MS=$SLOW_MS VALARK_PACKAGES_FIRST_WAIT_MS=$SLOW_MS start_srv "$PORT" "$T/s5"
+[ "$(wait_up "$PORT")" = 1 ] && pass || fail "server did not restart on :$PORT"
+t0=$(date +%s%N); P5="$(curl -s --max-time 10 "$B/api/packages")"; ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+[ "$ms" -lt 2000 ] && pass || fail "after a restart the saved inventory must answer at once (took ${ms} ms)"
+echo "$P5" | jq_node 'return j.building===true && j.stale===true && j.packages.some(p=>p.kind==="content")' \
+  && pass || fail "after a restart: the saved full list with building:true, stale:true — got: $(echo "$P5" | head -c 300)"
+P5b="$(curl -s --max-time 10 "$B/api/packages")"
+echo "$P5b" | jq_node 'return j.building===true && j.stale===true' && pass || fail "a second call during the rebuild is still flagged building"
+done5=""
+for i in $(seq 1 40); do
+    P5="$(curl -s --max-time 10 "$B/api/packages")"
+    echo "$P5" | jq_node 'return !j.building && !j.stale && j.packages.some(p=>p.kind==="content")' && { done5=1; break; }
+    sleep 0.5
+done
+[ -n "$done5" ] && pass || fail "after a restart the rebuild must replace the saved list (no building/stale)"
+stop_pids "$SRV_PID"; SRV_PID=""
+
 echo "packages: ${PASS} passed, ${FAIL} failed"
 [ $FAIL -eq 0 ] && exit 0 || exit 1

@@ -56,6 +56,9 @@ case "$prompt" in
   *SLEEPME*) sleep 4 ;;
   *HOLDME*)  printf 'HOLDTOKEN\n'; sleep 8 ;;   # stream a token, then linger (killed on disconnect)
   *SILENTME*) exit 0 ;;                          # a model the runtime can't run: no output at all
+  # llama-completion's end marker, split across two stdout writes (#503)
+  *ENDME*)   printf 'ENDANSWER done. [end'; sleep 0.3; printf ' of text]\n'; exit 0 ;;
+  *BRACKETME*) printf 'see [end] and [end of chapter]\n'; exit 0 ;;   # look-alikes are kept
 esac
 printf 'STUBANSWER:%s\n' "$prompt"
 EOF
@@ -72,6 +75,11 @@ head -c 11000000 /dev/zero > "$T/models/assistant/qwen2.5-1.5b-instruct/model.gg
 for f in mmproj-F16.gguf nomic-embed-text-v1.5.Q8_0.gguf ggml-vocab-llama.gguf big-chat-00002-of-00002.gguf; do
   truncate -s 10600000 "$T/models/assistant/qwen2.5-1.5b-instruct/$f"
 done
+# two candidate chat models in llm/ (no assistant/): the smaller one is picked, and the
+# status must name the SAME model the answer runs (#503).
+mkdir -p "$T/models-two/llm/qwen2.5-1.5b-instruct-gguf" "$T/models-two/llm/llama-3.2-1b-instruct"
+truncate -s 14000000 "$T/models-two/llm/qwen2.5-1.5b-instruct-gguf/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+truncate -s 12000000 "$T/models-two/llm/llama-3.2-1b-instruct/Llama-3.2-1B-Instruct-Q8_0.gguf"
 # empty models tree for the model fail-soft case
 mkdir -p "$T/models-empty"
 # a models tree holding ONLY a projector (+ embedding): not ready, reason model — never
@@ -129,6 +137,17 @@ echo "$OUT" | grep -q 'how do I add a disk' && pass || fail "the question reache
 SO="$(askpost '{"question":"SILENTME"}')"
 echo "$SO" | grep -q 'event: error'         && pass || fail "a silent runtime exit streams an error event (got: $SO)"
 echo "$SO" | grep -q 'produced no answer'   && pass || fail "the error says no answer was produced (got: $SO)"
+
+# llama.cpp's "[end of text]" marker is cut from the answer, even split across chunks
+# (#503); bracketed look-alikes in an answer stay.
+EO="$(askpost '{"question":"ENDME"}')"
+echo "$EO" | grep -q 'ENDANSWER done.'      && pass || fail "end-marker answer text is streamed (got: $EO)"
+! echo "$EO" | grep -q 'end of text'        && pass || fail "the [end of text] marker is stripped from the stream (got: $EO)"
+! echo "$EO" | grep -q 'event: error'       && pass || fail "a stripped marker is not an error (got: $EO)"
+JO="$(echo "$EO" | sed -n 's/^data: {"t":"\(.*\)"}$/\1/p' | tr -d '\n')"
+[ "$JO" = 'ENDANSWER done.' ]               && pass || fail "joined tokens are exactly the answer (got: '$JO')"
+BO="$(askpost '{"question":"BRACKETME"}')"
+echo "$BO" | grep -q 'end of chapter'       && pass || fail "a bracketed look-alike is kept (got: $BO)"
 
 # empty question → soft, never a spawn
 E="$(askpost '{"question":"   "}')"
@@ -191,6 +210,22 @@ DCODE="$(curl -s -o "$T/disc.out" -w '%{http_code}' --max-time 8 -X POST \
          -H 'Content-Type: application/json' -d '{"question":"after a disconnect"}' "$BA/api/ask")"
 [ "$DCODE" = 503 ] && fail "slot leaked on client disconnect — next ask got 503 (req.on('close') dead-code bug)" || pass
 grep -q 'STUBANSWER' "$T/disc.out"          && pass || fail "post-disconnect ask actually ran (slot was free), got: $(cat "$T/disc.out")"
+
+###############################################################################
+# Server M — two candidate models: status and the answer name the SAME model (#503).
+###############################################################################
+PM=$(free_port); BM="http://127.0.0.1:$PM"
+if boot M "$PM" "$T/tools" "$T/models-two" "$T/stateM"; then
+    SM="$(curl -s --max-time 6 "$BM/api/status/ask")"
+    DM="$(curl -s -N --max-time 15 -X POST -H 'Content-Type: application/json' -d '{"question":"which model?"}' "$BM/api/ask" \
+          | grep -A1 '^event: done' | sed -n 's/^data: //p')"
+    echo "$SM" | grep -q '"model":"Llama-3.2-1B-Instruct-Q8_0.gguf"' && pass || fail "status names the smaller chat model (got: $SM)"
+    echo "$SM" | grep -q '"modelId":"llama-3.2-1b-instruct"' && pass || fail "status modelId is the model in use, not the download target (got: $SM)"
+    echo "$SM" | grep -q '"getModelId":"qwen2.5-1.5b-instruct-gguf"' && pass || fail "status keeps the get-the-helper target as getModelId (got: $SM)"
+    "$NODE" -e 'const s=JSON.parse(process.argv[1]), d=JSON.parse(process.argv[2]);
+                process.exit(s.model===d.model && s.modelId===d.modelId ? 0 : 1)' "$SM" "$DM" \
+        && pass || fail "status model/modelId == the model the answer used (status: $SM, done: $DM)"
+fi
 
 ###############################################################################
 # Server B — binary present, NO model → FAIL-SOFT reason:model (200, not 500).

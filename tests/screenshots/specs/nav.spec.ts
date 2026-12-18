@@ -208,3 +208,22 @@ test.describe('Mobile nav mirrors the four tabs (#61 / #91)', () => {
     await expect(hamburger).toHaveAttribute('aria-expanded', 'false');
   });
 });
+
+// Home "Ask Val Ark" card (#503): the "isn't downloaded yet" note is hidden while Ask is
+// ready. `.ask-note{display:flex}` used to override the `hidden` attribute, so the note
+// sat under every working answer.
+test.describe('Home Ask card status line (#503)', () => {
+  test('the helper-missing note is not shown when Ask is ready', async ({ page }) => {
+    await page.route('**/api/status/ask', (route) => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ready: true, reason: 'ok', runtime: 'llama-completion',
+        model: 'Llama-3.2-1B-Instruct-Q8_0.gguf', modelId: 'llama-3.2-1b-instruct',
+        getModelId: 'qwen2.5-1.5b-instruct-gguf', message: '' }),
+    }));
+    await loadHome(page);
+    await page.waitForSelector('#askForm', { timeout: 10000 });
+    // Whatever the status fetch does on file://, a hidden note must render as hidden.
+    await expect(page.locator('#askGet')).toHaveAttribute('hidden', '');
+    await expect(page.locator('#askGet')).toBeHidden();
+  });
+});

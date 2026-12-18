@@ -4057,6 +4057,7 @@ function renderAskCard() {
 }
 
 let _askBusy = false;
+let _askAnswered = false;   // a real answer streamed on this page (#503)
 // Wire the Home ask card once per render (idempotent) + fetch readiness.
 async function initAskCard() {
     const form = document.getElementById('askForm');
@@ -4079,6 +4080,9 @@ function applyAskReady(d) {
     const get = document.getElementById('askGet');
     const getBtn = document.getElementById('askGetBtn');
     const getMsg = document.getElementById('askGetMsg');
+    // An answer already streamed on this card proves the helper runs: a late or stale
+    // not-ready status must not put "isn't downloaded yet" under it (#503).
+    if (d && !d.ready && _askAnswered) return;
     if (d && d.ready) {
         input.disabled = false; btn.disabled = false;
         if (get) get.hidden = true;
@@ -4091,7 +4095,7 @@ function applyAskReady(d) {
         if (btn.dataset.o) btn.textContent = btn.dataset.o;
         if (get) {
             get.hidden = false;
-            if (getBtn && d && d.modelId) getBtn.dataset.id = d.modelId;
+            if (getBtn && d && (d.getModelId || d.modelId)) getBtn.dataset.id = d.getModelId || d.modelId;
             // The server's plain reason (e.g. no runtime for this platform, or only models
             // its runtime can't run) — the same words /api/ask streams.
             if (getMsg) getMsg.textContent = ((d && d.message) || ((d && d.reason === 'runtime')
@@ -4158,7 +4162,10 @@ async function askSubmit() {
                 const frame = buf.slice(0, idx); buf = buf.slice(idx + 2);
                 const ev = _parseSSEFrame(frame);
                 if (ev.event === 'token' && ev.data && typeof ev.data.t === 'string') {
-                    if (!gotToken) { gotToken = true; ans.className = 'ask-answer'; ans.textContent = ''; }
+                    if (!gotToken) {
+                        gotToken = true; _askAnswered = true; ans.className = 'ask-answer'; ans.textContent = '';
+                        const g = document.getElementById('askGet'); if (g) g.hidden = true;
+                    }
                     acc += ev.data.t; ans.textContent = acc;           // textContent = XSS-safe
                 } else if (ev.event === 'soft') {
                     ans.className = 'ask-answer soft';
@@ -5633,6 +5640,7 @@ const _SHELL_CSS = `<style>
 .ask-answer{margin-top:.8rem;padding:.8rem 1rem;border:1px solid var(--border,#2a2d34);border-radius:10px;background:var(--bg-primary,#0f1115);color:var(--text-primary,#e8eaed);white-space:pre-wrap;word-break:break-word;line-height:1.5;font-size:.92rem}
 .ask-answer.thinking{color:var(--text-muted,#8a8f98);font-style:italic}
 .ask-answer.soft{color:var(--text-muted,#8a8f98)}
+.ask-note[hidden],.ask-answer[hidden]{display:none}
 .ask-note{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-top:.75rem;color:var(--text-muted,#8a8f98);font-size:.88rem}
 .ask-getbtn{padding:.4rem .9rem;border:1px solid var(--accent,#e0603a);border-radius:8px;background:transparent;color:var(--accent,#e0603a);font-weight:600;cursor:pointer;font-size:.85rem}
 .ask-getbtn:hover{background:rgba(224,96,58,.1)}

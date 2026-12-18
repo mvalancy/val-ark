@@ -77,8 +77,12 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           WORK="${RUNNER_TEMP}/ci-visuals"; mkdir -p "$WORK/in" "$WORK/rep" "$WORK/pub"
           RUN=""
+          # Releases are squash-merged to main, so the green CI run (on the release PR's head)
+          # is NOT an ancestor of the tag; it has the identical TREE. Match tree first, then ancestry.
+          TREE="$(git rev-parse 'HEAD^{tree}')"
           while read -r id sha; do
-            if [ -n "$sha" ] && git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then RUN="$id"; break; fi
+            [ -n "$sha" ] || continue
+            if [ "$(git rev-parse "${sha}^{tree}" 2>/dev/null)" = "$TREE" ] || git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then RUN="$id"; break; fi
           done < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --status success --limit 60 \
                      --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
           if [ -z "$RUN" ] || ! gh run download "$RUN" --repo "$GITHUB_REPOSITORY" -n valark-ci-visuals -D "$WORK/in" || [ ! -s "$WORK/in/stats.json" ]; then

@@ -66,6 +66,61 @@ VALARK_VM_VERSIONS="22.04 24.04 26.04" tests/vm/run.sh
 node tests/report/generate.mjs                          # (re)render report from results/
 ```
 
+## The visual pipeline (CI results as pictures)
+
+CI does not just go red or green. Every run turns the same `tests/results/*.json` into images:
+
+<img src="../docs/img/ci/scoreboard.svg" width="100%" alt="CI scoreboard card: 3 failing, 768 passed, 3 skipped across 8 suites in 3m32s, with a pass-rate ring and a trend sparkline.">
+
+<img src="../docs/img/ci/suites.svg" width="100%" alt="Per-suite heat strip: each suite's pass/fail/skip split and a duration bar, failing suites first.">
+
+(Samples rendered from `tests/fixtures/ci-visuals/`; `trend.svg` and `failures.svg` sit beside them in `docs/img/ci/`.)
+
+```mermaid
+graph LR
+    A[tests/results/*.json] --> B[report/visuals.py render]
+    H[(cached pass-rate history)] --> B
+    B --> C[SVG: scoreboard / suites / trend / failures]
+    B --> D[summary.md with mermaid]
+    B --> E[stats.json]
+    C --> F[report/rasterize.mjs -> PNG]
+    D --> G[Job summary tab]
+    C --> I[artifact: valark-ci-visuals]
+    E --> I
+    I --> J[ci-comment.yml: sticky PR comment]
+    I --> K[release.yml: Release assets + notes]
+```
+
+| Where | What you see | How |
+|-------|--------------|-----|
+| **Job summary** (Actions run page) | Mermaid pie of outcomes, bar chart of the slowest suites, pass-rate line across recent runs, failure table, suite table with block bars | `visuals.py` writes `summary.md`; `ci.yml` appends it to `$GITHUB_STEP_SUMMARY`. Mermaid renders natively, so nothing is hosted. (GitHub strips `data:` images and does not resolve repo-relative images in summaries, so the SVGs are linked as artifacts instead.) |
+| **Artifacts** | `valark-ci-visuals` (SVG + PNG + markdown + `stats.json`), `valark-test-report` (the offline HTML report), `valark-playwright-screenshots` (failure screenshots/traces, only on a red run) | `upload-artifact` steps in `ci.yml` |
+| **PR comment** | One sticky comment, edited in place each run: headline, mermaid pie + trend, failures, collapsible suite table | `ci-comment.yml` (a `workflow_run` workflow) |
+| **Release** | The scoreboard PNG in the release notes, plus the SVG/PNG images and the offline HTML report as release assets | `release.yml` finds the newest green CI run on the tag's ancestry |
+
+The trend needs history: a push to `dev` saves a small rolling `history.json` in the Actions cache,
+and later runs (PRs included) restore it read-only. PR runs show "dev's recent runs plus this one" but
+never write the history.
+
+**Why the comment is a separate workflow.** `ci.yml` runs on `pull_request` with a read-only token so
+PR code (a stranger's fork included) cannot write to the repo. A comment needs `pull-requests: write`,
+so `ci-comment.yml` runs from the default branch after CI finishes and only consumes the artifact: it
+never checks out or executes PR code, reads nothing but `stats.json`, and `visuals.py comment`
+rebuilds every number and string (bounded, cleaned, escaped) before posting. The PR number comes
+from the API for the run's head SHA, never from the artifact. GitHub starts `workflow_run`
+workflows only from the default branch, so the comment appears once this has been released to `main`.
+
+Render locally from any results dir (no dependencies beyond python3):
+
+```bash
+python3 tests/report/visuals.py render --results tests/results --out /tmp/visuals \
+  --history tests/fixtures/ci-visuals/history.json --label "local run"
+UPDATE=1 tests/test-ci-visuals.sh   # refresh the docs/img/ci samples after changing the renderer
+```
+
+`tests/test-ci-visuals.sh` proves, offline, that the SVGs are well-formed with a title, no script or
+external reference, that hostile case names cannot break them, and that the workflows still wire it all.
+
 ## Layout
 
 ```
@@ -83,6 +138,9 @@ tests/
   vm/run.sh, provision.sh # fresh-Ubuntu setup matrix (multipass); provisioner runs inside the VM
   report/generate.mjs     # results/*.json -> self-contained report.html
   report/from-playwright.mjs   # Playwright JSON -> common schema
+  report/visuals.py       # results -> storybook SVGs + job-summary / PR-comment markdown (python3 stdlib)
+  report/rasterize.mjs    # SVG -> PNG via the Playwright Chromium (fail-soft)
+  fixtures/ci-visuals/    # offline results + history for test-ci-visuals.sh
   screenshots/specs/      # Playwright specs
   results/                # generated (git-ignored): per-suite JSON + report.html
 ```

@@ -1,0 +1,19 @@
+{
+ "suite": "test-leaks",
+ "title": "Processes left behind by tests",
+ "generated": "2026-01-01 00:00:00 UTC",
+ "summary": {
+  "passed": 1,
+  "failed": 0,
+  "skipped": 0,
+  "durationMs": 40
+ },
+ "cases": [
+  {
+   "name": "case 0",
+   "status": "passed",
+   "durationMs": 0,
+   "detail": ""
+  }
+ ]
+}

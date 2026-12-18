@@ -155,6 +155,11 @@ value|id|category|repo|file|format|gated|bytes|dest|note
   fails on that.
 - **Value is importance, not bytes.** Setting `value` high to "force" a large download is wrong — it
   only raises priority; the size penalty still comes from `bytes`.
+- **A data-row PR is checked against the live upstream** (#235, #408, #411, #414, #435): `gh api
+  repos/<o>/<r>/releases/latest -q '.assets[].name'`, `curl -I` every URL, Content-Length equals the catalogued bytes,
+  all four platforms matched, nothing unwanted kept (.deb, armv7, riscv64), the run-check regex fits old and new
+  output (keepassxc 2.7.x prints only the version), and a `gh:` template whose latest tag is not a plain version
+  must error (alpha tags, source-only releases).
 
 ## Related
 

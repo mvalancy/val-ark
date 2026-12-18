@@ -1,0 +1,91 @@
+# Val Ark - sticky PR comment with the visual test summary (#487).
+#
+# WHY A SEPARATE workflow_run WORKFLOW: ci.yml deliberately runs on `pull_request` with a
+# read-only token and no secrets, so PR code (including a stranger's fork PR) can never
+# write to the repo. Posting a comment needs `pull-requests: write`. Granting that inside
+# ci.yml would hand a write token to a job that executes PR code. Instead, CI only uploads
+# an artifact, and THIS workflow - which runs from the default branch with its own token -
+# consumes it:
+#   * it never checks out or executes PR code (the only checkout is the default branch,
+#     sparse, for the trusted renderer);
+#   * the artifact is treated as untrusted data: only stats.json is read, and
+#     `visuals.py comment` rebuilds every number and string (bounded, cleaned, escaped);
+#     the artifact's own comment.md is ignored;
+#   * the PR number comes from the GitHub API for the run's head SHA, never from the artifact.
+# Fork PRs get the comment too. NOTE: GitHub only starts a workflow_run workflow from the
+# DEFAULT branch, so this stays dormant until it has been released to main.
+name: CI comment
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+concurrency:
+  group: ci-comment-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  comment:
+    name: Sticky visual summary
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      # Default branch only (a workflow_run checkout is the default branch HEAD): the
+      # trusted renderer. No ref: input, so PR code can never be selected here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: tests/report
+          persist-credentials: false
+
+      - name: Download the visuals artifact (untrusted data)
+        id: dl
+        run: |
+          mkdir -p "$RUNNER_TEMP/in"
+          if gh run download "$RUN_ID" --repo "$REPO" -n valark-ci-visuals -D "$RUNNER_TEMP/in" && [ -s "$RUNNER_TEMP/in/stats.json" ]; then
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "no valark-ci-visuals artifact for run $RUN_ID (CI died before rendering?); nothing to comment"
+          fi
+
+      - name: Find the pull request for this head SHA
+        id: pr
+        if: steps.dl.outputs.ok == '1'
+        run: |
+          PR=$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" \
+                 --jq "[.[] | select(.state==\"open\" and .head.sha==\"$HEAD_SHA\")][0].number // empty")
+          case "$PR" in ''|*[!0-9]*) echo "no open PR with head $HEAD_SHA"; exit 0;; esac
+          echo "number=$PR" >> "$GITHUB_OUTPUT"
+
+      - name: Build the comment (validating renderer, default-branch code)
+        if: steps.pr.outputs.number != ''
+        run: |
+          python3 tests/report/visuals.py comment \
+            --stats "$RUNNER_TEMP/in/stats.json" --run-url "$RUN_URL" --out "$RUNNER_TEMP/comment.md"
+
+      - name: Create or update the sticky comment
+        if: steps.pr.outputs.number != ''
+        env:
+          PR: ${{ steps.pr.outputs.number }}
+        run: |
+          CID=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+                  --jq '.[] | select(.user.login=="github-actions[bot]" and (.body | startswith("<!-- valark-ci-visuals -->"))) | .id' | head -1)
+          if [ -n "$CID" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$CID" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+            echo "updated comment $CID on #$PR"
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+            echo "created a comment on #$PR"
+          fi

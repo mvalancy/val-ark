@@ -5258,8 +5258,9 @@ function renderHealth() {
 
     // How to reach the box: boxAddress()'s pick, the same one the wizard and the recovery
     // card show (#306): <name>.local only when it answers, else the LAN IP + why.
+    // A visitor's access is only {mdns, url:'/'} (accessFor): they already reached the box.
     const acc = _healthData.access;
-    if (acc && acc.url) {
+    if (acc && acc.url && acc.host) {
         html += `<p class="hp-note hp-addr">Open this box at <strong>${esc(acc.url)}</strong>${acc.altUrl ? ` or <strong>${esc(acc.altUrl)}</strong>` : ''}.${acc.mdns ? '' : ` ${esc(acc.host || '')} is unavailable on this box (${esc(acc.reason || 'no mDNS')}).`}${_healthData.fill && _healthData.fill.loopInstalled === false ? ' The 24/7 loop is not installed: run <code>./scripts/loop.sh install 30</code> on the box.' : ''}</p>`;
     }
 

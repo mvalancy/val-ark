@@ -844,6 +844,17 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   `setsid`/`nohup`/`&` a long-lived process from inside a `flock`ed region, close the lock fd on the
   spawn — the flock outlives the locker through the inherited fd.
 
+- <a id="visitor-access-redact"></a>**A visitor's "how to reach the box" is a relative link, nothing more.**
+  #483 coarsened `boxAddress()` for non-admins but still returned the box name, `<name>.local`, an
+  absolute URL (the visitor's own Host header echoed back) and the mDNS failure reason ("avahi (mDNS)
+  is not installed"), so an anonymous `GET /api/setup/state` or `/api/status/health` named the machine
+  and its missing packages. Readers now go through `accessFor(req)`: the admin, and the first-boot
+  wizard before the box is owned, get `boxAddress()` in full; anyone else on a commissioned box gets
+  `{ mdns, url: '/' }`, and `/api/setup/state` drops `name`. The commission reply and the admin-only
+  recovery card still call `boxAddress()` directly (the claimer proved the claim code). The Health page
+  shows its address line only when `access.host` is present. `tests/test-visitor-exposure.sh` seeds a
+  named box with a failed mDNS check and asserts the visitor body never mentions it.
+
 ## Content moderation (Phase 7)
 
 - **A permissive WRAPPER can re-open a fail-closed CORE** (adversarial-review finding, **high**).

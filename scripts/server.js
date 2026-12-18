@@ -1549,7 +1549,9 @@ function handleAPI(req, res, urlPath) {
                 st.safeMode = sm.safeMode; st.safeModeReasons = sm.reasons;
                 // How to reach the box (<name>.local or its LAN IP, #306) + whether filling
                 // has started / the 24/7 loop is installed (Home's "filling" card).
-                st.access = boxAddress(req);
+                st.access = accessFor(req);
+                // The box's name identifies the machine on the network: the admin's to see.
+                if (st.commissioned && !isAdmin(req)) st.name = null;
                 st.fill = firstFillState();
                 // The box's own tools/<platform> folder, so the UI's run commands default to
                 // what this box runs on instead of assuming linux-arm64.
@@ -2360,7 +2362,7 @@ function getHealthDetail(req) {
     } catch (_) {}
     const sm = safeModeState();
     return { verify, heal, events, safeMode: sm.safeMode, safeModeReasons: sm.reasons, repairRunning: repairInFlight(),
-             tailscale: tailscaleMode(), access: boxAddress(req), fill: firstFillState() };
+             tailscale: tailscaleMode(), access: accessFor(req), fill: firstFillState() };
 }
 
 // ---- Tailscale userspace-networking check (#311) ----------------------------
@@ -3270,17 +3272,6 @@ function boxAddress(req) {
         else if (m.label !== label) reason = 'not published yet';
         else reason = m.reason || 'not published yet';
     }
-    // A visitor who isn't the admin gets no LAN IP and no machine host name: only the
-    // published <name>.local, else the address they already used (their Host header).
-    // The first-boot wizard (not commissioned yet) still shows the IP to the claimer.
-    if (!isAdmin(req) && boxCommissioned()) {
-        const used = req?.headers?.host ? `${scheme}://${req.headers.host}/` : null;
-        return {
-            name: s.name || 'valark', label, host: `${label}.local`, mdns: live, canPublish: false, hostLabel: '',
-            localUrl, ip: null, ipUrl: null,
-            url: live ? localUrl : (used || localUrl), altUrl: null, reason,
-        };
-    }
     return {
         name: s.name || 'valark', label, host: `${label}.local`,
         mdns: live,                                   // <label>.local is being announced now
@@ -3291,6 +3282,17 @@ function boxAddress(req) {
         altUrl: live ? ipUrl : null,
         reason,
     };
+}
+
+// What a reader of /api/setup/state and /api/status/health is told about reaching the box.
+// The admin (and the first-boot wizard, before anyone owns the box) gets boxAddress() in
+// full. On a commissioned box a visitor already has an address that works (the one they
+// used), so they get no box name, no <name>.local host, no absolute URL or LAN IP and no
+// mDNS diagnostics ("avahi is not installed"): only a relative link home (#483 follow-up).
+function accessFor(req) {
+    if (isAdmin(req) || !boxCommissioned()) return boxAddress(req);
+    const a = boxAddress(req);
+    return { mdns: a.mdns, url: '/' };
 }
 
 // ---- "Ask Val Ark": the on-box assistant (roadmap Phase 8, slice 1) ----------

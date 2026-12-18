@@ -110,6 +110,11 @@ chooses to merge**. That is the anti‑contamination boundary.
 - **Fork‑PR CI is hardened:** the workflow `GITHUB_TOKEN` is read‑only and can't self‑approve;
   `pull_request` (not `pull_request_target`) means fork code runs with no secrets.
 
+- **Required checks (both branches, re-applied 2026-12-18 after an audit found protection missing):**
+  `Bash validators + Playwright`, `Dependency review`, `Analyze (javascript-typescript)`,
+  `Analyze (python)`, `Analyze (actions)`. Verify with
+  `gh api repos/mvalancy/val-ark/branches/{main,dev}/protection` — never trust this doc alone.
+
 > These are GitHub *settings*, applied once via `gh api repos/mvalancy/val-ark/branches/{main,dev}/protection`.
 > An agent can verify/reapply them from the JSON bodies checked in intent here. "Review" is a
 > **quality step we do ourselves** (run `/code-review` on the diff before merging) — valuable, but

@@ -3424,7 +3424,17 @@ function _askModelTier(rel) {
     if (family) return 1;
     return 2;
 }
+// The catalog-style id of the model Ask runs: its folder under assistant/ or llm/
+// (models/llm/<id>/<file>.gguf), or the file name without .gguf for a loose file.
+function _askModelId(rel) {
+    const parts = String(rel).split(path.sep).filter(Boolean);
+    return parts.length > 1 ? parts[0] : String(parts[0] || '').replace(/\.gguf$/i, '');
+}
+// The one-click "get the helper" download target offered while Ask isn't ready.
+const ASK_GET_MODEL_ID = 'qwen2.5-1.5b-instruct-gguf';
 // Pick the model Ask runs AND the runtime that can run it, or explain why there's none.
+// The ONE selection: GET /api/status/ask and POST /api/ask both call it, so the model
+// status reports is the model an answer uses (#503).
 // assistant/ (curated chat models) first, then llm/; within a folder the best tier, then
 // the smallest file > 10 MB (the floor skips zero-byte/stub ggufs; _isChatGguf skips
 // projectors, embeddings, vocab files and split tails). A ternary quant is only a
@@ -3451,7 +3461,8 @@ function pickAskPair() {
             const c = { path: p, size, bin, tier: _askModelTier(rel) };
             if (!best || c.tier < best.tier || (c.tier === best.tier && size < best.size)) best = c;
         });
-        if (best) return { model: { path: best.path, size: best.size }, bin: best.bin, reason: 'ok', message: '' };
+        if (best) return { model: { path: best.path, size: best.size, id: _askModelId(path.relative(root, best.path)) },
+                           bin: best.bin, reason: 'ok', message: '' };
     }
     if (!llama) {
         return { model: null, bin: null, reason: 'runtime',
@@ -3474,8 +3485,40 @@ function getAskStatus() {
         model: pick.model ? path.basename(pick.model.path) : null,
         reason: pick.reason,
         message: pick.message,
-        modelId: 'qwen2.5-1.5b-instruct-gguf',   // the one-click "get the helper" target
+        // The model in use when ready (same pick as /api/ask, #503); otherwise the
+        // one-click "get the helper" target. getModelId is always that target.
+        modelId: pick.model ? pick.model.id : ASK_GET_MODEL_ID,
+        getModelId: ASK_GET_MODEL_ID,
     };
+}
+// llama.cpp writes its end-of-generation marker to stdout ("[end of text]" from
+// llama-completion; "> EOF by user" from an interactive llama-cli). It is not part of
+// the answer, so it is cut from the stream; a marker split across stdout chunks is
+// held back until it is complete or proven to be ordinary text (#503).
+const ASK_END_MARKERS = ['[end of text]', '> EOF by user'];
+function _askEndFilter() {
+    let held = '', stopped = false;
+    const push = (s) => {
+        if (stopped || !s) return '';
+        held += s;
+        let cut = -1;
+        for (const m of ASK_END_MARKERS) { const i = held.indexOf(m); if (i >= 0 && (cut < 0 || i < cut)) cut = i; }
+        if (cut >= 0) { stopped = true; const out = held.slice(0, cut).replace(/[ \t]+$/, ''); held = ''; return out; }
+        // Hold back the longest tail that could still grow into a marker
+        let keep = 0;
+        for (const m of ASK_END_MARKERS) {
+            for (let k = Math.min(m.length - 1, held.length); k > keep; k--) {
+                if (held.endsWith(m.slice(0, k))) { keep = k; break; }
+            }
+        }
+        // ...and the spaces before it, so a marker's leading space never reaches the answer.
+        while (keep < held.length && /[ \t]/.test(held[held.length - keep - 1])) keep++;
+        const out = held.slice(0, held.length - keep);
+        held = held.slice(held.length - keep);
+        return out;
+    };
+    const end = (s) => { const out = push(s); const rest = stopped ? '' : held; held = ''; return out + rest; };
+    return { push, end };
 }
 // Strip control chars (keep tab/newline) and hard-cap length. Defence in depth — the
 // value is spawned as a single argv element regardless, never through a shell.
@@ -3546,7 +3589,7 @@ function handleAsk(req, res, body) {
     if (process.env.VALARK_TEST_NO_SPAWN === '1') {
         startSSE();
         sse('token', { t: 'Test mode — the assistant is wired up (stubbed answer, no model was run).' });
-        sse('done', { model: path.basename(model.path), ms: 0, stub: true });
+        sse('done', { model: path.basename(model.path), modelId: model.id, ms: 0, stub: true });
         return res.end();
     }
 
@@ -3581,15 +3624,16 @@ function handleAsk(req, res, body) {
     const { StringDecoder } = require('string_decoder');
     const dec = new StringDecoder('utf8');
     let wrote = 0, said = false, finished = false;
+    const marks = _askEndFilter();
+    const emit = (s) => { if (s) { if (/\S/.test(s)) said = true; sse('token', { t: s }); } };
     const finish = (ev, data) => {
         if (finished) return; finished = true;
         clearTimeout(killer);
         try { child.kill('SIGKILL'); } catch (_) {}
         release();
-        const tail = dec.end();
-        if (tail) sse('token', { t: tail });
+        emit(marks.end(dec.end()));
         if (ev) sse(ev, data || {});
-        sse('done', { model: path.basename(model.path), ms: Date.now() - t0 });
+        sse('done', { model: path.basename(model.path), modelId: model.id, ms: Date.now() - t0 });
         try { res.end(); } catch (_) {}
     };
     const killer = setTimeout(() => {
@@ -3600,8 +3644,7 @@ function handleAsk(req, res, body) {
     child.stdout.on('data', (d) => {
         wrote += d.length;
         if (wrote > ASK_MAX_ANSWER_BYTES) return finish('error', { message: 'Answer truncated (too long).' });
-        const s = dec.write(d);
-        if (s) { if (/\S/.test(s)) said = true; sse('token', { t: s }); }
+        emit(marks.push(dec.write(d)));
     });
     child.on('error', () => {
         // Headers already flushed (SSE), so signal via a stream frame, not a status code.
@@ -3610,10 +3653,10 @@ function handleAsk(req, res, body) {
     });
     // The runtime exited without a word (a model it can't run, a crash on load): say so,
     // never a bare `done` that leaves the asker staring at nothing.
-    child.on('close', (code) => finish(said ? null : 'error', said ? null : {
+    child.on('close', (code) => { emit(marks.end(dec.end())); finish(said ? null : 'error', said ? null : {
         message: `The assistant produced no answer: the model (${path.basename(model.path)}) didn’t run on this box’s AI runtime`
             + (code ? ` (exit ${code})` : '') + '. The admin may need a different model.',
-    }));
+    }); });
     // Client vanished mid-answer → SIGKILL the child and free the admission slot NOW.
     // Bind to res ('close'), NOT req: handleAsk runs inside readBody(req).then(...), so
     // the request body is already fully drained and req's 'close' has ALREADY fired at

@@ -1095,6 +1095,16 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   the later parts of a split gguf; with none left, `/api/status/ask` says `reason: model` (not ready)
   rather than running a file that can't answer. `tests/test-ask-api.sh` plants all four next to a chat
   model and on a projector-only box.
+- <a id="ask-consistency-503"></a>**Status, answer and card must tell one story (#503).** Three slips showed
+  at once on a live box: (1) `.ask-note{display:flex}` overrode the `hidden` attribute (an author
+  `display` beats the user-agent `[hidden]{display:none}`), so "The AI helper isn't downloaded yet."
+  sat under every working answer. Any class that sets `display` on an element toggled with `hidden`
+  needs its own `.x[hidden]{display:none}`. (2) `llama-completion` prints `[end of text]` on stdout at
+  end of generation, and Ask streamed stdout verbatim; `_askEndFilter()` cuts the marker and holds
+  back a tail that could still become one, so a marker split across chunks is cut too. (3)
+  `/api/status/ask` returned a hard-coded download target as `modelId`, so it named a model the
+  answer never used. `modelId` now comes from the same `pickAskPair()` call as `/api/ask` (the
+  `done` frame carries it too); the "Get the helper" target is `getModelId`.
 - **Client‑disconnect cleanup for a streaming response whose body was read first MUST bind to
   `res.on('close')`, NOT `req.on('close')`.** `handleAsk` runs inside `readBody(req).then(...)`, so
   by the time it attaches listeners the request body is fully drained and `req`'s `'close'` has

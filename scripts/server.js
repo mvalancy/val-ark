@@ -957,12 +957,12 @@ async function getPackages() {
 // whole web server for every client while it ran). `du -sb` is native/fast; no
 // shell. The repo trees (content/, tools/, …) are SYMLINKS onto the data disk
 // and du measures a symlink as ~0 bytes, so resolve to the real target first.
-function duAsync(dir) {
+function duAsync(dir, timeoutMs = 120000) {
     return new Promise((resolve) => {
         let real;
         try { if (!fs.existsSync(dir)) return resolve(0); real = fs.realpathSync(dir); }
         catch { return resolve(0); }
-        execFile('du', ['-sb', real], { timeout: 120000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+        execFile('du', ['-sb', real], { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
             // A walk that failed or timed out is unknown (null), not empty: the total
             // must not silently leave out a tree it couldn't size.
             if (err) return resolve(null);
@@ -975,11 +975,31 @@ function duAsync(dir) {
 // library (usually the biggest slice) instead of a hardcoded models-only guess.
 // Computed in the background and cached; requests get the cached value instantly
 // and never wait on (or block during) the walk.
+//
+// A big library on a slow disk array (tens of TB of models on spinning disks) can
+// take longer to size than any one du may run, so a single timed-out du left the
+// category out for good ("at least 6 TB measured" beside 58 TB used). The walk now
+// converges instead (#510):
+//  - each tree is a "unit"; a unit whose du times out is SPLIT into its loose files
+//    (stat sizes) plus one unit per child folder, down to STORAGE_SPLIT_DEPTH, and
+//    stays split on later passes, so every pass makes progress on smaller pieces;
+//  - every complete unit figure is persisted (atomic tmp+rename) in
+//    state/storage-measure.json, so a restart or a timed-out pass falls back to the
+//    last complete figure, served with its measuredAt and age (stale: true when this
+//    pass could not re-measure it) instead of dropping the category;
+//  - `incomplete` lists only a tree that has never had a complete figure.
 let _storageCache = { data: null, timestamp: 0 };
 let _storageComputing = null;
+let _storageSavedAt = 0;
 const STORAGE_CACHE_TTL = 1800000; // 30 min — the tools tree (~45k files) is slow to du over FUSE; storage moves slowly, so re-walk rarely
-async function computeStorage() {
-    const defs = [
+const STORAGE_MEASURE_FILE = path.join(STATE_DIR, 'storage-measure.json');
+const STORAGE_SPLIT_DEPTH = 3;     // a tree, its children, grandchildren, great-grandchildren
+function _storageUnitTimeoutMs() {
+    const s = Number(cfg('VALARK_STORAGE_DU_TIMEOUT_S', '900'));   // per unit, background only
+    return (Number.isFinite(s) && s > 0 ? s : 900) * 1000;
+}
+function _storageDefs() {
+    return [
         { key: 'zim',        label: 'Wikipedia & ZIM Content', color: '#4da6ff', dir: path.join(ROOT, 'content') },
         { key: 'models',     label: 'AI Models',               color: '#a78bfa', dir: MODEL_ROOT },
         { key: 'tools',      label: 'Software & Tools',        color: '#4ade80', dir: path.join(ROOT, 'tools') },
@@ -987,28 +1007,109 @@ async function computeStorage() {
         { key: 'sources',    label: 'Source Code',             color: '#f472b6', dir: path.join(ROOT, 'sources') },
         { key: 'devstack',   label: 'Developer Stack',         color: '#22d3ee', dir: DEVSTACK_DIR },
     ];
+}
+// { units: { "<key>" or "<key>/<child>/…": { bytes, at, split? } }, categories: { key: { bytes, at } } }
+function _loadStorageMeasure() {
+    try {
+        const j = JSON.parse(fs.readFileSync(STORAGE_MEASURE_FILE, 'utf8'));
+        if (j && typeof j === 'object') return { units: j.units || {}, categories: j.categories || {} };
+    } catch (_) { /* none yet or unreadable: start empty */ }
+    return { units: {}, categories: {} };
+}
+function _saveStorageMeasure(m) {
+    try {
+        const tmp = STORAGE_MEASURE_FILE + '.tmp';
+        fs.writeFileSync(tmp, JSON.stringify(m));
+        fs.renameSync(tmp, STORAGE_MEASURE_FILE);
+    } catch (_) { /* read-only/absent state dir: keep the figures in memory only */ }
+}
+// Size one unit. Returns { bytes, at, stale } (the oldest part's time, stale when any
+// part is a previous pass's figure) or null when it has never been fully measured.
+async function _measureUnit(m, key, dir, depth, timeoutMs) {
+    const prev = m.units[key];
+    if (!(prev && prev.split)) {
+        const b = await duAsync(dir, timeoutMs);
+        if (b !== null) {
+            const at = Date.now();
+            m.units[key] = { bytes: b, at };
+            // A whole figure supersedes any finer pieces left from an earlier split.
+            for (const k of Object.keys(m.units)) if (k.startsWith(key + '/')) delete m.units[k];
+            // Keep progress across a restart mid-walk (at most one write a minute).
+            if (at - _storageSavedAt > 60000) { _storageSavedAt = at; _saveStorageMeasure(m); }
+            return { bytes: b, at, stale: false };
+        }
+        if (depth >= STORAGE_SPLIT_DEPTH) return prev ? { bytes: prev.bytes, at: prev.at, stale: true } : null;
+        m.units[key] = { ...(prev || {}), split: true };    // too big for one du: size its parts from now on
+    }
+    let real;
+    try { real = await fs.promises.realpath(dir); } catch (_) { return { bytes: 0, at: Date.now(), stale: false }; }
+    let ents;
+    try { ents = await fs.promises.readdir(real, { withFileTypes: true }); }
+    catch (_) { return prev && typeof prev.bytes === 'number' ? { bytes: prev.bytes, at: prev.at, stale: true } : null; }
+    let bytes = 0, at = Infinity, stale = false, missing = false;   // at: the oldest part's time
+    for (const e of ents) {
+        const full = path.join(real, e.name);
+        if (e.isSymbolicLink()) continue;                   // du -s never follows a link below its root
+        if (e.isDirectory()) {
+            const r = await _measureUnit(m, key + '/' + e.name, full, depth + 1, timeoutMs);
+            if (!r) { missing = true; continue; }
+            bytes += r.bytes; if (r.at < at) at = r.at; if (r.stale) stale = true;
+        } else {
+            try { bytes += (await fs.promises.lstat(full)).size; } catch (_) {}
+        }
+    }
+    if (missing) return prev && typeof prev.bytes === 'number' ? { bytes: prev.bytes, at: prev.at, stale: true } : null;
+    return { bytes, at: Number.isFinite(at) ? at : Date.now(), stale };
+}
+function _storageView(m, fresh, measuring) {
     const categories = [], incomplete = [];
-    for (const d of defs) {
-        const bytes = await duAsync(d.dir);     // one at a time: kind to the FUSE mount
-        if (bytes === null) incomplete.push(d.label);
-        else if (bytes > 0) categories.push({ key: d.key, label: d.label, color: d.color, bytes });
+    for (const d of _storageDefs()) {
+        const r = fresh[d.key] || (m.categories[d.key] ? { ...m.categories[d.key], stale: true } : null);
+        if (!r) { incomplete.push(d.label); continue; }
+        if (r.bytes > 0) categories.push({ key: d.key, label: d.label, color: d.color, bytes: r.bytes,
+                                          measuredAt: new Date(r.at).toISOString(), stale: !!r.stale });
     }
     const zimCount = readdirSafe(path.join(ROOT, 'content', 'zim')).filter(f => f.endsWith('.zim')).length;
     const total = categories.reduce((s, c) => s + c.bytes, 0);
-    const data = { categories, total, zimCount, incomplete, disk: getDiskStatus() };
+    return { categories, total, zimCount, incomplete, measuring, disk: getDiskStatus() };
+}
+async function computeStorage() {
+    const m = _loadStorageMeasure();
+    const timeoutMs = _storageUnitTimeoutMs();
+    const fresh = {};
+    for (const d of _storageDefs()) {
+        // One at a time (kind to the FUSE mount); publish after each tree so the quick
+        // ones show while a big one is still being walked.
+        const r = await _measureUnit(m, d.key, d.dir, 0, timeoutMs);
+        if (r) {
+            fresh[d.key] = r;
+            if (!r.stale) m.categories[d.key] = { bytes: r.bytes, at: r.at };
+        }
+        _saveStorageMeasure(m);
+        _storageCache = { data: _storageView(m, fresh, true), timestamp: Date.now() };
+    }
+    const data = _storageView(m, fresh, false);
     _storageCache = { data, timestamp: Date.now() };
     return data;
 }
 function getStorageStatus() {
     const now = Date.now();
-    const fresh = _storageCache.data && (now - _storageCache.timestamp) < STORAGE_CACHE_TTL;
+    // First call after a start: serve the last complete figures from disk at once.
+    if (!_storageCache.data) {
+        const m = _loadStorageMeasure();
+        if (Object.keys(m.categories).length) _storageCache = { data: _storageView(m, {}, true), timestamp: 0 };
+    }
+    const fresh = _storageCache.timestamp && (now - _storageCache.timestamp) < STORAGE_CACHE_TTL;
     if (!fresh && !_storageComputing) {
         _storageComputing = computeStorage().catch(() => null).finally(() => { _storageComputing = null; });
     }
     // Never block a request on the walk: serve cached data if we have it, else a
     // lightweight "computing" placeholder (the UI shows its static estimate until
-    // real numbers land, then refines).
-    return _storageCache.data || { categories: [], total: 0, zimCount: 0, disk: getDiskStatus(), computing: true };
+    // real numbers land, then refines). ageS lets the UI say how old each figure is.
+    const d = _storageCache.data;
+    if (!d) return { categories: [], total: 0, zimCount: 0, disk: getDiskStatus(), computing: true };
+    return { ...d, measuring: !!_storageComputing,
+             categories: d.categories.map(c => ({ ...c, ageS: Math.max(0, Math.round((now - Date.parse(c.measuredAt)) / 1000)) })) };
 }
 
 // The developer stack for Library ▸ Developer stack (#397): every data/dev-stack.tsv row

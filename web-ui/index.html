@@ -4036,7 +4036,11 @@ async function keepHealthy247(btn) {
 // that POSTs to /api/ask and streams the box's own AI answer back (offline). Starts
 // disabled; initAskCard() enables it once /api/status/ask reports a runtime + model,
 // or shows a one-click "get the helper" affordance when the model isn't downloaded yet.
+// The card is rebuilt on every Home re-render (a Kiwix/status refresh repaints the whole
+// page), so the typed question, the answer and the busy button are drawn from _ask, not
+// from the old DOM: only a new question replaces an answer.
 function renderAskCard() {
+    const busy = _askBusy;
     return `<section class="ask-card" aria-labelledby="ask-h">
         <div class="ask-head">
             <span class="ask-ic" aria-hidden="true">💬</span>
@@ -4046,10 +4050,10 @@ function renderAskCard() {
             </div>
         </div>
         <form class="ask-row" id="askForm" autocomplete="off">
-            <input type="text" id="askInput" class="ask-input" placeholder="e.g. How do I add a disk?" aria-label="Ask Val Ark a question" maxlength="2000" disabled>
-            <button type="submit" class="ask-btn" id="askBtn" disabled>Ask</button>
+            <input type="text" id="askInput" class="ask-input" placeholder="e.g. How do I add a disk?" aria-label="Ask Val Ark a question" maxlength="2000" value="${escAttr(_ask.q)}" disabled>
+            <button type="submit" class="ask-btn" id="askBtn" disabled>${busy ? '<span class="spinner"></span> Thinking…' : 'Ask'}</button>
         </form>
-        <div class="ask-answer soft" id="askAnswer" role="status" aria-live="polite" hidden></div>
+        <div class="${escAttr(_ask.cls)}" id="askAnswer" role="status" aria-live="polite"${_ask.shown ? '' : ' hidden'}>${esc(_ask.text)}</div>
         <div class="ask-note" id="askGet" hidden>
             <span id="askGetMsg">The AI helper isn’t downloaded yet.</span>
             <button class="ask-getbtn" id="askGetBtn" type="button" data-id="qwen2.5-1.5b-instruct-gguf">Get the helper</button>
@@ -4059,12 +4063,28 @@ function renderAskCard() {
 
 let _askBusy = false;
 let _askAnswered = false;   // a real answer streamed on this page (#503)
+// What the Ask card shows, kept outside the DOM so a re-render redraws it (see renderAskCard).
+const _ask = { q: '', cls: 'ask-answer soft', text: '', shown: false };
+// Set the answer box: the state first, then whichever #askAnswer is on screen right now
+// (a stream that started before a re-render keeps writing into the new card).
+function _askShow(cls, text) {
+    _ask.cls = cls; _ask.text = text; _ask.shown = true;
+    const a = document.getElementById('askAnswer');
+    if (a) { a.hidden = false; a.className = cls; a.textContent = text; }   // textContent = XSS-safe
+}
+function _askHide() {
+    _ask.cls = 'ask-answer soft'; _ask.text = ''; _ask.shown = false;
+    const a = document.getElementById('askAnswer');
+    if (a) { a.hidden = true; a.className = _ask.cls; a.textContent = ''; }
+}
 // Wire the Home ask card once per render (idempotent) + fetch readiness.
 async function initAskCard() {
     const form = document.getElementById('askForm');
     if (!form || form.dataset.wired) return;
     form.dataset.wired = '1';
     form.addEventListener('submit', (e) => { e.preventDefault(); askSubmit(); });
+    const inp = document.getElementById('askInput');
+    if (inp) inp.addEventListener('input', () => { _ask.q = inp.value; });
     const getBtn = document.getElementById('askGetBtn');
     if (getBtn) getBtn.addEventListener('click', () => triggerRequest('model', getBtn.dataset.id || 'qwen2.5-1.5b-instruct-gguf', getBtn));
     try {
@@ -4085,15 +4105,14 @@ function applyAskReady(d) {
     // not-ready status must not put "isn't downloaded yet" under it (#503).
     if (d && !d.ready && _askAnswered) return;
     if (d && d.ready) {
-        input.disabled = false; btn.disabled = false;
+        input.disabled = false; btn.disabled = _askBusy;
         if (get) get.hidden = true;
         if (sub) sub.textContent = 'Ask this box anything — it answers on its own AI, fully offline.';
     } else {
         input.disabled = true; btn.disabled = true;
         // One state at a time: a not-ready helper never sits beside a "Thinking…" answer.
-        const ans = document.getElementById('askAnswer');
-        if (ans && ans.classList.contains('thinking')) { ans.hidden = true; ans.className = 'ask-answer soft'; }
-        if (btn.dataset.o) btn.textContent = btn.dataset.o;
+        if (_ask.shown && _ask.cls === 'ask-answer thinking') _askHide();
+        if (!_askBusy) btn.textContent = 'Ask';
         if (get) {
             get.hidden = false;
             if (getBtn && d && (d.getModelId || d.modelId)) getBtn.dataset.id = d.getModelId || d.modelId;
@@ -4117,9 +4136,10 @@ function _parseSSEFrame(frame) {
     let parsed = null; if (data) { try { parsed = JSON.parse(data); } catch (_) {} }
     return { event, data: parsed };
 }
-function _askFinish(btn) {
+function _askFinish() {
     _askBusy = false;
-    if (btn) { btn.disabled = false; btn.textContent = btn.dataset.o || 'Ask'; }
+    const btn = document.getElementById('askBtn');   // the card on screen now, not the one we started in
+    if (btn) { btn.disabled = false; btn.textContent = 'Ask'; }
 }
 // POST the question and render the streamed answer. ALL output goes through
 // textContent (auto-escaped) — a token like "<script>" renders as literal text, never runs.
@@ -4131,25 +4151,24 @@ async function askSubmit() {
     if (!input || !btn || !ans) return;
     const q = (input.value || '').trim();
     if (!q) { input.focus(); return; }
-    _askBusy = true;
+    _askBusy = true; _ask.q = input.value;
     const getNote = document.getElementById('askGet'); if (getNote) getNote.hidden = true;
-    btn.dataset.o = btn.textContent; btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Thinking…';
-    ans.hidden = false; ans.className = 'ask-answer thinking';
-    ans.textContent = 'Thinking — this can take a minute on this box…';
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Thinking…';
+    _askShow('ask-answer thinking', 'Thinking — this can take a minute on this box…');
     let acc = '', gotToken = false;
     try {
         const resp = await fetch('/api/ask', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ question: q, context: 'page ' + (location.hash || '#/') }),
         });
-        if (resp.status === 401) { _askFinish(btn); if (typeof signIn === 'function') signIn('Sign in to ask Val Ark.'); return; }
+        if (resp.status === 401) { _askFinish(); if (typeof signIn === 'function') signIn('Sign in to ask Val Ark.'); return; }
         if (resp.status === 503) {
             let d = {}; try { d = await resp.json(); } catch (_) {}
-            ans.className = 'ask-answer soft'; ans.textContent = (d && d.message) || 'The assistant is busy — please try again in a moment.';
-            _askFinish(btn); return;
+            _askShow('ask-answer soft', (d && d.message) || 'The assistant is busy — please try again in a moment.');
+            _askFinish(); return;
         }
         if (!resp.body || !resp.body.getReader) {   // no stream support → best-effort text
-            ans.className = 'ask-answer'; ans.textContent = await resp.text(); _askFinish(btn); return;
+            _askShow('ask-answer', await resp.text()); _askFinish(); return;
         }
         const reader = resp.body.getReader();
         const dec = new TextDecoder();
@@ -4164,13 +4183,12 @@ async function askSubmit() {
                 const ev = _parseSSEFrame(frame);
                 if (ev.event === 'token' && ev.data && typeof ev.data.t === 'string') {
                     if (!gotToken) {
-                        gotToken = true; _askAnswered = true; ans.className = 'ask-answer'; ans.textContent = '';
+                        gotToken = true; _askAnswered = true; _askShow('ask-answer', '');
                         const g = document.getElementById('askGet'); if (g) g.hidden = true;
                     }
-                    acc += ev.data.t; ans.textContent = acc;           // textContent = XSS-safe
+                    acc += ev.data.t; _askShow('ask-answer', acc);
                 } else if (ev.event === 'soft') {
-                    ans.className = 'ask-answer soft';
-                    ans.textContent = (ev.data && ev.data.message) || 'The assistant isn’t available yet.';
+                    _askShow('ask-answer soft', (ev.data && ev.data.message) || 'The assistant isn’t available yet.');
                     // No runtime/model after all: show the matching "get the helper" state too.
                     if (ev.data && (ev.data.reason === 'runtime' || ev.data.reason === 'model')) {
                         const g = document.getElementById('askGet'), gm = document.getElementById('askGetMsg');
@@ -4180,21 +4198,17 @@ async function askSubmit() {
                             : 'The AI helper isn’t downloaded yet.');
                     }
                 } else if (ev.event === 'error' && !gotToken) {
-                    ans.className = 'ask-answer soft';
-                    ans.textContent = (ev.data && ev.data.message) || 'The assistant had a problem.';
+                    _askShow('ask-answer soft', (ev.data && ev.data.message) || 'The assistant had a problem.');
                 }
             }
         }
-        if (gotToken && !acc.trim()) ans.textContent = '(No answer — try rephrasing your question.)';
+        if (gotToken && !acc.trim()) _askShow('ask-answer', '(No answer — try rephrasing your question.)');
         // The stream ended with no token and no soft/error frame: never leave "Thinking…" up.
-        if (!gotToken && ans.classList.contains('thinking')) {
-            ans.className = 'ask-answer soft'; ans.textContent = '(No answer — try rephrasing your question.)';
-        }
+        if (!gotToken && _ask.cls === 'ask-answer thinking') _askShow('ask-answer soft', '(No answer — try rephrasing your question.)');
     } catch (e) {
-        ans.className = 'ask-answer soft';
-        ans.textContent = 'Could not reach the assistant: ' + ((e && e.message) || 'network error');
+        _askShow('ask-answer soft', 'Could not reach the assistant: ' + ((e && e.message) || 'network error'));
     }
-    _askFinish(btn);
+    _askFinish();
 }
 
 // The admin console: one Settings list (Basic by default, Expert reveals the rest).

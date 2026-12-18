@@ -1145,6 +1145,14 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   (`pgrep -f HOLDME` empty) **and** a subsequent ask is not 503 (slot freed). That assertion fails
   against the `req.on('close')` build and passes with the `res.on('close')` fix — the coverage gap that
   let the bug ship was that no test exercised a mid‑stream disconnect.
+- <a id="ask-card-survives-rerender"></a>**Home is re-rendered wholesale; the Ask card's state must live
+  outside the DOM (#524).** Any status change (Kiwix "starting" → running, the banner, a poll) calls
+  `router()`, which rebuilds Home from template strings, so the answer box came back hidden and the input
+  empty ~5 s after an answer. The card now draws the question, answer and busy button from `_ask` /
+  `_askBusy`, the input's `input` event keeps `_ask.q`, and every write goes through `_askShow()`, which
+  updates the state and whichever `#askAnswer` is on screen (a stream started before a re-render keeps
+  writing into the new card). Never hold an element reference across an `await` in page code that a
+  re-render can replace. `tests/screenshots/specs/ask-persist.spec.ts` answers, flips the status, re-renders.
 
 ## Server path safety (#101)
 

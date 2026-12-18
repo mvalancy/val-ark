@@ -142,28 +142,42 @@ _build_ngircd() {
     fi
 }
 
+# A production build of the web client: The Lounge's webpack config builds in
+# development mode unless NODE_ENV=production, and a development build shows every
+# visitor a "DEVELOPER" badge in the sidebar. This marker says the client in public/
+# was built for production; a build without it (an older box) is rebuilt once.
+THELOUNGE_PROD_MARK=".valark-production-build"
 _build_thelounge() {
     [ -f "${THELOUNGE_SRC}/index.js" ] || [ -f "${THELOUNGE_SRC}/package.json" ] \
         || { err "The Lounge source missing at ${THELOUNGE_SRC} (run scripts/tools/chat.sh)"; return 1; }
-    # Already built? dist/ (or public/) present means yarn build ran.
-    [ -d "${THELOUNGE_SRC}/public" ] && [ -d "${THELOUNGE_SRC}/node_modules" ] && return 0
+    # Already built for production? public/ + node_modules/ + the marker.
+    [ -d "${THELOUNGE_SRC}/public" ] && [ -d "${THELOUNGE_SRC}/node_modules" ] \
+        && [ -f "${THELOUNGE_SRC}/${THELOUNGE_PROD_MARK}" ] && return 0
 
     local node; node="$(_chat_node)"
     [ -n "$node" ] || { err "node not found; The Lounge needs Node 18+"; return 1; }
     local nodedir; nodedir="$(dirname "$node")"
+    local tool=npm
+    PATH="${nodedir}:$PATH" sh -c 'command -v yarn >/dev/null 2>&1' && tool=yarn
 
-    log "Building The Lounge from ${THELOUNGE_SRC} (one-time; needs network the FIRST time only)..."
-    if PATH="${nodedir}:$PATH" sh -c 'command -v yarn >/dev/null 2>&1'; then
-        ( cd "$THELOUNGE_SRC" && PATH="${nodedir}:$PATH" yarn install >"${LOG_DIR_CHAT}/thelounge-build.log" 2>&1 \
-            && PATH="${nodedir}:$PATH" yarn build >>"${LOG_DIR_CHAT}/thelounge-build.log" 2>&1 )
-    else
-        # --legacy-peer-deps: The Lounge has an internal peer-dep mismatch
-        # (@textcomplete/core) that strict npm (v7+) refuses; yarn and older npm
-        # tolerated it. This accepts the upstream-intended resolution.
-        ( cd "$THELOUNGE_SRC" && PATH="${nodedir}:$PATH" npm install --legacy-peer-deps >"${LOG_DIR_CHAT}/thelounge-build.log" 2>&1 \
-            && PATH="${nodedir}:$PATH" npm run build >>"${LOG_DIR_CHAT}/thelounge-build.log" 2>&1 )
+    # Dependencies: only when missing (a rebuild of an older dev build stays offline).
+    # NOT with NODE_ENV=production: that would skip webpack and the other devDependencies.
+    if [ ! -d "${THELOUNGE_SRC}/node_modules" ]; then
+        log "Installing The Lounge dependencies in ${THELOUNGE_SRC} (one-time; needs network the FIRST time only)..."
+        if [ "$tool" = yarn ]; then
+            ( cd "$THELOUNGE_SRC" && PATH="${nodedir}:$PATH" yarn install >"${LOG_DIR_CHAT}/thelounge-build.log" 2>&1 ) || true
+        else
+            # --legacy-peer-deps: The Lounge has an internal peer-dep mismatch
+            # (@textcomplete/core) that strict npm (v7+) refuses; yarn and older npm
+            # tolerated it. This accepts the upstream-intended resolution.
+            ( cd "$THELOUNGE_SRC" && PATH="${nodedir}:$PATH" npm install --legacy-peer-deps >"${LOG_DIR_CHAT}/thelounge-build.log" 2>&1 ) || true
+        fi
     fi
-    if [ -d "${THELOUNGE_SRC}/public" ]; then
+    log "Building The Lounge web client for production..."
+    rm -f "${THELOUNGE_SRC}/${THELOUNGE_PROD_MARK}"
+    if ( cd "$THELOUNGE_SRC" && NODE_ENV=production PATH="${nodedir}:$PATH" "$tool" run build >>"${LOG_DIR_CHAT}/thelounge-build.log" 2>&1 ) \
+        && [ -d "${THELOUNGE_SRC}/public" ]; then
+        : > "${THELOUNGE_SRC}/${THELOUNGE_PROD_MARK}"
         log "The Lounge built."
     else
         warn "The Lounge build incomplete; see ${LOG_DIR_CHAT}/thelounge-build.log"
@@ -363,6 +377,14 @@ cmd_start() {
     fi
 
     # --- The Lounge (web UI) --------------------------------------------------
+    # Running on a development build (from before the production marker)? Rebuild it
+    # for production and restart it once, so visitors stop seeing the DEVELOPER badge.
+    if _lounge_up && [ ! -f "${THELOUNGE_SRC}/${THELOUNGE_PROD_MARK}" ] && _is_running "$THELOUNGE_PID" \
+        && _build_thelounge; then
+        log "Restarting The Lounge on its production build..."
+        kill "$(cat "$THELOUNGE_PID")" 2>/dev/null
+        local i; for i in 1 2 3 4 5 6 7 8 9 10; do _lounge_up || break; sleep 1; done
+    fi
     if _lounge_up; then
         log "The Lounge already running (127.0.0.1:${WEB_PORT})."
     else
@@ -380,7 +402,7 @@ cmd_start() {
         # 8>&- : don't leak the loop's run_locked loop.lock fd (fd 8) into the daemon
         # (would hold the flock forever); it does not change $! (The Lounge's pid).
         ( cd "$THELOUNGE_SRC" \
-            && THELOUNGE_HOME="$THELOUNGE_HOME" PATH="${nodedir}:$PATH" \
+            && THELOUNGE_HOME="$THELOUNGE_HOME" NODE_ENV=production PATH="${nodedir}:$PATH" \
                nohup "$node" index.js start >"${LOG_DIR_CHAT}/thelounge.out" 2>&1 </dev/null 8>&- &
             echo $! > "$THELOUNGE_PID" )
         disown 2>/dev/null || true

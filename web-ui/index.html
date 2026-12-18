@@ -2905,7 +2905,8 @@ const MODEL_PATHS = {
             macos: './models/stt/whisper-ggml/ggml-<model>.bin',
             windows: '.\\models\\stt\\whisper-ggml\\ggml-<model>.bin'
         },
-        env: 'Download with ./models/download-ggml-model.sh'
+        env: 'Download with ./models/download-ggml-model.sh',
+        visitorEnv: 'Get whisper models from Library ▸ Models on this box.'
     },
     'Piper TTS': {
         desc: 'Each voice needs TWO files: .onnx + .onnx.json',
@@ -3555,7 +3556,7 @@ function showDownloadError(path, el) {
     if (!existing) {
         existing = document.createElement('div');
         existing.className = 'dl-missing-msg';
-        existing.innerHTML = `<strong>File not yet available:</strong> <code>${esc(path)}</code><br>It is not mirrored on this Ark yet. Use the <b>Mirror</b> button on this page (tools), or <code>scripts/download-models.sh</code> (models), to fetch it.`;
+        existing.innerHTML = `<strong>File not yet available:</strong> <code>${esc(path)}</code><br>It is not mirrored on this Ark yet.${requestsLocked() ? '' : ' Use the <b>Mirror</b> button on this page (tools), or <code>scripts/download-models.sh</code> (models), to fetch it.'}`;
         msg.appendChild(existing);
         setTimeout(() => existing.remove(), 8000);
     }
@@ -4010,7 +4011,7 @@ function renderFillCard() {
             <div style="flex:1;min-width:14rem">
                 <strong class="fill-card-h">${head}</strong>
                 <p style="margin:.25rem 0 .4rem;color:var(--text-muted,#8a8f98)">${sub}</p>
-                <p style="margin:0;font-size:.88em;color:var(--text-muted,#8a8f98)">To make it permanent, ${btn ? 'press the button or ' : ''}run <code>./scripts/loop.sh install 30</code> on the box (an @reboot + every-30-minutes cron entry).</p>
+                ${admin ? `<p style="margin:0;font-size:.88em;color:var(--text-muted,#8a8f98)">To make it permanent, ${btn ? 'press the button or ' : ''}run <code>./scripts/loop.sh install 30</code> on the box (an @reboot + every-30-minutes cron entry).</p>` : ''}
             </div>
             ${btn}
         </div>
@@ -4240,7 +4241,7 @@ function renderSettings() {
     html += '</div>';
     // Storage detail is the most-used control — surface the live breakdown inline.
     html += `<div id="storage" class="detail-section" style="margin-top:1.5rem"><h2>Storage</h2>${renderStorageBreakdown()}
-        <p style="color:var(--text-muted);font-size:.9em">Val Ark keeps itself under its footprint cap and evicts the lowest-priority content when it needs room. Change the cap in <code>.env</code> (<code>VALARK_MAX_GB</code>) — a slider is coming to Advanced.</p></div>`;
+        <p style="color:var(--text-muted);font-size:.9em">Val Ark keeps itself under its footprint cap and evicts the lowest-priority content when it needs room. ${showOpHowTo() ? 'Change the cap in <code>.env</code> (<code>VALARK_MAX_GB</code>) — a slider is coming to Advanced.' : 'The host sets the cap.'}</p></div>`;
     // Who can use Val Ark? — the Use Mode picker (#303). Admin-only on the server
     // (ADMIN_ONLY_POSTS); the gated modes stay disabled until an admin passcode exists.
     html += _SETUP_CSS + renderUseModeSection() + renderRequestsSection();
@@ -4257,9 +4258,9 @@ function renderSettings() {
     // Update: the Expert tile's scroll target. One-click update with rollback is
     // roadmap work — until it lands, this documents how updates actually happen.
     html += `<div id="update" class="detail-section" style="margin-top:1.5rem"><h2>Update</h2>
-        <p>Mirrored tools refresh to the latest upstream automatically — the self-heal loop re-mirrors them weekly (<code>VALARK_TOOL_REFRESH_DAYS</code> in <code>.env</code>). To update Val Ark itself, from the box:</p>
+        ${showOpHowTo() ? `<p>Mirrored tools refresh to the latest upstream automatically — the self-heal loop re-mirrors them weekly (<code>VALARK_TOOL_REFRESH_DAYS</code> in <code>.env</code>). To update Val Ark itself, from the box:</p>
         <div class="code-block" onclick="copyText(this)"><span class="copy-hint">copy</span>git pull                       # update Val Ark itself (run in the repo)</div>
-        <div class="code-block" onclick="copyText(this)"><span class="copy-hint">copy</span>scripts/loop.sh once           # apply: repair, refresh &amp; verify now</div>
+        <div class="code-block" onclick="copyText(this)"><span class="copy-hint">copy</span>scripts/loop.sh once           # apply: repair, refresh &amp; verify now</div>` : '<p>Mirrored tools refresh to the latest upstream automatically every week. The host updates Val Ark itself.</p>'}
         <p style="color:var(--text-muted);font-size:.9em">One-click update with rollback is coming; until then updates never touch your Library or models.</p></div>`;
     html += `<div id="about" class="detail-section" style="margin-top:1.5rem"><h2>About &amp; Rescue</h2>
         <p>Val Ark — offline-first knowledge &amp; AI appliance. Forgot the admin passcode or need to start over? It’s always recoverable.</p>
@@ -4293,7 +4294,7 @@ function renderActivity() {
         html += '<p class="activity-empty" id="dlq">Nothing downloading right now — all quiet. Content you request appears here with live progress, and picks up where it left off after a power loss.</p>';
     }
     html += `<h2 style="margin-top:1.5rem">Events</h2>
-        <p class="activity-empty">The self-heal loop keeps services running and repairs itself in the background. See what it checked and fixed — with one-click repairs — on the <a href="#/health">Health &amp; Repairs</a> page. Raw logs live under <code>&lt;data&gt;/val-ark/state/logs</code>.</p>`;
+        <p class="activity-empty">The self-heal loop keeps services running and repairs itself in the background. ${showOpHowTo() ? 'See what it checked and fixed — with one-click repairs — on the <a href="#/health">Health &amp; Repairs</a> page. Raw logs live under <code>&lt;data&gt;/val-ark/state/logs</code>.' : 'See what it checked and fixed on the <a href="#/health">Health</a> page.'}</p>`;
     html += '</div>';
     return html;
 }
@@ -5142,7 +5143,7 @@ function computeComponents() {
     if (heal && heal.ts) {
         const age = Date.now() - Date.parse(heal.ts);
         if (isFinite(age) && age > 2 * 3600 * 1000) comps.push({ key: 'selfheal', icon: '🔧', label: 'Self-heal', level: 'warn', state: 'Last ran ' + _ago(heal.ts),
-            detail: 'The maintenance loop hasn’t run in a while. Run it now, or check the timer (loop.sh install).', fault: 'box', repair: { label: 'Run self-heal', act: 'selfheal' } });
+            detail: showOpHowTo() ? 'The maintenance loop hasn’t run in a while. Run it now, or check the timer (loop.sh install).' : 'The maintenance loop hasn’t run in a while. The host can restart it.', fault: 'box', repair: { label: 'Run self-heal', act: 'selfheal' } });
         else comps.push({ key: 'selfheal', icon: '🔧', label: 'Self-heal', level: 'good', state: 'Checked ' + _ago(heal.ts),
             detail: 'The box checks and repairs itself every cycle.' + (verify ? ' ' + verify.pass + ' checks passing.' : ''), fault: null, repair: null });
     } else comps.push({ key: 'selfheal', icon: '🔧', label: 'Self-heal', level: 'good', state: 'Waiting for first cycle',
@@ -5530,7 +5531,7 @@ function renderRequestsSection() {
                 <span class="setup-profile-ic" aria-hidden="true">${m.icon}</span>
                 <span class="setup-profile-tx"><strong>${esc(m.name)}</strong><span class="setup-profile-desc">${esc(m.desc)}</span></span>
             </button>`).join('')}</div>
-        ${locked ? `<p id="requests-locked" style="color:var(--text-muted);font-size:.9em">Fixed on the box by <code>VALARK_REQUESTS</code>, so it can't be changed here.</p>` : ''}
+        ${locked ? `<p id="requests-locked" style="color:var(--text-muted);font-size:.9em">${showOpHowTo() ? 'Fixed on the box by <code>VALARK_REQUESTS</code>, so it can\'t be changed here.' : 'The host has fixed this setting.'}</p>` : ''}
         <p style="color:var(--text-muted);font-size:.9em">Changing this needs the admin. Each change made here is written to the server log.</p></div>`;
 }
 async function setRequestPolicy(requests) {
@@ -5917,7 +5918,7 @@ function renderToolDetail(toolId) {
             } else if (svc.starting) {
                 html += `<span class="attr-item" style="margin-left:10px;color:var(--accent)"><span class="spinner"></span> starting…</span>`;
             } else {
-                html += `<span class="attr-item" style="margin-left:10px;color:var(--text-muted)">not running — start with <code>scripts/services/${esc(tool.id)}.sh start</code></span>`;
+                html += `<span class="attr-item" style="margin-left:10px;color:var(--text-muted)">not running${showOpHowTo() ? ` — start with <code>scripts/services/${esc(tool.id)}.sh start</code>` : ' right now'}</span>`;
             }
         }
         html += `</div>`;
@@ -6004,9 +6005,10 @@ function renderToolDetail(toolId) {
     }
 
     // CLI Examples
-    if (d.cli && d.cli.length) {
+    const cliRows = (d.cli || []).filter(c => showOpHowTo() || !isOperatorCmd(c.cmd));
+    if (cliRows.length) {
         html += '<div class="detail-section"><h2>CLI Examples</h2>';
-        d.cli.forEach(c => {
+        cliRows.forEach(c => {
             html += `<div class="code-block" onclick="copyText(this)"><span class="copy-hint">click to copy</span>${esc(c.cmd)}</div>`;
             html += `<div class="code-label">${esc(c.desc)}</div>`;
         });
@@ -6131,7 +6133,8 @@ function renderToolDetail(toolId) {
             html += `<div class="path-card"><h4>${os === 'linux' ? 'Linux' : os === 'macos' ? 'macOS' : 'Windows'}</h4><code>${esc(path)}</code></div>`;
         });
         html += '</div>';
-        if (pathInfo.env) html += `<p style="color:var(--text-muted);font-size:0.8em;margin-top:8px">${esc(pathInfo.env)}</p>`;
+        const envNote = showOpHowTo() ? pathInfo.env : (pathInfo.visitorEnv !== undefined ? pathInfo.visitorEnv : pathInfo.env);
+        if (envNote) html += `<p style="color:var(--text-muted);font-size:0.8em;margin-top:8px">${esc(envNote)}</p>`;
         html += '</div>';
     }
 
@@ -6391,8 +6394,9 @@ function renderServiceFrame(id) {
     html += `<h1>${esc(tool.name)}</h1>`;
     html += `<p class="section-desc">${esc(tool.desc)} Served on your LAN at <code>${esc(tool.webApp.path)}</code> — offline, no internet.</p>`;
     if (svc && svc.running === false) {
-        html += `<div class="detail-section" style="margin:0 0 1rem"><p>This service isn't running yet. Start it on the Val Ark host:</p>
-            <div class="code-block"><code>scripts/services/${esc(id)}.sh start</code></div></div>`;
+        html += showOpHowTo() ? `<div class="detail-section" style="margin:0 0 1rem"><p>This service isn't running yet. Start it on the Val Ark host:</p>
+            <div class="code-block"><code>scripts/services/${esc(id)}.sh start</code></div></div>`
+            : `<div class="detail-section" style="margin:0 0 1rem"><p>This service isn't running right now. Ask the host to start it.</p></div>`;
     }
     html += renderAppFrame({ id: id + 'Frame', title: tool.name, subtitle: 'offline · LAN-only', src: tool.webApp.path,
         status: svc ? (svc.running ? 'up' : 'down') : 'unknown' });
@@ -6545,9 +6549,9 @@ function renderContentLibrary() {
     } else {
         html += `<div class="detail-section" style="margin-top:2rem">
             <h3>Serving Content</h3>
-            <p>The library starts automatically once content is present. To start it manually:</p>
-            <div class="code-block"><code>./scripts/download-zims.sh serve</code></div>
-            <p style="margin-top:0.5rem;color:var(--text-muted)">Then it appears right here, embedded in this page.</p>
+            <p>The library starts automatically once content is present.${showOpHowTo() ? ' To start it manually:' : ' It appears right here, embedded in this page.'}</p>
+            ${showOpHowTo() ? `<div class="code-block"><code>./scripts/download-zims.sh serve</code></div>
+            <p style="margin-top:0.5rem;color:var(--text-muted)">Then it appears right here, embedded in this page.</p>` : ''}
         </div>`;
     }
 
@@ -6618,7 +6622,7 @@ function renderContentDetail(contentId) {
         // `external` = held outside content/ (VALARK_LASTBOOK_DIR on another disk): present, not served.
         const keys = all.filter(k => !_contentRaw[k].external);
         if (all.length > keys.length) {
-            html += '<div class="detail-section"><h3>Download from this Ark</h3><p class="content-external" style="color:var(--text-muted)">This mirror is kept outside <code>content/</code> (<code>VALARK_LASTBOOK_DIR</code>), so the web UI shows it as mirrored but cannot serve its files. Copy them from that directory, or point <code>VALARK_LASTBOOK_DIR</code> under <code>content/</code>.</p></div>';
+            html += '<div class="detail-section"><h3>Download from this Ark</h3><p class="content-external" style="color:var(--text-muted)">' + (showOpHowTo() ? 'This mirror is kept outside <code>content/</code> (<code>VALARK_LASTBOOK_DIR</code>), so the web UI shows it as mirrored but cannot serve its files. Copy them from that directory, or point <code>VALARK_LASTBOOK_DIR</code> under <code>content/</code>.' : 'This copy is kept outside the shared library, so it can\'t be downloaded here.') + '</p></div>';
         }
         if (keys.length) {
             html += '<div class="detail-section"><h3>Download from this Ark</h3><ul class="content-files">';
@@ -6637,7 +6641,7 @@ function renderContentDetail(contentId) {
         }
     } else {
         html += `<div class="code-block"><code>kiwix-serve --port 8888 ${item.file}</code></div>`;
-        html += `<p style="margin-top:0.5rem;color:var(--text-muted)">Or serve all ZIMs: <code>./scripts/download-zims.sh serve</code></p>`;
+        if (showOpHowTo()) html += `<p style="margin-top:0.5rem;color:var(--text-muted)">Or serve all ZIMs: <code>./scripts/download-zims.sh serve</code></p>`;
     }
     html += '</div>';
 
@@ -8014,13 +8018,16 @@ function renderCommunity() {
     const admin = isAdminHost();
     const forumReg = (svc.forum && svc.forum.running) ? '/app/forum/register' : null;
     const adminOr = admin ? 'Use the form below, or on the box:' : 'Ask your host, or on the box:';
+    // The box-side commands are the operator's how-to; a visitor just asks the host (#482).
+    const op = showOpHowTo();
+    const opCmd = (cmd) => op ? `<div class="code-block" onclick="copyText(this)"><span class="copy-hint">copy</span>${cmd}</div>` : '';
     html += `<div class="detail-section" style="margin-top:2rem"><h3>Accounts &amp; sign-up</h3>
         <table class="detail-table">
             <tr><td><strong>Message Boards</strong> (forum)</td><td>Self-service — ${forumReg ? `<a href="${forumReg}">create your account &rarr;</a>` : 'open the forum and click <strong>Register</strong>'} to sign up.</td></tr>
-            <tr><td><strong>Chat</strong></td><td>Open — just pick a nickname at Chat and join. No account needed. Type <code>/list</code> to see channels, <code>/join #name</code> to make one. (Operators can require per-user logins with <code>VALARK_CHAT_PUBLIC=0</code>.)</td></tr>
-            <tr><td><strong>Mail</strong></td><td>Host-provisioned mailbox — one step creates the login + IMAP account. ${adminOr}<div class="code-block" onclick="copyText(this)"><span class="copy-hint">copy</span>scripts/services/mail.sh adduser &lt;name&gt;</div>Then sign in at Mail, or point any mail app at this host (IMAP + submission).</td></tr>
-            <tr><td><strong>Files &amp; Pastebin</strong></td><td>One shared, access-gated instance — no per-user signup. The host shares the access code:<div class="code-block" onclick="copyText(this)"><span class="copy-hint">copy</span>scripts/services/paste.sh creds</div></td></tr>
-            <tr><td><strong>Git Forge</strong></td><td>Registration is off — the host creates your login (the first one is the site admin). ${adminOr}<div class="code-block" onclick="copyText(this)"><span class="copy-hint">copy</span>scripts/services/gitea.sh adduser &lt;name&gt;</div>Then sign in at Git, and clone over HTTP from <code>/app/gitea/</code>.</td></tr>
+            <tr><td><strong>Chat</strong></td><td>Open — just pick a nickname at Chat and join. No account needed. Type <code>/list</code> to see channels, <code>/join #name</code> to make one.${op ? ' (Operators can require per-user logins with <code>VALARK_CHAT_PUBLIC=0</code>.)' : ''}</td></tr>
+            <tr><td><strong>Mail</strong></td><td>Host-provisioned mailbox — one step creates the login + IMAP account. ${op ? adminOr : 'Ask your host for a mailbox.'}${opCmd('scripts/services/mail.sh adduser &lt;name&gt;')} Then sign in at Mail, or point any mail app at this host (IMAP + submission).</td></tr>
+            <tr><td><strong>Files &amp; Pastebin</strong></td><td>One shared, access-gated instance — no per-user signup. ${op ? 'The host shares the access code:' : 'Ask your host for the access code.'}${opCmd('scripts/services/paste.sh creds')}</td></tr>
+            <tr><td><strong>Git Forge</strong></td><td>Registration is off — the host creates your login (the first one is the site admin). ${op ? adminOr : 'Ask your host for a login.'}${opCmd('scripts/services/gitea.sh adduser &lt;name&gt;')} Then sign in at Git, and clone over HTTP from <code>/app/gitea/</code>.</td></tr>
         </table>`;
     if (admin) {
         const inp = 'padding:.45rem .6rem;border:1px solid var(--border);border-radius:6px;background:var(--bg-card,var(--bg-primary));color:var(--text-primary);font-size:.95em';
@@ -8035,12 +8042,12 @@ function renderCommunity() {
             <div id="signup-result" style="margin-top:.6rem;font-size:.9em"></div>
         </div>`;
     } else {
-        html += `<p style="margin-top:10px;color:var(--text-muted);font-size:0.88em">"The host" = whoever runs this Ark. Ask them (or run these on the box) to get a chat/mail/git login — everything stays on your LAN. <span style="opacity:.8">(Open this page on the Ark itself to create logins right here.)</span></p>`;
+        html += `<p style="margin-top:10px;color:var(--text-muted);font-size:0.88em">"The host" = whoever runs this Ark. Ask them${op ? ' (or run these on the box)' : ''} to get a chat/mail/git login — everything stays on your LAN.${op ? ' <span style="opacity:.8">(Open this page on the Ark itself to create logins right here.)</span>' : ''}</p>`;
     }
     html += `</div>`;
 
     html += `<div class="detail-section" style="margin-top:1.5rem"><h3>How the community layer works</h3>
-        <p>Each service runs LAN-bound on Val Ark and appears framed inside this site — the top nav stays put as a permanent way back. They make zero internet calls: no relays, no federation, no accounts anywhere else. Turn on the ones you want with <code>VALARK_SERVICES</code> in <code>.env</code>; the self-healing loop keeps them running and restarts any that stop.</p></div>`;
+        <p>Each service runs LAN-bound on Val Ark and appears framed inside this site — the top nav stays put as a permanent way back. They make zero internet calls: no relays, no federation, no accounts anywhere else. ${showOpHowTo() ? 'Turn on the ones you want with <code>VALARK_SERVICES</code> in <code>.env</code>; the' : 'The'} self-healing loop keeps them running and restarts any that stop.</p></div>`;
     html += '</div>';
     return html;
 }
@@ -8322,6 +8329,12 @@ function requestsLocked() { return !!(_authState && _authState.canRequest === fa
 // Is this viewer the admin (the box's own console or a signed-in admin)? Admin-only
 // controls (self-heal, operator how-tos) are shown only to them; the server enforces it.
 function viewerIsAdmin() { return !!(_authState && _authState.authed); }
+// Operator how-tos (box scripts, .env, VALARK_*): the admin's. A static preview (no API, no
+// viewer to tell apart) is documentation and keeps them; a live visitor gets plain words.
+function showOpHowTo() { return !_apiAvailable || viewerIsAdmin(); }
+// A command that only works on the box itself (its scripts, its .env): an operator how-to,
+// shown to the admin only. Commands a visitor runs on their own copy stay visible.
+function isOperatorCmd(cmd) { return /^(?:\.\/)?(?:scripts\/|start\.sh\b)|\.env\b|\bVALARK_[A-Z_]+=/.test(String(cmd || '')); }
 function applyRequestLock() {
     const locked = requestsLocked();
     document.body.classList.toggle('req-locked', locked);

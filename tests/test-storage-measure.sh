@@ -77,7 +77,7 @@ read -r B1 S1 _ _ I1 AT1 <<<"$(models "$(wait_done "$P")")"
 [ "$B1" = "$EXPECT" ] && pass || fail "split pass: models bytes $B1, want $EXPECT (top file + du of d1)"
 [ "$S1" = false ] && pass || fail "split pass: a complete figure is not stale (got $S1)"
 [ "$I1" = "-" ] && pass || fail "split pass: nothing incomplete (got $I1)"
-stop_pids $SRV_PID
+stop_pids $SRV_PID; SRV_PID=""
 
 # --- 2. persisted ---------------------------------------------------------------
 "$NODE" -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));
@@ -95,7 +95,7 @@ read -r B3 S3 A3 _ I3 AT3 <<<"$(models "$(wait_done "$P")")"
 [ "$I3" = "-" ] && pass || fail "slow pass: models is not 'incomplete' (got $I3)"
 [ "$AT3" = "$AT1" ] && pass || fail "slow pass: measuredAt stays the old measurement's ($AT3 vs $AT1)"
 [[ "$A3" =~ ^[0-9]+$ ]] && pass || fail "ageS is a number of seconds (got $A3)"
-stop_pids $SRV_PID
+stop_pids $SRV_PID; SRV_PID=""
 
 # --- 4. a fast pass after a change: the new figure, fresh ---------------------------
 head -c 7000 /dev/zero > "$M/d1/more.bin"
@@ -105,7 +105,7 @@ read -r B4 S4 _ _ _ AT4 <<<"$(models "$(wait_done "$P")")"
 [ "$B4" = "$((EXPECT + 7000))" ] && pass || fail "fast pass: the new figure ($B4, want $((EXPECT + 7000)))"
 [ "$S4" = false ] && pass || fail "fast pass: not stale (got $S4)"
 [ "$AT4" != "$AT1" ] && pass || fail "fast pass: measuredAt moved on"
-stop_pids $SRV_PID
+stop_pids $SRV_PID; SRV_PID=""
 
 # --- 5. UI: the age note and the "at least" rule ----------------------------------
 check_ui() { grep -q "$1" "$ROOT/web-ui/index.html" && pass || fail "$2"; }

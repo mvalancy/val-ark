@@ -50,8 +50,9 @@ process.exit(bad ? 1 : 0);
 JS
 "$NODE" "$T/unit.js" "$ROOT/web-ui/index.html" && pass || fail "the home size figure reflects what is on the box"
 
-# computeStorage: a tree du could not size is reported, not dropped silently
-grep -q 'if (bytes === null) incomplete.push(d.label);' "$ROOT/scripts/server.js" \
+# computeStorage: a tree never fully sized is reported, not dropped silently (a tree with an
+# earlier complete figure keeps it, stale: tests/test-storage-measure.sh, #510)
+grep -q 'if (!r) { incomplete.push(d.label); continue; }' "$ROOT/scripts/server.js" \
     && grep -q 'if (err) return resolve(null);' "$ROOT/scripts/server.js" \
     && pass || fail "computeStorage must report trees it could not size as incomplete"
 

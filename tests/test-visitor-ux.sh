@@ -15,6 +15,9 @@
 #     Community sign-up commands, the whisper.cpp model script, the Home fill card's
 #     loop.sh install, the Settings .env/VALARK_* notes and Activity's "one-click repairs"
 #     are shown to the admin only; a visitor gets a plain-language line or nothing.
+#   * round-4 leftovers: Settings ▸ About & Rescue's scripts/valark reset/setpassword, the
+#     Health tile's "One-click repairs", and the quick start's "Request … or
+#     ./scripts/librarian.sh fill" (dropped for a visitor who cannot request).
 # The admin (authed, canRequest:true) keeps every control.
 ###############################################################################
 PASS=0; FAIL=0
@@ -111,6 +114,35 @@ for (const [s, re] of [['mail.sh adduser', /<span class="copy-hint">copy<\/span>
                        ['gitea.sh adduser', /<span class="copy-hint">copy<\/span>scripts\/services\/gitea\.sh adduser/],
                        ['one-click repairs', /fixed — with one-click repairs — on the <a href="#\/health">Health &amp; Repairs<\/a> page\. Raw logs live under <code>&lt;data&gt;\/val-ark\/state\/logs<\/code>\.<\/p>/]])
     check(!re.test(html), 'no ungated copy of "' + s + '" left');
+// Round-4 leftovers: Settings ▸ About & Rescue box commands, the Health tile's "One-click
+// repairs", the Use Mode passcode hint, and the quick start's request/fill line.
+const qs = opFn + opt('quickstartAssistantHint');
+function runQs(auth, extra) {
+    const ctx = Object.assign({ _authState: auth, _apiAvailable: true }, extra || {});
+    vm.createContext(ctx);
+    vm.runInContext(base + qs + ';this.out = quickstartAssistantHint();', ctx);
+    return ctx.out;
+}
+let q = runQs(VISITOR);
+check(typeof q === 'string' && !/Request|librarian\.sh|scripts\//.test(q), 'quick start: a visitor who cannot request gets no request/fill line', q);
+q = runQs(ADMIN);
+check(/Request the assistant model/.test(q) && /\.\/scripts\/librarian\.sh fill/.test(q), 'quick start: the admin keeps request + librarian.sh fill', q);
+q = runQs({ authed: false, canRequest: true });
+check(/Request the assistant model/.test(q) && !/librarian\.sh/.test(q), 'quick start: a visitor who may request is told to request, without the box script', q);
+check(!/<div class="code-label">Request the assistant model[^<]*<code>\.\/scripts\/librarian\.sh fill/.test(html), 'no ungated quick-start request/fill line left');
+const st = fn('renderSettings');
+check(/\$\{showOpHowTo\(\) \? `<p>Or from the box itself:<\/p>\s*<div class="code-block"[^\n]*scripts\/valark reset --tier1[^\n]*\n[^\n]*scripts\/valark setpassword[^`]*` : ''\}/.test(st),
+      'Settings About & Rescue: valark reset --tier1 / setpassword admin-only');
+check(/showOpHowTo\(\) \|\| !s\.visitorPurpose \? s\.purpose : s\.visitorPurpose/.test(st)
+      && /purpose: 'Is everything running\? Any alerts\? One-click repairs', visitorPurpose: 'Is everything running\? Any alerts\?'/.test(html),
+      'Settings Health tile: "One-click repairs" admin-only');
+check(/Set an admin passcode first\$\{showOpHowTo\(\) \? ' \(<code>scripts\/valark setpassword<\/code> on the box\)' : ''\}/.test(fn('renderUseModeSection')),
+      'Settings Use Mode: "scripts/valark setpassword" hint admin-only');
+// Every remaining copy of the valark commands sits behind showOpHowTo().
+for (const m of html.matchAll(/scripts\/valark (?:reset --tier1|setpassword)/g)) {
+    const before = html.slice(Math.max(0, m.index - 400), m.index);
+    check(/showOpHowTo\(\)/.test(before), 'ungated "' + m[0] + '" at offset ' + m.index);
+}
 process.exit(bad ? 1 : 0);
 JS
 "$NODE" "$T/unit.js" "$ROOT/web-ui/index.html" && pass || fail "anonymous visitors (requests admin-only) see no controls or operator how-tos they can't use"

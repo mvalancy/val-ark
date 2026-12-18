@@ -37,6 +37,8 @@ push (WIP if needed) before stopping.
   host-level cron) to relaunch — that gap is real; surface it rather than assume auto-resume.
 - **Don't trust a cached "done".** Verify against `gh pr view`/CI before acting on a remembered
   result; re-read a workflow's journal before assuming its results were non-empty.
+- **A killed background job is a report, not a restart.** Under memory pressure the harness stops waiters
+  and release jobs; resume by hand from recorded state. Stop stale watchers waiting on an old SHA.
 
 ## Checklist
 - [ ] State re-derived from GitHub, not memory

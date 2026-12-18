@@ -10,21 +10,20 @@ Ark runs as a **self‑guided, agent‑driven project** — agents autonomously 
 merge PRs, and keep the branches healthy through **continual testing** — **without letting
 internet strangers contaminate the repo** via fake issues or malicious PRs.
 
-## What's missing today (the sweep) — and the plan to close it
+## Governance scaffolding — status
 
-| Need | Status | Action |
-|------|--------|--------|
-| **CI: tests on every PR** | ✗ (only `release.yml`) | Add `.github/workflows/ci.yml` (bash + Playwright; fork‑safe) → *scaffolded* |
-| **Branch protection** (main/dev PR‑only, required checks, no force‑push) | ✅ applied via `gh api` | main = high bar; dev = decent (see below) |
-| **Issue templates** (structured, agent‑readable) | ✗ | `.github/ISSUE_TEMPLATE/` → *scaffolded* |
-| **PR template** (scope + issue link + test evidence + checklist) | ✗ | `.github/PULL_REQUEST_TEMPLATE.md` → *scaffolded* |
-| **CODEOWNERS** (review routing) | ✗ | `.github/CODEOWNERS` → *scaffolded* |
-| **SECURITY.md** (policy + private reporting) | ✗ | `SECURITY.md` → *scaffolded* |
-| **CONTRIBUTING.md** (points here + workflow) | ✗ | `CONTRIBUTING.md` → *scaffolded* |
-| **Agent operating model + trust model** | ✗ | This doc |
-| **Dependency hygiene** | ✗ | `.github/dependabot.yml` (optional) → *scaffolded* |
-| Branches `main` + `dev` | ✓ | keep; feature branches off `dev` |
-| Strategy defined | ✓ | [workflow.md](workflow.md) |
+All of it is in place; this table is the inventory of where each piece lives.
+
+| Need | Where |
+|------|-------|
+| CI: tests on every PR | `.github/workflows/ci.yml` (bash validators + Playwright) |
+| Branch protection (main/dev PR-only, required checks, no force-push) | applied via `gh api`; main = high bar, dev = PR-only with required checks |
+| Issue + PR templates (structured, agent-readable) | `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md` |
+| Review routing | `.github/CODEOWNERS` |
+| Security policy / contributing | [`SECURITY.md`](../../SECURITY.md), [`CONTRIBUTING.md`](../../CONTRIBUTING.md) |
+| Dependency hygiene | `.github/dependabot.yml` |
+| Agent operating model + trust model | this doc |
+| Branches `main` + `dev`; strategy | [workflow.md](workflow.md) |
 
 ## The autonomous agent loop (how a job gets done, hands‑off)
 
@@ -46,7 +45,7 @@ trusted "ready" issue  →  claim/assign  →  branch feat/<n>-<slug> off dev  �
 
 - **CI runs on every PR to `dev`/`main`** and on pushes to `dev`: `tests/run-all.sh` minus the
   VM matrix (bash validators + Playwright + services e2e when reachable). It renders the offline
-  HTML report and uploads it as a build artifact — the PR's evidence.
+  HTML report and uploads it as a build artifact — the PR's evidence. Budget about 9-13 min per run, ~610 s of it the shell validators run one at a time (parallelising them is #467); each merge to `dev` makes every other open PR stale, so batch merges and `gh pr update-branch` once (see [worker-protocol](../../.agents/skills/worker-protocol.md)).
 - **Green is required to merge.** Red blocks the merge (branch protection "required status checks").
 - **Release PRs (`dev → main`)** additionally expect the fresh‑VM matrix to have been run
   (`VALARK_RUN_VM=1`) on a capable host, since GitHub runners can't launch KVM VMs.
@@ -120,7 +119,7 @@ chooses to merge**. That is the anti‑contamination boundary.
 
 - Vulnerabilities → **private disclosure** (GitHub Security Advisories / the contact in
   `SECURITY.md`), never a public issue.
-- Secrets/host values never in git/issues/PRs ([[val-ark-secrets-hygiene]] / [workflow.md](workflow.md)).
+- Secrets/host values never in git/issues/PRs ([workflow.md](workflow.md)).
 - The appliance itself is LAN/tailnet‑only, never public‑internet‑exposed (see the design docs).
 
 ## The self‑guided loop, operationally

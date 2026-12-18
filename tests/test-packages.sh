@@ -257,9 +257,10 @@ stop_pids "$SRV_PID"; SRV_PID=""
 # before its ZIM step, so the partial answer has the apps but not the ZIM yet.
 TOOLS="$T/tools" SOURCES="$T/sources" MODELS="$T/models" CONTENT="$T/content"
 mkdir -p "$T/s5"
+SLOW_MS=5000   # the stalled walk (ms); not a port, so kept out of the VAR=NNNN form port-hygiene flags
 jq_node() { "$NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const f=new Function("j",process.argv[1]);process.exit(f(j)?0:1)})' "$1"; }
 PORT=$(free_port); B="http://127.0.0.1:$PORT"
-VALARK_TEST_PACKAGES_DELAY_MS=5000 VALARK_PACKAGES_FIRST_WAIT_MS=800 start_srv "$PORT" "$T/s5"
+VALARK_TEST_PACKAGES_DELAY_MS=$SLOW_MS VALARK_PACKAGES_FIRST_WAIT_MS=800 start_srv "$PORT" "$T/s5"
 [ "$(wait_up "$PORT")" = 1 ] && pass || fail "server did not start on :$PORT (slow walk)"
 t0=$(date +%s%N); P5="$(curl -s --max-time 10 "$B/api/packages")"; ms=$(( ($(date +%s%N) - t0) / 1000000 ))
 [ "$ms" -lt 3000 ] && pass || fail "first /api/packages on a slow walk must answer in under 3 s (took ${ms} ms)"
@@ -278,7 +279,7 @@ done
 stop_pids "$SRV_PID"; SRV_PID=""
 # Restart: the saved inventory answers at once, flagged, while the rebuild runs.
 PORT=$(free_port); B="http://127.0.0.1:$PORT"
-VALARK_TEST_PACKAGES_DELAY_MS=5000 VALARK_PACKAGES_FIRST_WAIT_MS=5000 start_srv "$PORT" "$T/s5"
+VALARK_TEST_PACKAGES_DELAY_MS=$SLOW_MS VALARK_PACKAGES_FIRST_WAIT_MS=$SLOW_MS start_srv "$PORT" "$T/s5"
 [ "$(wait_up "$PORT")" = 1 ] && pass || fail "server did not restart on :$PORT"
 t0=$(date +%s%N); P5="$(curl -s --max-time 10 "$B/api/packages")"; ms=$(( ($(date +%s%N) - t0) / 1000000 ))
 [ "$ms" -lt 2000 ] && pass || fail "after a restart the saved inventory must answer at once (took ${ms} ms)"

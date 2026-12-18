@@ -51,7 +51,7 @@ grep -q 'GITHUB_REF_NAME'   "$WF"  && pass || fail "version must come from the t
 # Grep every workflow for a `uses:` whose ref is a bare version tag. `[^#]*` stops
 # at the comment, so the trailing `# vN` marker (dependabot reads it) never trips it.
 FLOAT=0
-for f in "$ROOT/.github/workflows/ci.yml" "$WF"; do
+for f in "$ROOT/.github/workflows/ci.yml" "$ROOT/.github/workflows/ci-comment.yml" "$WF"; do
     [ -f "$f" ] || continue
     if grep -Eq '^[[:space:]]*(- )?uses:[[:space:]]*[^#]*@v[0-9]' "$f"; then
         FLOAT=1; grep -EnH '^[[:space:]]*(- )?uses:[[:space:]]*[^#]*@v[0-9]' "$f" >&2

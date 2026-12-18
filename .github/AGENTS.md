@@ -10,8 +10,9 @@ self-replication artifacts.
 
 | File | Purpose |
 |------|---------|
-| `workflows/ci.yml` | Test gate. Runs `tests/run-all.sh` (bash validators + Playwright) on every PR + `dev` push; uploads the offline HTML report. |
+| `workflows/ci.yml` | Test gate. Runs `tests/run-all.sh` (bash validators + Playwright) on every PR + `dev` push; uploads the offline HTML report, renders the visual report (job-summary mermaid, SVG/PNG artifacts, history cache; #487). |
 | `workflows/release.yml` | Fires on an unprefixed `0.x` tag; builds a full-history git bundle + a `val-ark/`-prefixed source tarball + `SHA256SUMS` and attaches them to the Release. |
+| `workflows/ci-comment.yml` | `workflow_run` after CI: posts/updates ONE sticky PR comment from the `valark-ci-visuals` artifact. Needs `pull-requests: write`, so it never checks out or runs PR code and re-validates the artifact's `stats.json` (#487). Dormant until it is on the default branch. |
 | `dependabot.yml` | Weekly npm (`/tests/screenshots`) + github-actions (`/`) updates, targeted at `dev`. |
 | `PULL_REQUEST_TEMPLATE.md` | The PR checklist (targets `dev`, one job, no secrets, tests, `Closes #`). |
 | `ISSUE_TEMPLATE/` | `bug.md`, `feature.md`, `agent-task.md`, and `config.yml` (blank issues off; security → private advisories). |

@@ -1330,6 +1330,27 @@ The full notification spec passes all 12 tests, including dismissal persistence 
 attribute-injection defenses. Use controlled response ordering, not extra sleeps or
 retries, to test this race.
 
+
+<a id="ci-visuals"></a>
+## CI visuals: what GitHub renders, and the workflow_run trap (#487)
+
+- **Job summary and PR comments:** mermaid blocks (`pie`, `xychart-beta`) are recognised server
+  side (`data-type="mermaid"` in the comment's `body_html`) and drawn by the browser. `data:` images
+  are sanitised and repo-relative images do not resolve in a summary, so SVG/PNG go out as artifacts
+  (and PNG in release notes), never inline in the summary. Mermaid x-axis labels must be plain
+  `[A-Za-z0-9 ._-]` strings (`mm_label`), or the chart fails to parse.
+- **`workflow_run` only starts from the default branch.** `ci-comment.yml` cannot fire on the PR that
+  adds or changes it; it works only once released to `main`. Changes to it cannot be proven on their
+  own PR: test the renderer (`visuals.py comment`) offline and post one comment by hand to check
+  rendering.
+- **An artifact from a PR is untrusted input.** The commenting workflow reads only `stats.json` and
+  re-validates every field through `visuals.py comment`; it never posts the artifact's own `comment.md`
+  and never checks out PR code. Keep it that way.
+- **History cache:** only a push to `dev` saves `.ci-history`; PRs restore it read-only, so a PR cannot
+  rewrite dev's trend. The cache can expire, in which case the trend simply starts over.
+- **Secret scan:** do not put `http://<bare-word>` in test fixtures (`evil` tripped `test-secrets.sh`);
+  use `https://example.com/...`.
+
 ## Agent-session lessons: server, deploy and path traps
 
 Distilled from the Nov-Dec session; one rule each, evidence in parentheses.

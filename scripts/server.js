@@ -664,7 +664,24 @@ const PACKAGES_TTL = 60000; // 60s — matches statusCache; the on-disk inventor
 // symlink). The emitted URLs are always repo-relative (/api/archive/… or
 // /sources/…), which on a Val Ark box resolve to these same bytes via the layout
 // symlinks that serveArchive/the static router serve from.
-function _pkgToolsDir()   { return cfg('VALARK_TOOLS_DIR')   || path.join(ROOT, 'tools'); }
+// Tools are enumerated from BOTH the tree /api/archive/tools serves (ROOT/tools, the library) and
+// a VALARK_TOOLS_DIR override. On a box whose override is an overlay (writable copies of the
+// service sources, every other platform dir and tool a symlink into the library), containing
+// each entry against the overlay alone dropped every symlinked tool (#502); an entry may resolve
+// into either root. First root wins on a duplicate platform/entry.
+async function _pkgToolsRoots() {
+    const roots = [];
+    for (const dir of [path.join(ROOT, 'tools'), cfg('VALARK_TOOLS_DIR')]) {
+        if (!dir) continue;
+        let real; try { real = await fsp.realpath(dir); } catch (_) { continue; }
+        if (!roots.some(r => r.real === real)) roots.push({ dir, real });
+    }
+    return roots;
+}
+async function _pkgWithinAny(target, roots) {
+    let real; try { real = await fsp.realpath(target); } catch (_) { return false; }
+    return roots.some(r => real === r.real || real.startsWith(r.real + path.sep));
+}
 function _pkgSourcesDir() { return cfg('VALARK_SOURCES_DIR') || path.join(ROOT, 'sources'); }
 function _pkgZimDir() {
     return process.env.VALARK_ZIM_DIR
@@ -673,14 +690,24 @@ function _pkgZimDir() {
 }
 
 // Sum of immediate-child file sizes — a cheap, bounded, non-recursive size for a
-// directory package (never walks the whole tree over the FUSE mount).
-function _shallowSize(dir) {
-    let size = 0;
-    for (const e of readdirSafe(dir)) {
+// directory package (never walks the whole tree over the FUSE mount). Async: the
+// manifest runs on a slow disk array without blocking the event loop.
+async function _shallowSize(dir) {
+    return (await _shallowInfo(dir)).size;
+}
+// One pass over a directory's immediate children: summed file size, whether it holds
+// any (non-hidden) file, and its non-hidden sub-directories.
+async function _shallowInfo(dir) {
+    let size = 0, files = 0;
+    const dirs = [];
+    for (const e of await readdirAsync(dir)) {
         if (e.startsWith('.')) continue;   // skip metadata markers (.version, .dist, …)
-        try { const s = fs.statSync(path.join(dir, e)); if (s.isFile()) size += s.size; } catch (_) {}
+        const s = await statAsync(path.join(dir, e));
+        if (!s) continue;
+        if (s.isFile()) { size += s.size; files++; }
+        else if (s.isDirectory()) dirs.push(e);
     }
-    return size;
+    return { size, files, dirs };
 }
 
 // Parse a `sha256sum`-style SHA256SUMS file into { basename: hash }. Cheap (a few
@@ -716,33 +743,38 @@ function _pkgHidden(name) {
     return name.startsWith('.') || name.includes('.stale-loose-copy-');
 }
 
-function _pkgInProgress(name, full, isDir) {
+async function _pkgInProgress(name, full, isDir) {
     if (name.endsWith('.part')) return true;
     if (isDir) {
-        for (const c of readdirSafe(full)) if (c.startsWith('.tmp_')) return true;
+        for (const c of await readdirAsync(full)) if (c.startsWith('.tmp_')) return true;
     }
     return false;
 }
 
-function computePackages() {
+async function computePackages() {
     const packages = [];
 
     // 1) Apps/tools: tools/<platform>/<entry> — each a separately downloadable
     //    archive at /api/archive/tools/<platform>/<entry> (dirs stream as .tar.gz).
-    const toolsDir = _pkgToolsDir();
-    for (const platform of readdirSafe(toolsDir)) {
+    const toolRoots = await _pkgToolsRoots();
+    const seenTools = new Set();
+    for (const { dir: toolsDir } of toolRoots) for (const platform of await readdirAsync(toolsDir)) {
         if (_pkgHidden(platform)) continue;
         const platDir = path.join(toolsDir, platform);
-        let pstat; try { pstat = fs.statSync(platDir); } catch (_) { continue; }
-        if (!pstat.isDirectory()) continue;
-        if (realpathWithin(platDir, toolsDir) === null) continue;   // #101: no escape via a platform symlink
-        for (const entry of readdirSafe(platDir)) {
+        const pstat = await statAsync(platDir);
+        if (!pstat || !pstat.isDirectory()) continue;
+        if (!(await _pkgWithinAny(platDir, toolRoots))) continue;   // #101: no escape via a platform symlink
+        for (const entry of await readdirAsync(platDir)) {
             if (_pkgHidden(entry)) continue;
+            const key = platform + '/' + entry;
+            if (seenTools.has(key)) continue;
             const full = path.join(platDir, entry);
-            if (realpathWithin(full, toolsDir) === null) continue;  // #101: skip in-tree symlinks that escape ROOT
-            let st; try { st = fs.statSync(full); } catch (_) { continue; }
+            if (!(await _pkgWithinAny(full, toolRoots))) continue;  // #101: skip in-tree symlinks that escape the tools roots
+            seenTools.add(key);
+            const st = await statAsync(full);
+            if (!st) continue;
             const isDir = st.isDirectory();
-            if (_pkgInProgress(entry, full, isDir)) continue;       // #89: not a ready package (.part / mid-extraction)
+            if (await _pkgInProgress(entry, full, isDir)) continue;       // #89: not a ready package (.part / mid-extraction)
             // Wrapper-aware size (piper/piper/..., onnxruntime-linux-x64-1.2x/...: the shallow sum read 0 B)
             // and no "package" for a platform that only holds an INSTALL.txt guide (not a downloadable app).
             const scan = isDir ? scanToolDir(full) : null;
@@ -753,7 +785,7 @@ function computePackages() {
                 kind: 'app',
                 platform,
                 version: isDir ? _versionMarker(full) : null,
-                size: isDir ? ((scan.scanned === 'wrapped' && scan.size) ? scan.size : _shallowSize(full)) : st.size,
+                size: isDir ? ((scan.scanned === 'wrapped' && scan.size) ? scan.size : await _shallowSize(full)) : st.size,
                 desc: `App for ${platform}`,
                 url: `/api/archive/tools/${encodeURIComponent(platform)}/${encodeURIComponent(entry)}`,
             });
@@ -795,30 +827,57 @@ function computePackages() {
     }
 
     // 3) On-disk AI models: models/<category>/<name> (dirs or single .gguf files),
-    //    served at /api/archive/models/<category>/<name>.
-    for (const category of readdirSafe(MODEL_ROOT)) {
+    //    served at /api/archive/models/<category>/<name>. A folder with no files of its
+    //    own, only sub-folders, is a namespace (huggingface/<org>/<repo>): each sub-folder
+    //    is the model, listed as <org>/<repo> (#502; the org alone read "0 B"). An Ollama
+    //    store (blobs/ + manifests/) is one package, never "blobs" and "manifests" rows.
+    const pushModel = (category, rel, size) => packages.push({
+        id: `model:${category}:${rel}`,
+        name: rel,
+        kind: 'model',
+        platform: null,
+        version: null,
+        size,
+        desc: `AI model (${category})`,
+        url: `/api/archive/models/${encodeURIComponent(category)}/${rel.split('/').map(encodeURIComponent).join('/')}`,
+    });
+    for (const category of await readdirAsync(MODEL_ROOT)) {
         if (_pkgHidden(category) || category === 'logs' || category === 'tools') continue;
         const catDir = path.join(MODEL_ROOT, category);
-        let cstat; try { cstat = fs.statSync(catDir); } catch (_) { continue; }
-        if (!cstat.isDirectory()) continue;
-        if (realpathWithin(catDir, MODEL_ROOT) === null) continue;   // #101: no escape via a category symlink
-        for (const entry of readdirSafe(catDir)) {
-            if (_pkgHidden(entry)) continue;
+        const cstat = await statAsync(catDir);
+        if (!cstat || !cstat.isDirectory()) continue;
+        if ((await realpathWithinAsync(catDir, MODEL_ROOT)) === null) continue;   // #101: no escape via a category symlink
+        const catEntries = (await readdirAsync(catDir)).filter(e => !_pkgHidden(e));
+        if (category === 'ollama' && catEntries.includes('blobs')) {
+            const blobs = path.join(catDir, 'blobs');
+            if ((await realpathWithinAsync(blobs, MODEL_ROOT)) !== null) {
+                packages.push({
+                    id: 'model:ollama', name: 'ollama', kind: 'model', platform: null, version: null,
+                    size: await _shallowSize(blobs), desc: 'AI models (Ollama store)',
+                    url: '/api/archive/models/ollama',
+                });
+            }
+            continue;
+        }
+        for (const entry of catEntries) {
             const full = path.join(catDir, entry);
-            if (realpathWithin(full, MODEL_ROOT) === null) continue; // #101: skip in-tree symlinks that escape ROOT
-            let st; try { st = fs.statSync(full); } catch (_) { continue; }
+            if ((await realpathWithinAsync(full, MODEL_ROOT)) === null) continue; // #101: skip in-tree symlinks that escape ROOT
+            const st = await statAsync(full);
+            if (!st) continue;
             const isDir = st.isDirectory();
-            if (_pkgInProgress(entry, full, isDir)) continue;        // #89: not a ready package (.part / mid-extraction)
-            packages.push({
-                id: `model:${category}:${entry}`,
-                name: entry,
-                kind: 'model',
-                platform: null,
-                version: null,
-                size: isDir ? _shallowSize(full) : st.size,
-                desc: `AI model (${category})`,
-                url: `/api/archive/models/${encodeURIComponent(category)}/${encodeURIComponent(entry)}`,
-            });
+            if (await _pkgInProgress(entry, full, isDir)) continue;        // #89: not a ready package (.part / mid-extraction)
+            if (!isDir) { pushModel(category, entry, st.size); continue; }
+            const info = await _shallowInfo(full);
+            if (info.files > 0) { pushModel(category, entry, info.size); continue; }
+            for (const sub of info.dirs) {                                  // a namespace: one row per model in it
+                if (_pkgHidden(sub)) continue;
+                const subFull = path.join(full, sub);
+                if ((await realpathWithinAsync(subFull, MODEL_ROOT)) === null) continue;
+                if (await _pkgInProgress(sub, subFull, true)) continue;
+                const subInfo = await _shallowInfo(subFull);
+                if (subInfo.files === 0 && subInfo.dirs.length === 0) continue;   // empty: nothing to download
+                pushModel(category, `${entry}/${sub}`, subInfo.size);
+            }
         }
     }
 
@@ -826,12 +885,12 @@ function computePackages() {
     //     layout getModelsStatus also supports (models/<name>.gguf, no category dir),
     //     served at /api/archive/models/<name>. A `*.gguf.part` in flight fails the
     //     .gguf suffix test, so partials are excluded exactly like the ZIM enum.
-    for (const entry of readdirSafe(MODEL_ROOT)) {
+    for (const entry of await readdirAsync(MODEL_ROOT)) {
         if (_pkgHidden(entry) || !entry.endsWith('.gguf')) continue;
         const full = path.join(MODEL_ROOT, entry);
-        if (realpathWithin(full, MODEL_ROOT) === null) continue; // #101: skip a symlink escaping the model root
-        let st; try { st = fs.statSync(full); } catch (_) { continue; }
-        if (!st.isFile()) continue;
+        if ((await realpathWithinAsync(full, MODEL_ROOT)) === null) continue; // #101: skip a symlink escaping the model root
+        const st = await statAsync(full);
+        if (!st || !st.isFile()) continue;
         packages.push({
             id: `model:${entry}`,
             name: entry,
@@ -847,12 +906,12 @@ function computePackages() {
     // 4) Complete local ZIMs: content/zim/*.zim (a bare `.zim`, not a `.part`),
     //    served at /api/archive/content/zim/<file> (readable in-shell via Kiwix).
     const zimDir = _pkgZimDir();
-    for (const f of readdirSafe(zimDir)) {
+    for (const f of await readdirAsync(zimDir)) {
         if (_pkgHidden(f) || !f.endsWith('.zim')) continue;
         const full = path.join(zimDir, f);
-        if (realpathWithin(full, zimDir) === null) continue;   // #101: skip a symlink escaping the zim dir
-        let st; try { st = fs.statSync(full); } catch (_) { continue; }
-        if (!st.isFile()) continue;
+        if ((await realpathWithinAsync(full, zimDir)) === null) continue;   // #101: skip a symlink escaping the zim dir
+        const st = await statAsync(full);
+        if (!st || !st.isFile()) continue;
         packages.push({
             id: `content:${f}`,
             name: f,
@@ -873,15 +932,24 @@ function computePackages() {
     return { generatedAt: new Date().toISOString(), version: APP_VERSION, count: packages.length, packages };
 }
 
-// Cached manifest (60s). Never throws → an empty inventory on any error.
-function getPackages() {
-    const now = Date.now();
-    if (_packagesCache.data && (now - _packagesCache.ts) < PACKAGES_TTL) return _packagesCache.data;
-    let data;
-    try { data = computePackages(); }
-    catch (_) { data = { generatedAt: new Date().toISOString(), version: APP_VERSION, count: 0, packages: [] }; }
-    _packagesCache = { data, ts: now };
-    return data;
+// Cached manifest (60s), stale-while-revalidate: a stale copy is answered at once while one
+// background rebuild runs (a cold walk of a big library on a slow disk array takes a while).
+// Never rejects → an empty inventory on any error.
+let _packagesBuild = null;
+function _buildPackages() {
+    if (!_packagesBuild) {
+        _packagesBuild = computePackages()
+            .catch(() => ({ generatedAt: new Date().toISOString(), version: APP_VERSION, count: 0, packages: [] }))
+            .then((data) => { _packagesCache = { data, ts: Date.now() }; return data; })
+            .finally(() => { _packagesBuild = null; });
+    }
+    return _packagesBuild;
+}
+async function getPackages() {
+    const { data, ts } = _packagesCache;
+    if (data && (Date.now() - ts) < PACKAGES_TTL) return data;
+    if (data) { _buildPackages(); return data; }
+    return _buildPackages();
 }
 
 // Total bytes under a directory tree, ASYNC so a multi-hundred-GB walk never
@@ -1516,7 +1584,7 @@ function handleAPI(req, res, urlPath) {
                 // models, complete ZIMs — relative URLs + metadata only. Read-gated
                 // like the library it enumerates (see isReadGated). Distinct from
                 // /api/catalog/* (the upstream not-yet-downloaded browse feed).
-                return sendJSON(res, req, getPackages());
+                return getPackages().then((d) => sendJSON(res, req, d));
             case '/api/devstack':
                 return getDevstack().then((d) => sendJSON(res, req, d));
             case '/api/devstack/guide': {
@@ -3247,7 +3315,7 @@ let askInFlight = 0;
 
 // Native tools tree that holds the mirrored llama.cpp build. cfg() honours a
 // VALARK_TOOLS_DIR override (tests point it at a fixture tree) then the repo 'tools'
-// symlink — same resolution as the packages endpoint (_pkgToolsDir).
+// symlink (the packages endpoint reads both trees, _pkgToolsRoots).
 function _askToolsDir() { return cfg('VALARK_TOOLS_DIR') || path.join(ROOT, 'tools'); }
 function _askPlatformDir() {
     const os = require('os');

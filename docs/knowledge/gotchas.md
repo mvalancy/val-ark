@@ -1041,6 +1041,16 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 - **`*.stale-loose-copy-*` is not a package.** A disk tidy-up can leave a superseded duplicate
   beside the real copy under that name; `_pkgHidden()` keeps it (and dot-entries) out of the
   manifest, the tools/models status scans and the autoindex.
+- <a id="pkg-overlay-502"></a>**A tools overlay must not hide the library (#502).** A box may point
+  `VALARK_TOOLS_DIR` at an overlay: real copies of the service sources, every other platform dir and
+  tool a symlink into the library's `tools/` (which `ROOT/tools`, and so `/api/archive/tools`, serves).
+  Containing each entry against the overlay alone dropped every symlinked tool, so Downloads listed
+  only the six service sources while ~55 tools downloaded fine. `_pkgToolsRoots()` enumerates both
+  `ROOT/tools` and the override, an entry may resolve into either, first root wins on a duplicate.
+  Models: `huggingface/<org>/<repo>` is a namespace (a folder with sub-folders and no files of its
+  own lists one `org/repo` row per sub-folder, never an "org, 0 B" row), and an Ollama store is one
+  `model:ollama` row. The manifest is async with a stale-while-revalidate cache, so a cold walk of a
+  big library on a slow array never blocks the server (`tests/test-packages.sh` section 4).
 
 ## Ask assistant (`POST /api/ask`, #67)
 

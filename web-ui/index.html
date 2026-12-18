@@ -4349,6 +4349,12 @@ function renderPackages() {
     html += `<p class="pkg-intro">Everything this box can hand you right now — apps, AI models, offline library files, and the Val Ark source itself. All served from here, no internet needed.</p>`;
     if (!_packagesData) { html += `<p class="activity-empty" id="packages-list">Loading the list…</p></div>`; return html; }
     const pkgs = (_packagesData.packages || []).filter(p => !String(p.name || '').includes('.stale-loose-copy-'));
+    // The box is still walking its library (first look after a restart): say so, the list refreshes itself.
+    const counting = !!_packagesData.building;
+    if (!pkgs.length && counting) {
+        html += `<p class="activity-empty" id="packages-list">Still counting what this box holds… the list appears here by itself.</p></div>`;
+        return html;
+    }
     if (!pkgs.length) {
         html += `<p class="activity-empty" id="packages-list">Nothing to download yet. As the box mirrors apps, models and library content, they’ll appear here automatically.</p></div>`;
         return html;
@@ -4365,6 +4371,7 @@ function renderPackages() {
         </tr>`;
     }
     html += `</tbody></table></div>`;
+    if (counting) html += `<p class="pkg-note" id="packages-counting">Still counting… ${_packagesData.stale ? 'this is the list from before the last restart' : 'more may appear'}; it updates by itself.</p>`;
     html += `<p class="pkg-note">${pkgs.length} package${pkgs.length === 1 ? '' : 's'} available · also machine-readable as JSON at <code>/api/packages</code>.</p>`;
     html += '</div>';
     return html;
@@ -4829,9 +4836,13 @@ function loadHealth() {
 // Downloads page: the present-inventory manifest (read-gated; a login wall or a
 // bare box just yields an empty list — never an error surface).
 let _packagesData = null;
+let _packagesRetry = null;
 function loadPackages() {
+    clearTimeout(_packagesRetry); _packagesRetry = null;
     fetch('/api/packages').then(r => r.ok ? r.json() : null).then(d => {
         if (d) { _packagesData = d; if (getRoute() === '/packages') scheduleRender(); }
+        // building: the server answered before its inventory walk finished — ask again shortly.
+        if (d && d.building && getRoute() === '/packages') _packagesRetry = setTimeout(loadPackages, 3000);
     }).catch(() => {});
 }
 // Live host gauges. Fires on the SAME 15s cadence as loadHealth — that interval is

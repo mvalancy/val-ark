@@ -18,6 +18,8 @@ four knowledge hubs:
 - [`docs/knowledge/README.md`](docs/knowledge/README.md) — the shared brain (decisions · gotchas · workflow · governance)
 - [`.agents/README.md`](.agents/README.md) — this manual's skills + pipeline knowledge
 
+**Writing, cleaning or merging docs?** Follow [`.agents/skills/doc-authoring.md`](.agents/skills/doc-authoring.md) — the one guide (new vs extend, storybook SVG style, staleness checks, consolidation).
+
 Every important folder also carries an `AGENTS.md` with local operating notes (`scripts`,
 `scripts/lib`, `scripts/services`, `scripts/tools`, `tests`, `tests/screenshots`, `web-ui`,
 `data`, `docs`, `docs/design`, `docs/knowledge`, `.github`). Add a `.md` → add it to the doc map.
@@ -99,5 +101,6 @@ on. Cross-link to skills and to `docs/knowledge/` where relevant.
 - [ ] `tests/run-all.sh` (or the affected validators) green locally.
 - [ ] No secrets/host values anywhere in the diff (re-scanned).
 - [ ] Durable learnings baked into `docs/knowledge/` and/or `.agents/` in the same change.
-- [ ] If a `.md` was added/renamed, [`docs/README.md`](docs/README.md) (the canonical doc map) updated in the same change.
+- [ ] If a `.md` was added/renamed, [`docs/README.md`](docs/README.md) (the canonical doc map) updated in the same change, following [`doc-authoring`](.agents/skills/doc-authoring.md); a user-facing feature ships with its storybook scene.
+- [ ] Commits end with the `Co-Authored-By:` trailer and PR bodies with the Claude Code footer; work happens in your own worktree and branch — never push to `main` or `dev`, no bare `git stash`, no `rm -rf` on a variable path.
 - [ ] PR opened to `dev` (never `main`), references the issue, does not self-merge.

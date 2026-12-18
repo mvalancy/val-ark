@@ -21,6 +21,7 @@ those docs state the rules; these skills carry them out (branch → PR → Gate 
 | [`issue-discovery.md`](skills/issue-discovery.md) | You are hunting for real, confirmed issues to file. |
 | [`release.md`](skills/release.md) | You are cutting a `dev → main` release and tagging it. |
 | [`recovery.md`](skills/recovery.md) | A session restarted, a limit was hit, or a worker died — resume without losing work. |
+| [`doc-authoring.md`](skills/doc-authoring.md) | You are creating, cleaning up or consolidating docs (house storybook-SVG style, staleness checks, merge rules). |
 
 ## Knowledge (`knowledge/`)
 

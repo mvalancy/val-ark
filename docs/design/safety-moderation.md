@@ -84,8 +84,7 @@ Sensitivity is a simple slider (Strict / Balanced / Lenient), Balanced by defaul
 
 ## Architecture (implementation notes)
 
-- A small **moderation service/hook** (`scripts/services/moderation.sh` or a module in
-  `server.js`) exposing a local `check(content) → allow | block | quarantine`.
+- A small **moderation hook** (`scripts/lib/moderation.sh`, called from `server.js` and the loop sweep) exposing a local `check(content) → allow | block | quarantine`.
 - The sharing services call it **before accepting** an upload (a pre-store hook in the
   reverse-proxy / a MicroBin/NodeBB upload interceptor / a SeaweedFS filer hook).
 - **Model runtime:** the NSFW ONNX classifier via `onnxruntime` (mirrored tool) on the NPU

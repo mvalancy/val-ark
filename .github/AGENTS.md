@@ -13,7 +13,8 @@ self-replication artifacts.
 | `workflows/ci.yml` | Test gate. Runs `tests/run-all.sh` (bash validators + Playwright) on every PR + `dev` push; uploads the offline HTML report, renders the visual report (job-summary mermaid, SVG/PNG artifacts, history cache; #487). |
 | `workflows/release.yml` | Fires on an unprefixed `0.x` tag; builds a full-history git bundle + a `val-ark/`-prefixed source tarball + `SHA256SUMS` and attaches them to the Release. |
 | `workflows/ci-comment.yml` | `workflow_run` after CI: posts/updates ONE sticky PR comment from the `valark-ci-visuals` artifact. Needs `pull-requests: write`, so it never checks out or runs PR code and re-validates the artifact's `stats.json` (#487). Dormant until it is on the default branch. |
-| `dependabot.yml` | Weekly npm (`/tests/screenshots`) + github-actions (`/`) updates, targeted at `dev`. |
+| `workflows/codeql.yml` | CodeQL (JavaScript/TypeScript, Python, Actions) on PRs, `dev`/`main` pushes and weekly. The ONLY workflow with `security-events: write`. |
+| `dependabot.yml` | Weekly npm (`/tests/screenshots`) + pip (`/.github/ci`) + github-actions (`/`) updates, targeted at `dev`, each with a `cooldown` (2 days; 7 for npm/pip majors). Cooldown skips Dependabot *security* updates by design. |
 | `PULL_REQUEST_TEMPLATE.md` | The PR checklist (targets `dev`, one job, no secrets, tests, `Closes #`). |
 | `ISSUE_TEMPLATE/` | `bug.md`, `feature.md`, `agent-task.md`, and `config.yml` (blank issues off; security → private advisories). |
 
@@ -32,6 +33,10 @@ self-replication artifacts.
 
 ## How to work here
 
+- **48h cooldown (#497):** never pin an action, npm or PyPI version less than 48 hours old
+  (`tests/test-package-age.sh` checks npm/PyPI; for an action, check the release date yourself).
+  CI uses `npm ci --ignore-scripts` + `npm audit signatures`/`audit`, and the `dependency-review`
+  job gates PRs. Exceptions: [SECURITY.md → Dependency policy](../SECURITY.md#dependency-policy).
 - **Pin third-party actions by commit SHA** (the existing convention — note the `# vN` trailing
   comment), not a floating tag.
 - Keep `permissions:` least-privilege per workflow (`contents: read` for CI, `contents: write` only for

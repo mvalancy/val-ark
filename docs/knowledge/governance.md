@@ -21,7 +21,7 @@ All of it is in place; this table is the inventory of where each piece lives.
 | Issue + PR templates (structured, agent-readable) | `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md` |
 | Review routing | `.github/CODEOWNERS` |
 | Security policy / contributing | [`SECURITY.md`](../../SECURITY.md), [`CONTRIBUTING.md`](../../CONTRIBUTING.md) |
-| Dependency hygiene | `.github/dependabot.yml` |
+| Dependency hygiene | `.github/dependabot.yml` (with a 2-day cooldown), `tests/test-package-age.sh`, the `dependency-review` job and `.github/workflows/codeql.yml`; policy in [SECURITY.md](../../SECURITY.md#dependency-policy) |
 | Agent operating model + trust model | this doc |
 | Branches `main` + `dev`; strategy | [workflow.md](workflow.md) |
 
@@ -114,6 +114,22 @@ chooses to merge**. That is the anti‑contamination boundary.
 > An agent can verify/reapply them from the JSON bodies checked in intent here. "Review" is a
 > **quality step we do ourselves** (run `/code-review` on the diff before merging) — valuable, but
 > not a GitHub‑required human gate.
+
+## Dependency policy (48h cooldown)
+
+No package (npm, PyPI, GitHub Action) version younger than **48 hours** is installed or adopted,
+on CI or on the appliance (#497). The rules, the layers that enforce them and the verify commands
+live in [SECURITY.md → Dependency policy](../../SECURITY.md#dependency-policy); the governance
+points are:
+
+- **Critical security fixes are the only exception**, and only when well vetted: a published
+  GHSA/CVE, the fixed version from the official publisher with signature/provenance verified, the
+  diff reviewed, CI green, and the owner's approval of a PR that adds an expiring line (14 days at
+  most) to `tests/lib/package-age-allowlist.txt`. Agents never add that line on their own.
+- Dependabot *version* PRs wait out the cooldown; Dependabot *security* PRs do not, so they get the
+  same vetting before merge. Workers never merge their own PRs (the pipeline already says so).
+- The `dependency-review` and CodeQL checks should be **required status checks** in the ruleset
+  below; the age check rides inside the existing CI job.
 
 ## SECURITY & reporting
 

@@ -130,6 +130,7 @@ tests/
   lib/results.sh          # shared: results_init / results_case / results_run / results_finish
   lib/ports.sh            # free_port / stop_pids / trap_signals for local fixture servers
   lib/md_link_check.py    # internal doc-link + anchor checker (test-doc-links.sh)
+  lib/package_age.py      # 48h package-age check + package-age-allowlist.txt (test-package-age.sh)
   lib/secret_scan.py      # secret / host-leak scan (+ secrets-allowlist.txt) (test-secrets.sh)
   lib/port_hygiene.py     # hard-coded port checks (test-port-hygiene.sh)
   lib/require-cmd.sh      # require_cmd / require_python3 / missing_cmd / ci_is_set: skip locally, fail under CI (#255, #286)

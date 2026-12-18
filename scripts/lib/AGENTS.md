@@ -10,6 +10,7 @@ user-facing command — these are libraries the entry points in [`scripts/`](../
 
 | File | Kind | Purpose |
 |------|------|---------|
+| `pkg-cooldown.sh` | sourced (bash) | Serve-time package cooldown (#497): `valark_npm_install` (`npm ci` with a lockfile, else `npm install --before=<now-48h>`), `valark_npm_install_new`, `valark_cooldown_hours/before`. `VALARK_PKG_COOLDOWN_HOURS` overrides; `0` needs `VALARK_PKG_COOLDOWN_OPTOUT=1`. Used by `services/chat.sh` + `forum.sh`. Tests: `tests/test-pkg-cooldown.sh`. |
 | `valark-env.sh` | sourced (bash) | **THE foundation.** Resolves `DATA_ROOT` and exports the whole layout (`STATE_DIR`, `MODELS_DIR`, `TOOLS_DIR`, `CONTENT_DIR`, `ZIM_DIR`, …) + disk-math/writability helpers. Sourced by nearly every script. |
 | `catalog.sh` | sourced (bash) | Curation **stage 1**: emits unified TAB-delimited download *candidates* from Kiwix OPDS + `data/models-extra.tsv` (+ the weekly scouted list) + `data/installers.tsv` + Lastbook's live release (`catalog_lastbook_candidates`, daily cache `<state>/catalog/lastbook.tsv` from `lastbook_mirror.py candidates`; off when the operator chose the Lastbook selection, #203), with an intrinsic `value` per item. |
 | `kiwix_catalog.py` | CLI (python, stdlib) | Fetches the **live** Kiwix OPDS feed → one TSV row per ZIM. Exit code is a **completeness signal** (see Gotchas). |

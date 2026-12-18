@@ -708,6 +708,15 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   kiwix/…) so the admin token never reaches third-party backends; (4) a **global** login cap
   (40/10min) on top of per-IP so NIC-alias IP rotation can't multiply guesses; (5) min passcode
   length raised to **8**.
+- <a id="visitor-operator-howtos"></a>**An operator how-to is gated by *who you are*, not by the
+  download setting.** #482 hid Mirror/self-heal behind `requestsLocked()`, but box-side commands
+  (`scripts/services/mail.sh adduser`, `paste.sh creds`, `chat.sh start`, `loop.sh install 30`,
+  `.env`/`VALARK_MAX_GB`/`VALARK_REQUESTS`) were still rendered for anonymous visitors on Community,
+  tool CLI examples, Home's filling card, Settings and Activity (QA round 3). Wrap them in
+  `showOpHowTo()` (admin, or a static no-API preview) and give the visitor a plain sentence ("Ask your host…"); tool CLI rows are
+  filtered with `isOperatorCmd()` so a new `scripts/…` example is admin-only by default. A
+  `MODEL_PATHS` entry can carry `visitorEnv` for the visitor's line. `tests/test-visitor-ux.sh`
+  renders the fill card both ways and fails if an ungated copy of the sign-up commands is left.
 
 ## Recovery card / forgot-password (Phase 2)
 

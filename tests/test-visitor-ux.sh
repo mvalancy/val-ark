@@ -11,6 +11,10 @@
 #     yet" to a visitor, while the admin still sees the how-to;
 #   * the "Add more" catalog sections and the whole-category Mirror buttons are only
 #     rendered for someone who can request.
+#   * operator how-tos (#482 leftovers): box scripts in a tool's CLI examples, the
+#     Community sign-up commands, the whisper.cpp model script, the Home fill card's
+#     loop.sh install, the Settings .env/VALARK_* notes and Activity's "one-click repairs"
+#     are shown to the admin only; a visitor gets a plain-language line or nothing.
 # The admin (authed, canRequest:true) keeps every control.
 ###############################################################################
 PASS=0; FAIL=0
@@ -69,6 +73,44 @@ check(/_apiAvailable && !requestsLocked\(\)\) \{\s*html \+= renderCatalogSection
 check(/_apiAvailable && !requestsLocked\(\)\) \{\s*html \+= renderCatalogSection\('models'/.test(html),
       'Models: "Add more models" only for someone who can request');
 check(/const mirrorBtn = \(_apiAvailable && cm && !requestsLocked\(\)\)/.test(html), 'Models: no whole-category Mirror for a visitor');
+
+// #482 leftovers: operator how-tos (box scripts, .env, VALARK_*) are the admin's, never a visitor's.
+const opFn = opt('showOpHowTo') + opt('isOperatorCmd') + opt('_ago') + opt('renderFillCard');
+function runOp(auth, expr, extra) {
+    const ctx = Object.assign({ _authState: auth, _apiAvailable: true }, extra || {});
+    vm.createContext(ctx);
+    vm.runInContext(base + opFn + ';this.out = ' + expr + ';', ctx);
+    return ctx.out;
+}
+check(runOp(VISITOR, 'showOpHowTo()') === false && runOp(ADMIN, 'showOpHowTo()') === true
+      && runOp(VISITOR, 'showOpHowTo()', { _apiAvailable: false }) === true,
+      'showOpHowTo: admin yes, live visitor no, static preview (no API) yes');
+check(typeof runOp(ADMIN, "typeof isOperatorCmd") === 'string' && runOp(ADMIN, "isOperatorCmd('scripts/services/chat.sh start')")
+      && runOp(ADMIN, "isOperatorCmd('./scripts/loop.sh install 30')") && !runOp(ADMIN, "isOperatorCmd('llama-cli -m model.gguf')"),
+      'isOperatorCmd tells box-side scripts from commands a visitor runs on their own copy');
+const fillCtx = { _setupState: { commissioned: true, fill: { startedAt: new Date().toISOString(), started: true, loopInstalled: false } } };
+let fc = runOp(VISITOR, 'renderFillCard()', fillCtx);
+check(fc && !/loop\.sh install/.test(fc), 'Home fill card: no "./scripts/loop.sh install 30" for a visitor', fc);
+check(/loop\.sh install 30/.test(runOp(ADMIN, 'renderFillCard()', fillCtx)), 'Home fill card: the admin keeps the command');
+// Strings a visitor must not get, each gated behind showOpHowTo() / op in its render function.
+const gated = [
+    ['renderToolDetail', /cliRows = \(d\.cli \|\| \[\]\)\.filter\(c => showOpHowTo\(\) \|\| !isOperatorCmd\(c\.cmd\)\)/, 'tool CLI: box scripts (chat.sh start/stop, Mirror ngIRCd…) admin-only'],
+    ['renderToolDetail', /showOpHowTo\(\) \? pathInfo\.env : \(pathInfo\.visitorEnv/, 'whisper.cpp: visitor gets the plain model hint, not download-ggml-model.sh'],
+    ['renderCommunity', /\$\{opCmd\('scripts\/services\/mail\.sh adduser/, 'Community: mail.sh adduser admin-only'],
+    ['renderCommunity', /\$\{opCmd\('scripts\/services\/paste\.sh creds'\)\}/, 'Community: paste.sh creds admin-only'],
+    ['renderCommunity', /\$\{opCmd\('scripts\/services\/gitea\.sh adduser/, 'Community: gitea.sh adduser admin-only'],
+    ['renderRequestsSection', /showOpHowTo\(\) \? 'Fixed on the box by <code>VALARK_REQUESTS/, 'Settings: "Fixed on the box by VALARK_REQUESTS" admin-only'],
+];
+for (const [f, re, msg] of gated) check(re.test(fn(f)), msg);
+check(/showOpHowTo\(\) \? 'Change the cap in <code>\.env<\/code> \(<code>VALARK_MAX_GB/.test(html), 'Settings: "Change the cap in .env (VALARK_MAX_GB)" admin-only');
+check(/showOpHowTo\(\) \? 'See what it checked and fixed — with one-click repairs/.test(html), 'Activity: "with one-click repairs" admin-only');
+check(/detail: showOpHowTo\(\) \? 'The maintenance loop hasn’t run in a while\. Run it now, or check the timer \(loop\.sh install\)/.test(html), 'Health: loop.sh install hint admin-only');
+// No ungated copy of these how-tos is left anywhere in the page.
+for (const [s, re] of [['mail.sh adduser', /<span class="copy-hint">copy<\/span>scripts\/services\/mail\.sh adduser/],
+                       ['paste.sh creds', /<span class="copy-hint">copy<\/span>scripts\/services\/paste\.sh creds/],
+                       ['gitea.sh adduser', /<span class="copy-hint">copy<\/span>scripts\/services\/gitea\.sh adduser/],
+                       ['one-click repairs', /fixed — with one-click repairs — on the <a href="#\/health">Health &amp; Repairs<\/a> page\. Raw logs live under <code>&lt;data&gt;\/val-ark\/state\/logs<\/code>\.<\/p>/]])
+    check(!re.test(html), 'no ungated copy of "' + s + '" left');
 process.exit(bad ? 1 : 0);
 JS
 "$NODE" "$T/unit.js" "$ROOT/web-ui/index.html" && pass || fail "anonymous visitors (requests admin-only) see no controls or operator how-tos they can't use"

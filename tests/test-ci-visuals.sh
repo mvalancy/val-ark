@@ -133,6 +133,7 @@ grep -q 'pull-requests: write' "$CC" && pass || fail "ci-comment.yml needs pull-
 grep -q 'visuals.py comment' "$CC" && pass || fail "ci-comment.yml must build the comment with the validating renderer"
 grep -q 'visuals.py release-notes' "$REL" && pass || fail "release.yml must put the scoreboard in the release notes"
 grep -q 'valark-ci-visuals' "$REL" && pass || fail "release.yml must fetch the CI visuals"
+grep -q "HEAD^{tree}" "$REL" && pass || fail "release.yml must match the green CI run by tree (releases are squash-merged, so the CI head is not an ancestor of the tag)"
 for f in "$CC"; do
     if grep -Eq '^[[:space:]]*(- )?uses:[[:space:]]*[^#]*@v[0-9]' "$f"; then fail "$(basename "$f"): actions must be SHA-pinned"; else pass; fi
 done

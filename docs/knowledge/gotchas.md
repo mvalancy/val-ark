@@ -424,6 +424,18 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   missing). Never use a "findmnt resolves to non-root fs" heuristic — it wrongly locks out valid
   single-disk-server layouts where the data root lives on the root fs.
 
+- <a id="storage-measure-converge-510"></a>**One `du` per tree never finishes on a big slow library (#510).**
+  The storage breakdown sized each tree with a single `du -sb` capped at 120 s; tens of TB of models on a
+  spinning-disk array took just over that, so every pass killed du, threw the result away and served
+  `incomplete: ['AI Models']` ("at least … measured") forever. Now `computeStorage()` in `server.js` gives
+  each unit `VALARK_STORAGE_DU_TIMEOUT_S` (default 900 s, background only), **splits** a unit whose du
+  times out into its loose files (stat sizes) plus one unit per child folder (down to 3 levels, remembered
+  so later passes converge), and persists every complete figure in `state/storage-measure.json` (tmp +
+  rename). A tree a pass cannot re-measure keeps its last complete figure with `measuredAt`/`ageS` and
+  `stale: true`, and the UI says "measured 3 hrs ago"; only a tree never measured is `incomplete`. Split
+  pieces are separate `du` runs, so a hard link shared between two pieces counts twice.
+  `tests/test-storage-measure.sh` drives it with a `du` PATH shim that sleeps past a 1 s budget.
+
 ## First-run / bootstrap hand-off (#90)
 
 - <a id="bootstrap-handoff-90"></a>**`./start.sh` (no args) opens the interactive TUI menu — it does NOT start the
@@ -708,6 +720,15 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   kiwix/…) so the admin token never reaches third-party backends; (4) a **global** login cap
   (40/10min) on top of per-IP so NIC-alias IP rotation can't multiply guesses; (5) min passcode
   length raised to **8**.
+- <a id="visitor-operator-howtos"></a>**An operator how-to is gated by *who you are*, not by the
+  download setting.** #482 hid Mirror/self-heal behind `requestsLocked()`, but box-side commands
+  (`scripts/services/mail.sh adduser`, `paste.sh creds`, `chat.sh start`, `loop.sh install 30`,
+  `.env`/`VALARK_MAX_GB`/`VALARK_REQUESTS`) were still rendered for anonymous visitors on Community,
+  tool CLI examples, Home's filling card, Settings and Activity (QA round 3). Wrap them in
+  `showOpHowTo()` (admin, or a static no-API preview) and give the visitor a plain sentence ("Ask your host…"); tool CLI rows are
+  filtered with `isOperatorCmd()` so a new `scripts/…` example is admin-only by default. A
+  `MODEL_PATHS` entry can carry `visitorEnv` for the visitor's line. `tests/test-visitor-ux.sh`
+  renders the fill card both ways and fails if an ungated copy of the sign-up commands is left.
 
 ## Recovery card / forgot-password (Phase 2)
 
@@ -834,6 +855,17 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   long-lived daemon and asserts a fresh `flock -n` acquires after the cycle. **Lesson:** any time you
   `setsid`/`nohup`/`&` a long-lived process from inside a `flock`ed region, close the lock fd on the
   spawn — the flock outlives the locker through the inherited fd.
+
+- <a id="visitor-access-redact"></a>**A visitor's "how to reach the box" is a relative link, nothing more.**
+  #483 coarsened `boxAddress()` for non-admins but still returned the box name, `<name>.local`, an
+  absolute URL (the visitor's own Host header echoed back) and the mDNS failure reason ("avahi (mDNS)
+  is not installed"), so an anonymous `GET /api/setup/state` or `/api/status/health` named the machine
+  and its missing packages. Readers now go through `accessFor(req)`: the admin, and the first-boot
+  wizard before the box is owned, get `boxAddress()` in full; anyone else on a commissioned box gets
+  `{ mdns, url: '/' }`, and `/api/setup/state` drops `name`. The commission reply and the admin-only
+  recovery card still call `boxAddress()` directly (the claimer proved the claim code). The Health page
+  shows its address line only when `access.host` is present. `tests/test-visitor-exposure.sh` seeds a
+  named box with a failed mDNS check and asserts the visitor body never mentions it.
 
 ## Content moderation (Phase 7)
 
@@ -1041,6 +1073,16 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 - **`*.stale-loose-copy-*` is not a package.** A disk tidy-up can leave a superseded duplicate
   beside the real copy under that name; `_pkgHidden()` keeps it (and dot-entries) out of the
   manifest, the tools/models status scans and the autoindex.
+- <a id="pkg-overlay-502"></a>**A tools overlay must not hide the library (#502).** A box may point
+  `VALARK_TOOLS_DIR` at an overlay: real copies of the service sources, every other platform dir and
+  tool a symlink into the library's `tools/` (which `ROOT/tools`, and so `/api/archive/tools`, serves).
+  Containing each entry against the overlay alone dropped every symlinked tool, so Downloads listed
+  only the six service sources while ~55 tools downloaded fine. `_pkgToolsRoots()` enumerates both
+  `ROOT/tools` and the override, an entry may resolve into either, first root wins on a duplicate.
+  Models: `huggingface/<org>/<repo>` is a namespace (a folder with sub-folders and no files of its
+  own lists one `org/repo` row per sub-folder, never an "org, 0 B" row), and an Ollama store is one
+  `model:ollama` row. The manifest is async with a stale-while-revalidate cache, so a cold walk of a
+  big library on a slow array never blocks the server (`tests/test-packages.sh` section 4).
 
 ## Ask assistant (`POST /api/ask`, #67)
 
@@ -1065,6 +1107,16 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   the later parts of a split gguf; with none left, `/api/status/ask` says `reason: model` (not ready)
   rather than running a file that can't answer. `tests/test-ask-api.sh` plants all four next to a chat
   model and on a projector-only box.
+- <a id="ask-consistency-503"></a>**Status, answer and card must tell one story (#503).** Three slips showed
+  at once on a live box: (1) `.ask-note{display:flex}` overrode the `hidden` attribute (an author
+  `display` beats the user-agent `[hidden]{display:none}`), so "The AI helper isn't downloaded yet."
+  sat under every working answer. Any class that sets `display` on an element toggled with `hidden`
+  needs its own `.x[hidden]{display:none}`. (2) `llama-completion` prints `[end of text]` on stdout at
+  end of generation, and Ask streamed stdout verbatim; `_askEndFilter()` cuts the marker and holds
+  back a tail that could still become one, so a marker split across chunks is cut too. (3)
+  `/api/status/ask` returned a hard-coded download target as `modelId`, so it named a model the
+  answer never used. `modelId` now comes from the same `pickAskPair()` call as `/api/ask` (the
+  `done` frame carries it too); the "Get the helper" target is `getModelId`.
 - **Client‑disconnect cleanup for a streaming response whose body was read first MUST bind to
   `res.on('close')`, NOT `req.on('close')`.** `handleAsk` runs inside `readBody(req).then(...)`, so
   by the time it attaches listeners the request body is fully drained and `req`'s `'close'` has

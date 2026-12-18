@@ -32,6 +32,8 @@ PROJECT_ROOT="$(dirname "$(dirname "$SELF_DIR")")"
 # valark-env.sh expects nounset OFF (it reads optional, possibly-unset vars).
 # shellcheck source=../lib/valark-env.sh
 . "${PROJECT_ROOT}/scripts/lib/valark-env.sh"
+# shellcheck source=../lib/pkg-cooldown.sh
+. "${PROJECT_ROOT}/scripts/lib/pkg-cooldown.sh"
 set -u
 
 # --- Service constants ---------------------------------------------------------
@@ -159,18 +161,24 @@ _build_thelounge() {
     local nodedir; nodedir="$(dirname "$node")"
     local tool=npm
     PATH="${nodedir}:$PATH" sh -c 'command -v yarn >/dev/null 2>&1' && tool=yarn
+    # Supply chain (#497): yarn classic has no release-age filter, so it is used only to
+    # replay upstream's yarn.lock (--frozen-lockfile: exact, never re-resolved). Without a
+    # yarn.lock the install goes through npm, whose --before enforces the 48h cooldown.
+    [ "$tool" = yarn ] && [ ! -f "${THELOUNGE_SRC}/yarn.lock" ] && tool=npm
 
     # Dependencies: only when missing (a rebuild of an older dev build stays offline).
     # NOT with NODE_ENV=production: that would skip webpack and the other devDependencies.
     if [ ! -d "${THELOUNGE_SRC}/node_modules" ]; then
         log "Installing The Lounge dependencies in ${THELOUNGE_SRC} (one-time; needs network the FIRST time only)..."
         if [ "$tool" = yarn ]; then
-            ( cd "$THELOUNGE_SRC" && PATH="${nodedir}:$PATH" yarn install >"${LOG_DIR_CHAT}/thelounge-build.log" 2>&1 ) || true
+            ( cd "$THELOUNGE_SRC" && PATH="${nodedir}:$PATH" yarn install --frozen-lockfile >"${LOG_DIR_CHAT}/thelounge-build.log" 2>&1 ) || true
         else
             # --legacy-peer-deps: The Lounge has an internal peer-dep mismatch
             # (@textcomplete/core) that strict npm (v7+) refuses; yarn and older npm
-            # tolerated it. This accepts the upstream-intended resolution.
-            ( cd "$THELOUNGE_SRC" && PATH="${nodedir}:$PATH" npm install --legacy-peer-deps >"${LOG_DIR_CHAT}/thelounge-build.log" 2>&1 ) || true
+            # tolerated it. This accepts the upstream-intended resolution. Install scripts stay
+            # ON: sqlite3 / native deps build in them. valark_npm_install = `npm ci` with a
+            # lockfile, else `npm install --before=<now-48h>` (scripts/lib/pkg-cooldown.sh).
+            ( cd "$THELOUNGE_SRC" && PATH="${nodedir}:$PATH" valark_npm_install --legacy-peer-deps >"${LOG_DIR_CHAT}/thelounge-build.log" 2>&1 ) || true
         fi
     fi
     log "Building The Lounge web client for production..."

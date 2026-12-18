@@ -47,6 +47,12 @@ jobs:
           bash tests/test-doc-art.sh
           bash tests/test-secrets.sh
 
+      # Supply chain (#497): every pinned npm/PyPI package must be >= 48h old at the time the
+      # lockfile / requirements were committed (allowlist: tests/lib/package-age-allowlist.txt).
+      # Needs the registries; under CI an unreachable registry FAILS, it never skips.
+      - name: Package cooldown (48h minimum age)
+        run: bash tests/test-package-age.sh
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '20'
@@ -62,11 +68,19 @@ jobs:
           restore-keys: |
             ci-history-
 
-      - name: Install Playwright + browser
+      # Supply chain (#497): `npm ci` installs EXACTLY the committed lockfile (never re-resolves)
+      # with install scripts off; then the registry signatures / provenance and known-advisory
+      # audits must pass. The browser comes from `playwright install`, not an npm script.
+      - name: Install Playwright (locked) + verify packages
         working-directory: tests/screenshots
         run: |
-          npm install
-          npx playwright install --with-deps chromium
+          npm ci --ignore-scripts
+          npm audit signatures
+          npm audit --audit-level=high
+
+      - name: Install the browser
+        working-directory: tests/screenshots
+        run: npx playwright install --with-deps chromium
 
       - name: Run the suite (bash validators + Playwright; VM matrix skipped in CI)
         env:
@@ -129,3 +143,18 @@ jobs:
         with:
           path: .ci-history
           key: ci-history-${{ github.run_id }}
+
+  # Supply chain (#497): block a PR that ADDS or bumps a dependency with a known high+ advisory.
+  # Reads the dependency graph diff only; read-only token, no comments, nothing from the PR runs.
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime, development
+          comment-summary-in-pr: never

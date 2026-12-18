@@ -2,6 +2,11 @@ version: 2
 # NOTE: Dependabot reads this file from the DEFAULT branch (main), so target-branch
 # only takes effect once this change ships to main. Until then Dependabot still
 # opens PRs against main; we consolidate those onto dev by hand (see the deps chore).
+#
+# Cooldown (#497): a version update PR opens only once the release is >= 2 days old. This
+# applies to VERSION updates only; Dependabot SECURITY updates ignore the cooldown by design
+# (that is the vetted exception path, see SECURITY.md "Dependency policy"). github-actions
+# supports default-days only.
 updates:
   - package-ecosystem: npm
     directory: /tests/screenshots
@@ -9,8 +14,22 @@ updates:
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
     labels: [dependencies, needs-triage]
+    cooldown:
+      default-days: 2
+      semver-major-days: 7        # majors get a longer soak
+  - package-ecosystem: pip
+    directory: /.github/ci        # requirements-ci.txt (hash-pinned)
+    target-branch: dev
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+    labels: [dependencies, ci, needs-triage]
+    cooldown:
+      default-days: 2
+      semver-major-days: 7
   - package-ecosystem: github-actions
     directory: /
     target-branch: dev
     schedule: { interval: weekly }
     labels: [dependencies, ci, needs-triage]
+    cooldown:
+      default-days: 2

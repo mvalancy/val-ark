@@ -29,6 +29,8 @@ PROJECT_ROOT="$(dirname "$(dirname "$SELF_DIR")")"
 if [ -f "${PROJECT_ROOT}/scripts/lib/valark-env.sh" ]; then
     . "${PROJECT_ROOT}/scripts/lib/valark-env.sh"
 fi
+# shellcheck source=../lib/pkg-cooldown.sh
+. "${PROJECT_ROOT}/scripts/lib/pkg-cooldown.sh"
 TOOLS_DIR="${TOOLS_DIR:-${PROJECT_ROOT}/tools}"
 STATE_DIR="${STATE_DIR:-${PROJECT_ROOT}/state}"
 
@@ -282,7 +284,9 @@ ensure_native_deps() {
     case "$(uname -s)" in Linux) os=linux;; Darwin) os=darwin;; *) os="";; esac
     [ -n "$cpu" ] && [ -n "$os" ] || { log "sharp not loadable and host arch/os unknown ($(uname -sm)); skipping native rebuild"; return 0; }
     log "Native module 'sharp' not loadable on $(uname -sm) — reinstalling for --os=${os} --cpu=${cpu} (one-time)..."
-    if nodebb_cmd npm install --os="$os" --cpu="$cpu" --include=optional sharp >"${FORUM_STATE}/native-deps.log" 2>&1; then
+    # 48h cooldown (#497). --ignore-scripts is safe for sharp: >=0.33 ships prebuilt optional
+    # packages (verified: require('sharp') loads after an --ignore-scripts install).
+    if nodebb_cmd valark_npm_install_new --ignore-scripts --os="$os" --cpu="$cpu" --include=optional sharp >"${FORUM_STATE}/native-deps.log" 2>&1; then
         log "sharp rebuilt for ${os}/${cpu}."
     else
         log "sharp reinstall failed (see ${FORUM_STATE}/native-deps.log); NodeBB may error on image ops."
@@ -320,8 +324,10 @@ do_start() {
         fi
         # Auto-install on first run (one-time; needs an online or cached registry).
         # --legacy-peer-deps: NodeBB's tree has peer-dep mismatches strict npm rejects.
+        # Supply chain (#497): `npm ci` when NodeBB ships a lockfile, else npm install
+        # --before=<now-48h>. Install scripts stay ON (NodeBB's tree builds native modules).
         log "Installing NodeBB dependencies (one-time; this takes a while)..."
-        if ! nodebb_cmd npm install --omit=dev --legacy-peer-deps >"${FORUM_STATE}/npm-install.log" 2>&1; then
+        if ! nodebb_cmd valark_npm_install --omit=dev --legacy-peer-deps >"${FORUM_STATE}/npm-install.log" 2>&1; then
             err "npm install failed; see ${FORUM_STATE}/npm-install.log"
             return 1
         fi

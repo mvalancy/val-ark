@@ -664,7 +664,24 @@ const PACKAGES_TTL = 60000; // 60s — matches statusCache; the on-disk inventor
 // symlink). The emitted URLs are always repo-relative (/api/archive/… or
 // /sources/…), which on a Val Ark box resolve to these same bytes via the layout
 // symlinks that serveArchive/the static router serve from.
-function _pkgToolsDir()   { return cfg('VALARK_TOOLS_DIR')   || path.join(ROOT, 'tools'); }
+// Tools are enumerated from BOTH the tree /api/archive/tools serves (ROOT/tools, the library) and
+// a VALARK_TOOLS_DIR override. On a box whose override is an overlay (writable copies of the
+// service sources, every other platform dir and tool a symlink into the library), containing
+// each entry against the overlay alone dropped every symlinked tool (#502); an entry may resolve
+// into either root. First root wins on a duplicate platform/entry.
+async function _pkgToolsRoots() {
+    const roots = [];
+    for (const dir of [path.join(ROOT, 'tools'), cfg('VALARK_TOOLS_DIR')]) {
+        if (!dir) continue;
+        let real; try { real = await fsp.realpath(dir); } catch (_) { continue; }
+        if (!roots.some(r => r.real === real)) roots.push({ dir, real });
+    }
+    return roots;
+}
+async function _pkgWithinAny(target, roots) {
+    let real; try { real = await fsp.realpath(target); } catch (_) { return false; }
+    return roots.some(r => real === r.real || real.startsWith(r.real + path.sep));
+}
 function _pkgSourcesDir() { return cfg('VALARK_SOURCES_DIR') || path.join(ROOT, 'sources'); }
 function _pkgZimDir() {
     return process.env.VALARK_ZIM_DIR
@@ -673,14 +690,24 @@ function _pkgZimDir() {
 }
 
 // Sum of immediate-child file sizes — a cheap, bounded, non-recursive size for a
-// directory package (never walks the whole tree over the FUSE mount).
-function _shallowSize(dir) {
-    let size = 0;
-    for (const e of readdirSafe(dir)) {
+// directory package (never walks the whole tree over the FUSE mount). Async: the
+// manifest runs on a slow disk array without blocking the event loop.
+async function _shallowSize(dir) {
+    return (await _shallowInfo(dir)).size;
+}
+// One pass over a directory's immediate children: summed file size, whether it holds
+// any (non-hidden) file, and its non-hidden sub-directories.
+async function _shallowInfo(dir) {
+    let size = 0, files = 0;
+    const dirs = [];
+    for (const e of await readdirAsync(dir)) {
         if (e.startsWith('.')) continue;   // skip metadata markers (.version, .dist, …)
-        try { const s = fs.statSync(path.join(dir, e)); if (s.isFile()) size += s.size; } catch (_) {}
+        const s = await statAsync(path.join(dir, e));
+        if (!s) continue;
+        if (s.isFile()) { size += s.size; files++; }
+        else if (s.isDirectory()) dirs.push(e);
     }
-    return size;
+    return { size, files, dirs };
 }
 
 // Parse a `sha256sum`-style SHA256SUMS file into { basename: hash }. Cheap (a few
@@ -716,33 +743,38 @@ function _pkgHidden(name) {
     return name.startsWith('.') || name.includes('.stale-loose-copy-');
 }
 
-function _pkgInProgress(name, full, isDir) {
+async function _pkgInProgress(name, full, isDir) {
     if (name.endsWith('.part')) return true;
     if (isDir) {
-        for (const c of readdirSafe(full)) if (c.startsWith('.tmp_')) return true;
+        for (const c of await readdirAsync(full)) if (c.startsWith('.tmp_')) return true;
     }
     return false;
 }
 
-function computePackages() {
+async function computePackages() {
     const packages = [];
 
     // 1) Apps/tools: tools/<platform>/<entry> — each a separately downloadable
     //    archive at /api/archive/tools/<platform>/<entry> (dirs stream as .tar.gz).
-    const toolsDir = _pkgToolsDir();
-    for (const platform of readdirSafe(toolsDir)) {
+    const toolRoots = await _pkgToolsRoots();
+    const seenTools = new Set();
+    for (const { dir: toolsDir } of toolRoots) for (const platform of await readdirAsync(toolsDir)) {
         if (_pkgHidden(platform)) continue;
         const platDir = path.join(toolsDir, platform);
-        let pstat; try { pstat = fs.statSync(platDir); } catch (_) { continue; }
-        if (!pstat.isDirectory()) continue;
-        if (realpathWithin(platDir, toolsDir) === null) continue;   // #101: no escape via a platform symlink
-        for (const entry of readdirSafe(platDir)) {
+        const pstat = await statAsync(platDir);
+        if (!pstat || !pstat.isDirectory()) continue;
+        if (!(await _pkgWithinAny(platDir, toolRoots))) continue;   // #101: no escape via a platform symlink
+        for (const entry of await readdirAsync(platDir)) {
             if (_pkgHidden(entry)) continue;
+            const key = platform + '/' + entry;
+            if (seenTools.has(key)) continue;
             const full = path.join(platDir, entry);
-            if (realpathWithin(full, toolsDir) === null) continue;  // #101: skip in-tree symlinks that escape ROOT
-            let st; try { st = fs.statSync(full); } catch (_) { continue; }
+            if (!(await _pkgWithinAny(full, toolRoots))) continue;  // #101: skip in-tree symlinks that escape the tools roots
+            seenTools.add(key);
+            const st = await statAsync(full);
+            if (!st) continue;
             const isDir = st.isDirectory();
-            if (_pkgInProgress(entry, full, isDir)) continue;       // #89: not a ready package (.part / mid-extraction)
+            if (await _pkgInProgress(entry, full, isDir)) continue;       // #89: not a ready package (.part / mid-extraction)
             // Wrapper-aware size (piper/piper/..., onnxruntime-linux-x64-1.2x/...: the shallow sum read 0 B)
             // and no "package" for a platform that only holds an INSTALL.txt guide (not a downloadable app).
             const scan = isDir ? scanToolDir(full) : null;
@@ -753,7 +785,7 @@ function computePackages() {
                 kind: 'app',
                 platform,
                 version: isDir ? _versionMarker(full) : null,
-                size: isDir ? ((scan.scanned === 'wrapped' && scan.size) ? scan.size : _shallowSize(full)) : st.size,
+                size: isDir ? ((scan.scanned === 'wrapped' && scan.size) ? scan.size : await _shallowSize(full)) : st.size,
                 desc: `App for ${platform}`,
                 url: `/api/archive/tools/${encodeURIComponent(platform)}/${encodeURIComponent(entry)}`,
             });
@@ -795,30 +827,57 @@ function computePackages() {
     }
 
     // 3) On-disk AI models: models/<category>/<name> (dirs or single .gguf files),
-    //    served at /api/archive/models/<category>/<name>.
-    for (const category of readdirSafe(MODEL_ROOT)) {
+    //    served at /api/archive/models/<category>/<name>. A folder with no files of its
+    //    own, only sub-folders, is a namespace (huggingface/<org>/<repo>): each sub-folder
+    //    is the model, listed as <org>/<repo> (#502; the org alone read "0 B"). An Ollama
+    //    store (blobs/ + manifests/) is one package, never "blobs" and "manifests" rows.
+    const pushModel = (category, rel, size) => packages.push({
+        id: `model:${category}:${rel}`,
+        name: rel,
+        kind: 'model',
+        platform: null,
+        version: null,
+        size,
+        desc: `AI model (${category})`,
+        url: `/api/archive/models/${encodeURIComponent(category)}/${rel.split('/').map(encodeURIComponent).join('/')}`,
+    });
+    for (const category of await readdirAsync(MODEL_ROOT)) {
         if (_pkgHidden(category) || category === 'logs' || category === 'tools') continue;
         const catDir = path.join(MODEL_ROOT, category);
-        let cstat; try { cstat = fs.statSync(catDir); } catch (_) { continue; }
-        if (!cstat.isDirectory()) continue;
-        if (realpathWithin(catDir, MODEL_ROOT) === null) continue;   // #101: no escape via a category symlink
-        for (const entry of readdirSafe(catDir)) {
-            if (_pkgHidden(entry)) continue;
+        const cstat = await statAsync(catDir);
+        if (!cstat || !cstat.isDirectory()) continue;
+        if ((await realpathWithinAsync(catDir, MODEL_ROOT)) === null) continue;   // #101: no escape via a category symlink
+        const catEntries = (await readdirAsync(catDir)).filter(e => !_pkgHidden(e));
+        if (category === 'ollama' && catEntries.includes('blobs')) {
+            const blobs = path.join(catDir, 'blobs');
+            if ((await realpathWithinAsync(blobs, MODEL_ROOT)) !== null) {
+                packages.push({
+                    id: 'model:ollama', name: 'ollama', kind: 'model', platform: null, version: null,
+                    size: await _shallowSize(blobs), desc: 'AI models (Ollama store)',
+                    url: '/api/archive/models/ollama',
+                });
+            }
+            continue;
+        }
+        for (const entry of catEntries) {
             const full = path.join(catDir, entry);
-            if (realpathWithin(full, MODEL_ROOT) === null) continue; // #101: skip in-tree symlinks that escape ROOT
-            let st; try { st = fs.statSync(full); } catch (_) { continue; }
+            if ((await realpathWithinAsync(full, MODEL_ROOT)) === null) continue; // #101: skip in-tree symlinks that escape ROOT
+            const st = await statAsync(full);
+            if (!st) continue;
             const isDir = st.isDirectory();
-            if (_pkgInProgress(entry, full, isDir)) continue;        // #89: not a ready package (.part / mid-extraction)
-            packages.push({
-                id: `model:${category}:${entry}`,
-                name: entry,
-                kind: 'model',
-                platform: null,
-                version: null,
-                size: isDir ? _shallowSize(full) : st.size,
-                desc: `AI model (${category})`,
-                url: `/api/archive/models/${encodeURIComponent(category)}/${encodeURIComponent(entry)}`,
-            });
+            if (await _pkgInProgress(entry, full, isDir)) continue;        // #89: not a ready package (.part / mid-extraction)
+            if (!isDir) { pushModel(category, entry, st.size); continue; }
+            const info = await _shallowInfo(full);
+            if (info.files > 0) { pushModel(category, entry, info.size); continue; }
+            for (const sub of info.dirs) {                                  // a namespace: one row per model in it
+                if (_pkgHidden(sub)) continue;
+                const subFull = path.join(full, sub);
+                if ((await realpathWithinAsync(subFull, MODEL_ROOT)) === null) continue;
+                if (await _pkgInProgress(sub, subFull, true)) continue;
+                const subInfo = await _shallowInfo(subFull);
+                if (subInfo.files === 0 && subInfo.dirs.length === 0) continue;   // empty: nothing to download
+                pushModel(category, `${entry}/${sub}`, subInfo.size);
+            }
         }
     }
 
@@ -826,12 +885,12 @@ function computePackages() {
     //     layout getModelsStatus also supports (models/<name>.gguf, no category dir),
     //     served at /api/archive/models/<name>. A `*.gguf.part` in flight fails the
     //     .gguf suffix test, so partials are excluded exactly like the ZIM enum.
-    for (const entry of readdirSafe(MODEL_ROOT)) {
+    for (const entry of await readdirAsync(MODEL_ROOT)) {
         if (_pkgHidden(entry) || !entry.endsWith('.gguf')) continue;
         const full = path.join(MODEL_ROOT, entry);
-        if (realpathWithin(full, MODEL_ROOT) === null) continue; // #101: skip a symlink escaping the model root
-        let st; try { st = fs.statSync(full); } catch (_) { continue; }
-        if (!st.isFile()) continue;
+        if ((await realpathWithinAsync(full, MODEL_ROOT)) === null) continue; // #101: skip a symlink escaping the model root
+        const st = await statAsync(full);
+        if (!st || !st.isFile()) continue;
         packages.push({
             id: `model:${entry}`,
             name: entry,
@@ -847,12 +906,12 @@ function computePackages() {
     // 4) Complete local ZIMs: content/zim/*.zim (a bare `.zim`, not a `.part`),
     //    served at /api/archive/content/zim/<file> (readable in-shell via Kiwix).
     const zimDir = _pkgZimDir();
-    for (const f of readdirSafe(zimDir)) {
+    for (const f of await readdirAsync(zimDir)) {
         if (_pkgHidden(f) || !f.endsWith('.zim')) continue;
         const full = path.join(zimDir, f);
-        if (realpathWithin(full, zimDir) === null) continue;   // #101: skip a symlink escaping the zim dir
-        let st; try { st = fs.statSync(full); } catch (_) { continue; }
-        if (!st.isFile()) continue;
+        if ((await realpathWithinAsync(full, zimDir)) === null) continue;   // #101: skip a symlink escaping the zim dir
+        const st = await statAsync(full);
+        if (!st || !st.isFile()) continue;
         packages.push({
             id: `content:${f}`,
             name: f,
@@ -873,15 +932,24 @@ function computePackages() {
     return { generatedAt: new Date().toISOString(), version: APP_VERSION, count: packages.length, packages };
 }
 
-// Cached manifest (60s). Never throws → an empty inventory on any error.
-function getPackages() {
-    const now = Date.now();
-    if (_packagesCache.data && (now - _packagesCache.ts) < PACKAGES_TTL) return _packagesCache.data;
-    let data;
-    try { data = computePackages(); }
-    catch (_) { data = { generatedAt: new Date().toISOString(), version: APP_VERSION, count: 0, packages: [] }; }
-    _packagesCache = { data, ts: now };
-    return data;
+// Cached manifest (60s), stale-while-revalidate: a stale copy is answered at once while one
+// background rebuild runs (a cold walk of a big library on a slow disk array takes a while).
+// Never rejects → an empty inventory on any error.
+let _packagesBuild = null;
+function _buildPackages() {
+    if (!_packagesBuild) {
+        _packagesBuild = computePackages()
+            .catch(() => ({ generatedAt: new Date().toISOString(), version: APP_VERSION, count: 0, packages: [] }))
+            .then((data) => { _packagesCache = { data, ts: Date.now() }; return data; })
+            .finally(() => { _packagesBuild = null; });
+    }
+    return _packagesBuild;
+}
+async function getPackages() {
+    const { data, ts } = _packagesCache;
+    if (data && (Date.now() - ts) < PACKAGES_TTL) return data;
+    if (data) { _buildPackages(); return data; }
+    return _buildPackages();
 }
 
 // Total bytes under a directory tree, ASYNC so a multi-hundred-GB walk never
@@ -889,12 +957,12 @@ function getPackages() {
 // whole web server for every client while it ran). `du -sb` is native/fast; no
 // shell. The repo trees (content/, tools/, …) are SYMLINKS onto the data disk
 // and du measures a symlink as ~0 bytes, so resolve to the real target first.
-function duAsync(dir) {
+function duAsync(dir, timeoutMs = 120000) {
     return new Promise((resolve) => {
         let real;
         try { if (!fs.existsSync(dir)) return resolve(0); real = fs.realpathSync(dir); }
         catch { return resolve(0); }
-        execFile('du', ['-sb', real], { timeout: 120000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+        execFile('du', ['-sb', real], { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
             // A walk that failed or timed out is unknown (null), not empty: the total
             // must not silently leave out a tree it couldn't size.
             if (err) return resolve(null);
@@ -907,11 +975,31 @@ function duAsync(dir) {
 // library (usually the biggest slice) instead of a hardcoded models-only guess.
 // Computed in the background and cached; requests get the cached value instantly
 // and never wait on (or block during) the walk.
+//
+// A big library on a slow disk array (tens of TB of models on spinning disks) can
+// take longer to size than any one du may run, so a single timed-out du left the
+// category out for good ("at least 6 TB measured" beside 58 TB used). The walk now
+// converges instead (#510):
+//  - each tree is a "unit"; a unit whose du times out is SPLIT into its loose files
+//    (stat sizes) plus one unit per child folder, down to STORAGE_SPLIT_DEPTH, and
+//    stays split on later passes, so every pass makes progress on smaller pieces;
+//  - every complete unit figure is persisted (atomic tmp+rename) in
+//    state/storage-measure.json, so a restart or a timed-out pass falls back to the
+//    last complete figure, served with its measuredAt and age (stale: true when this
+//    pass could not re-measure it) instead of dropping the category;
+//  - `incomplete` lists only a tree that has never had a complete figure.
 let _storageCache = { data: null, timestamp: 0 };
 let _storageComputing = null;
+let _storageSavedAt = 0;
 const STORAGE_CACHE_TTL = 1800000; // 30 min — the tools tree (~45k files) is slow to du over FUSE; storage moves slowly, so re-walk rarely
-async function computeStorage() {
-    const defs = [
+const STORAGE_MEASURE_FILE = path.join(STATE_DIR, 'storage-measure.json');
+const STORAGE_SPLIT_DEPTH = 3;     // a tree, its children, grandchildren, great-grandchildren
+function _storageUnitTimeoutMs() {
+    const s = Number(cfg('VALARK_STORAGE_DU_TIMEOUT_S', '900'));   // per unit, background only
+    return (Number.isFinite(s) && s > 0 ? s : 900) * 1000;
+}
+function _storageDefs() {
+    return [
         { key: 'zim',        label: 'Wikipedia & ZIM Content', color: '#4da6ff', dir: path.join(ROOT, 'content') },
         { key: 'models',     label: 'AI Models',               color: '#a78bfa', dir: MODEL_ROOT },
         { key: 'tools',      label: 'Software & Tools',        color: '#4ade80', dir: path.join(ROOT, 'tools') },
@@ -919,28 +1007,109 @@ async function computeStorage() {
         { key: 'sources',    label: 'Source Code',             color: '#f472b6', dir: path.join(ROOT, 'sources') },
         { key: 'devstack',   label: 'Developer Stack',         color: '#22d3ee', dir: DEVSTACK_DIR },
     ];
+}
+// { units: { "<key>" or "<key>/<child>/…": { bytes, at, split? } }, categories: { key: { bytes, at } } }
+function _loadStorageMeasure() {
+    try {
+        const j = JSON.parse(fs.readFileSync(STORAGE_MEASURE_FILE, 'utf8'));
+        if (j && typeof j === 'object') return { units: j.units || {}, categories: j.categories || {} };
+    } catch (_) { /* none yet or unreadable: start empty */ }
+    return { units: {}, categories: {} };
+}
+function _saveStorageMeasure(m) {
+    try {
+        const tmp = STORAGE_MEASURE_FILE + '.tmp';
+        fs.writeFileSync(tmp, JSON.stringify(m));
+        fs.renameSync(tmp, STORAGE_MEASURE_FILE);
+    } catch (_) { /* read-only/absent state dir: keep the figures in memory only */ }
+}
+// Size one unit. Returns { bytes, at, stale } (the oldest part's time, stale when any
+// part is a previous pass's figure) or null when it has never been fully measured.
+async function _measureUnit(m, key, dir, depth, timeoutMs) {
+    const prev = m.units[key];
+    if (!(prev && prev.split)) {
+        const b = await duAsync(dir, timeoutMs);
+        if (b !== null) {
+            const at = Date.now();
+            m.units[key] = { bytes: b, at };
+            // A whole figure supersedes any finer pieces left from an earlier split.
+            for (const k of Object.keys(m.units)) if (k.startsWith(key + '/')) delete m.units[k];
+            // Keep progress across a restart mid-walk (at most one write a minute).
+            if (at - _storageSavedAt > 60000) { _storageSavedAt = at; _saveStorageMeasure(m); }
+            return { bytes: b, at, stale: false };
+        }
+        if (depth >= STORAGE_SPLIT_DEPTH) return prev ? { bytes: prev.bytes, at: prev.at, stale: true } : null;
+        m.units[key] = { ...(prev || {}), split: true };    // too big for one du: size its parts from now on
+    }
+    let real;
+    try { real = await fs.promises.realpath(dir); } catch (_) { return { bytes: 0, at: Date.now(), stale: false }; }
+    let ents;
+    try { ents = await fs.promises.readdir(real, { withFileTypes: true }); }
+    catch (_) { return prev && typeof prev.bytes === 'number' ? { bytes: prev.bytes, at: prev.at, stale: true } : null; }
+    let bytes = 0, at = Infinity, stale = false, missing = false;   // at: the oldest part's time
+    for (const e of ents) {
+        const full = path.join(real, e.name);
+        if (e.isSymbolicLink()) continue;                   // du -s never follows a link below its root
+        if (e.isDirectory()) {
+            const r = await _measureUnit(m, key + '/' + e.name, full, depth + 1, timeoutMs);
+            if (!r) { missing = true; continue; }
+            bytes += r.bytes; if (r.at < at) at = r.at; if (r.stale) stale = true;
+        } else {
+            try { bytes += (await fs.promises.lstat(full)).size; } catch (_) {}
+        }
+    }
+    if (missing) return prev && typeof prev.bytes === 'number' ? { bytes: prev.bytes, at: prev.at, stale: true } : null;
+    return { bytes, at: Number.isFinite(at) ? at : Date.now(), stale };
+}
+function _storageView(m, fresh, measuring) {
     const categories = [], incomplete = [];
-    for (const d of defs) {
-        const bytes = await duAsync(d.dir);     // one at a time: kind to the FUSE mount
-        if (bytes === null) incomplete.push(d.label);
-        else if (bytes > 0) categories.push({ key: d.key, label: d.label, color: d.color, bytes });
+    for (const d of _storageDefs()) {
+        const r = fresh[d.key] || (m.categories[d.key] ? { ...m.categories[d.key], stale: true } : null);
+        if (!r) { incomplete.push(d.label); continue; }
+        if (r.bytes > 0) categories.push({ key: d.key, label: d.label, color: d.color, bytes: r.bytes,
+                                          measuredAt: new Date(r.at).toISOString(), stale: !!r.stale });
     }
     const zimCount = readdirSafe(path.join(ROOT, 'content', 'zim')).filter(f => f.endsWith('.zim')).length;
     const total = categories.reduce((s, c) => s + c.bytes, 0);
-    const data = { categories, total, zimCount, incomplete, disk: getDiskStatus() };
+    return { categories, total, zimCount, incomplete, measuring, disk: getDiskStatus() };
+}
+async function computeStorage() {
+    const m = _loadStorageMeasure();
+    const timeoutMs = _storageUnitTimeoutMs();
+    const fresh = {};
+    for (const d of _storageDefs()) {
+        // One at a time (kind to the FUSE mount); publish after each tree so the quick
+        // ones show while a big one is still being walked.
+        const r = await _measureUnit(m, d.key, d.dir, 0, timeoutMs);
+        if (r) {
+            fresh[d.key] = r;
+            if (!r.stale) m.categories[d.key] = { bytes: r.bytes, at: r.at };
+        }
+        _saveStorageMeasure(m);
+        _storageCache = { data: _storageView(m, fresh, true), timestamp: Date.now() };
+    }
+    const data = _storageView(m, fresh, false);
     _storageCache = { data, timestamp: Date.now() };
     return data;
 }
 function getStorageStatus() {
     const now = Date.now();
-    const fresh = _storageCache.data && (now - _storageCache.timestamp) < STORAGE_CACHE_TTL;
+    // First call after a start: serve the last complete figures from disk at once.
+    if (!_storageCache.data) {
+        const m = _loadStorageMeasure();
+        if (Object.keys(m.categories).length) _storageCache = { data: _storageView(m, {}, true), timestamp: 0 };
+    }
+    const fresh = _storageCache.timestamp && (now - _storageCache.timestamp) < STORAGE_CACHE_TTL;
     if (!fresh && !_storageComputing) {
         _storageComputing = computeStorage().catch(() => null).finally(() => { _storageComputing = null; });
     }
     // Never block a request on the walk: serve cached data if we have it, else a
     // lightweight "computing" placeholder (the UI shows its static estimate until
-    // real numbers land, then refines).
-    return _storageCache.data || { categories: [], total: 0, zimCount: 0, disk: getDiskStatus(), computing: true };
+    // real numbers land, then refines). ageS lets the UI say how old each figure is.
+    const d = _storageCache.data;
+    if (!d) return { categories: [], total: 0, zimCount: 0, disk: getDiskStatus(), computing: true };
+    return { ...d, measuring: !!_storageComputing,
+             categories: d.categories.map(c => ({ ...c, ageS: Math.max(0, Math.round((now - Date.parse(c.measuredAt)) / 1000)) })) };
 }
 
 // The developer stack for Library ▸ Developer stack (#397): every data/dev-stack.tsv row
@@ -1481,7 +1650,9 @@ function handleAPI(req, res, urlPath) {
                 st.safeMode = sm.safeMode; st.safeModeReasons = sm.reasons;
                 // How to reach the box (<name>.local or its LAN IP, #306) + whether filling
                 // has started / the 24/7 loop is installed (Home's "filling" card).
-                st.access = boxAddress(req);
+                st.access = accessFor(req);
+                // The box's name identifies the machine on the network: the admin's to see.
+                if (st.commissioned && !isAdmin(req)) st.name = null;
                 st.fill = firstFillState();
                 // The box's own tools/<platform> folder, so the UI's run commands default to
                 // what this box runs on instead of assuming linux-arm64.
@@ -1516,7 +1687,7 @@ function handleAPI(req, res, urlPath) {
                 // models, complete ZIMs — relative URLs + metadata only. Read-gated
                 // like the library it enumerates (see isReadGated). Distinct from
                 // /api/catalog/* (the upstream not-yet-downloaded browse feed).
-                return sendJSON(res, req, getPackages());
+                return getPackages().then((d) => sendJSON(res, req, d));
             case '/api/devstack':
                 return getDevstack().then((d) => sendJSON(res, req, d));
             case '/api/devstack/guide': {
@@ -2292,7 +2463,7 @@ function getHealthDetail(req) {
     } catch (_) {}
     const sm = safeModeState();
     return { verify, heal, events, safeMode: sm.safeMode, safeModeReasons: sm.reasons, repairRunning: repairInFlight(),
-             tailscale: tailscaleMode(), access: boxAddress(req), fill: firstFillState() };
+             tailscale: tailscaleMode(), access: accessFor(req), fill: firstFillState() };
 }
 
 // ---- Tailscale userspace-networking check (#311) ----------------------------
@@ -3202,17 +3373,6 @@ function boxAddress(req) {
         else if (m.label !== label) reason = 'not published yet';
         else reason = m.reason || 'not published yet';
     }
-    // A visitor who isn't the admin gets no LAN IP and no machine host name: only the
-    // published <name>.local, else the address they already used (their Host header).
-    // The first-boot wizard (not commissioned yet) still shows the IP to the claimer.
-    if (!isAdmin(req) && boxCommissioned()) {
-        const used = req?.headers?.host ? `${scheme}://${req.headers.host}/` : null;
-        return {
-            name: s.name || 'valark', label, host: `${label}.local`, mdns: live, canPublish: false, hostLabel: '',
-            localUrl, ip: null, ipUrl: null,
-            url: live ? localUrl : (used || localUrl), altUrl: null, reason,
-        };
-    }
     return {
         name: s.name || 'valark', label, host: `${label}.local`,
         mdns: live,                                   // <label>.local is being announced now
@@ -3223,6 +3383,17 @@ function boxAddress(req) {
         altUrl: live ? ipUrl : null,
         reason,
     };
+}
+
+// What a reader of /api/setup/state and /api/status/health is told about reaching the box.
+// The admin (and the first-boot wizard, before anyone owns the box) gets boxAddress() in
+// full. On a commissioned box a visitor already has an address that works (the one they
+// used), so they get no box name, no <name>.local host, no absolute URL or LAN IP and no
+// mDNS diagnostics ("avahi is not installed"): only a relative link home (#483 follow-up).
+function accessFor(req) {
+    if (isAdmin(req) || !boxCommissioned()) return boxAddress(req);
+    const a = boxAddress(req);
+    return { mdns: a.mdns, url: '/' };
 }
 
 // ---- "Ask Val Ark": the on-box assistant (roadmap Phase 8, slice 1) ----------
@@ -3247,7 +3418,7 @@ let askInFlight = 0;
 
 // Native tools tree that holds the mirrored llama.cpp build. cfg() honours a
 // VALARK_TOOLS_DIR override (tests point it at a fixture tree) then the repo 'tools'
-// symlink — same resolution as the packages endpoint (_pkgToolsDir).
+// symlink (the packages endpoint reads both trees, _pkgToolsRoots).
 function _askToolsDir() { return cfg('VALARK_TOOLS_DIR') || path.join(ROOT, 'tools'); }
 function _askPlatformDir() {
     const os = require('os');
@@ -3354,7 +3525,17 @@ function _askModelTier(rel) {
     if (family) return 1;
     return 2;
 }
+// The catalog-style id of the model Ask runs: its folder under assistant/ or llm/
+// (models/llm/<id>/<file>.gguf), or the file name without .gguf for a loose file.
+function _askModelId(rel) {
+    const parts = String(rel).split(path.sep).filter(Boolean);
+    return parts.length > 1 ? parts[0] : String(parts[0] || '').replace(/\.gguf$/i, '');
+}
+// The one-click "get the helper" download target offered while Ask isn't ready.
+const ASK_GET_MODEL_ID = 'qwen2.5-1.5b-instruct-gguf';
 // Pick the model Ask runs AND the runtime that can run it, or explain why there's none.
+// The ONE selection: GET /api/status/ask and POST /api/ask both call it, so the model
+// status reports is the model an answer uses (#503).
 // assistant/ (curated chat models) first, then llm/; within a folder the best tier, then
 // the smallest file > 10 MB (the floor skips zero-byte/stub ggufs; _isChatGguf skips
 // projectors, embeddings, vocab files and split tails). A ternary quant is only a
@@ -3381,7 +3562,8 @@ function pickAskPair() {
             const c = { path: p, size, bin, tier: _askModelTier(rel) };
             if (!best || c.tier < best.tier || (c.tier === best.tier && size < best.size)) best = c;
         });
-        if (best) return { model: { path: best.path, size: best.size }, bin: best.bin, reason: 'ok', message: '' };
+        if (best) return { model: { path: best.path, size: best.size, id: _askModelId(path.relative(root, best.path)) },
+                           bin: best.bin, reason: 'ok', message: '' };
     }
     if (!llama) {
         return { model: null, bin: null, reason: 'runtime',
@@ -3404,8 +3586,40 @@ function getAskStatus() {
         model: pick.model ? path.basename(pick.model.path) : null,
         reason: pick.reason,
         message: pick.message,
-        modelId: 'qwen2.5-1.5b-instruct-gguf',   // the one-click "get the helper" target
+        // The model in use when ready (same pick as /api/ask, #503); otherwise the
+        // one-click "get the helper" target. getModelId is always that target.
+        modelId: pick.model ? pick.model.id : ASK_GET_MODEL_ID,
+        getModelId: ASK_GET_MODEL_ID,
     };
+}
+// llama.cpp writes its end-of-generation marker to stdout ("[end of text]" from
+// llama-completion; "> EOF by user" from an interactive llama-cli). It is not part of
+// the answer, so it is cut from the stream; a marker split across stdout chunks is
+// held back until it is complete or proven to be ordinary text (#503).
+const ASK_END_MARKERS = ['[end of text]', '> EOF by user'];
+function _askEndFilter() {
+    let held = '', stopped = false;
+    const push = (s) => {
+        if (stopped || !s) return '';
+        held += s;
+        let cut = -1;
+        for (const m of ASK_END_MARKERS) { const i = held.indexOf(m); if (i >= 0 && (cut < 0 || i < cut)) cut = i; }
+        if (cut >= 0) { stopped = true; const out = held.slice(0, cut).replace(/[ \t]+$/, ''); held = ''; return out; }
+        // Hold back the longest tail that could still grow into a marker
+        let keep = 0;
+        for (const m of ASK_END_MARKERS) {
+            for (let k = Math.min(m.length - 1, held.length); k > keep; k--) {
+                if (held.endsWith(m.slice(0, k))) { keep = k; break; }
+            }
+        }
+        // ...and the spaces before it, so a marker's leading space never reaches the answer.
+        while (keep < held.length && /[ \t]/.test(held[held.length - keep - 1])) keep++;
+        const out = held.slice(0, held.length - keep);
+        held = held.slice(held.length - keep);
+        return out;
+    };
+    const end = (s) => { const out = push(s); const rest = stopped ? '' : held; held = ''; return out + rest; };
+    return { push, end };
 }
 // Strip control chars (keep tab/newline) and hard-cap length. Defence in depth — the
 // value is spawned as a single argv element regardless, never through a shell.
@@ -3476,7 +3690,7 @@ function handleAsk(req, res, body) {
     if (process.env.VALARK_TEST_NO_SPAWN === '1') {
         startSSE();
         sse('token', { t: 'Test mode — the assistant is wired up (stubbed answer, no model was run).' });
-        sse('done', { model: path.basename(model.path), ms: 0, stub: true });
+        sse('done', { model: path.basename(model.path), modelId: model.id, ms: 0, stub: true });
         return res.end();
     }
 
@@ -3511,15 +3725,16 @@ function handleAsk(req, res, body) {
     const { StringDecoder } = require('string_decoder');
     const dec = new StringDecoder('utf8');
     let wrote = 0, said = false, finished = false;
+    const marks = _askEndFilter();
+    const emit = (s) => { if (s) { if (/\S/.test(s)) said = true; sse('token', { t: s }); } };
     const finish = (ev, data) => {
         if (finished) return; finished = true;
         clearTimeout(killer);
         try { child.kill('SIGKILL'); } catch (_) {}
         release();
-        const tail = dec.end();
-        if (tail) sse('token', { t: tail });
+        emit(marks.end(dec.end()));
         if (ev) sse(ev, data || {});
-        sse('done', { model: path.basename(model.path), ms: Date.now() - t0 });
+        sse('done', { model: path.basename(model.path), modelId: model.id, ms: Date.now() - t0 });
         try { res.end(); } catch (_) {}
     };
     const killer = setTimeout(() => {
@@ -3530,8 +3745,7 @@ function handleAsk(req, res, body) {
     child.stdout.on('data', (d) => {
         wrote += d.length;
         if (wrote > ASK_MAX_ANSWER_BYTES) return finish('error', { message: 'Answer truncated (too long).' });
-        const s = dec.write(d);
-        if (s) { if (/\S/.test(s)) said = true; sse('token', { t: s }); }
+        emit(marks.push(dec.write(d)));
     });
     child.on('error', () => {
         // Headers already flushed (SSE), so signal via a stream frame, not a status code.
@@ -3540,10 +3754,10 @@ function handleAsk(req, res, body) {
     });
     // The runtime exited without a word (a model it can't run, a crash on load): say so,
     // never a bare `done` that leaves the asker staring at nothing.
-    child.on('close', (code) => finish(said ? null : 'error', said ? null : {
+    child.on('close', (code) => { emit(marks.end(dec.end())); finish(said ? null : 'error', said ? null : {
         message: `The assistant produced no answer: the model (${path.basename(model.path)}) didn’t run on this box’s AI runtime`
             + (code ? ` (exit ${code})` : '') + '. The admin may need a different model.',
-    }));
+    }); });
     // Client vanished mid-answer → SIGKILL the child and free the admission slot NOW.
     // Bind to res ('close'), NOT req: handleAsk runs inside readBody(req).then(...), so
     // the request body is already fully drained and req's 'close' has ALREADY fired at

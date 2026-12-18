@@ -94,6 +94,16 @@ Append to the appropriate file in `.agents/knowledge/` (or create one): a short 
 **insight**, **why it matters**, and **how to apply it**. Keep it to what a future agent would act
 on. Cross-link to skills and to `docs/knowledge/` where relevant.
 
+## Working rhythm
+
+- **"Ship" means the whole wave:** dev PR, release PR, tag, back-merge, and close the issues/PRs by hand after a
+  merge to `dev` (`Fixes #n` only auto-closes on the default branch). "Always be pushing" is answered with a release PR
+  per wave, never a direct push to `main`.
+- **Burn the backlog without being asked:** `prio:apps` and library before more models; one ticket per PR; each
+  user-facing one with its own storybook scene.
+- **No running "gaps/todo" markdown.** File issues under a tracker epic and delete the file (OFFLINE-GAPS.md became
+  #346-#383 + epic #384, removed in #385).
+
 ## Definition of done (per change)
 
 - [ ] The linked issue's defect is independently re-verified against the code before fixing.
@@ -102,5 +112,6 @@ on. Cross-link to skills and to `docs/knowledge/` where relevant.
 - [ ] No secrets/host values anywhere in the diff (re-scanned).
 - [ ] Durable learnings baked into `docs/knowledge/` and/or `.agents/` in the same change.
 - [ ] If a `.md` was added/renamed, [`docs/README.md`](docs/README.md) (the canonical doc map) updated in the same change, following [`doc-authoring`](.agents/skills/doc-authoring.md); a user-facing feature ships with its storybook scene.
+- [ ] User-visible behaviour changed? Update the top-level pages (README, HOW-IT-WORKS, the doc map) and the scene text **in the same PR**; the owner has twice found them out of date.
 - [ ] Commits end with the `Co-Authored-By:` trailer and PR bodies with the Claude Code footer; work happens in your own worktree and branch — never push to `main` or `dev`, no bare `git stash`, no `rm -rf` on a variable path.
 - [ ] PR opened to `dev` (never `main`), references the issue, does not self-merge.

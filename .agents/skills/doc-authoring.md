@@ -199,6 +199,15 @@ One canonical home per topic. Procedure:
 
 ## Gotchas
 
+- **The top-level README stays short and diagram-first** (screenshots live in `docs/SCREENSHOTS.md`, long material under `docs/`);
+  every flow arrow in a scene must be traceable to code (the owner rejected a how-it-works scene that did not connect the static
+  pages to the data disk). A PR that changes user-visible behaviour updates README, HOW-IT-WORKS and the doc map in the same change.
+- **Reviewers reject near-duplicate scenes** (a tool wall redrawn as a noticeboard, then a blueprint, was bounced) and overlapping
+  labels. Keep seeds fixed (regenerating must produce no diff) and avoid animations that start invisible.
+- **Alt text is a code claim:** every `desc` fact needs a file:line behind it; overclaims ("no reads, no changes", "fill never deletes",
+  "anonymous clone works") sank most storybook PRs (#400-#402, #425).
+- **Never keep a running gaps/todo `.md`:** convert to issues under an epic and delete it (#385). Mark superseded notes in the
+  existing "superseded by #N" style rather than deleting history.
 - `tests/test-doc-art.sh` fails when a new human-facing doc is missing from `DOC_TREE`, or when you
   hand-edit a generated SVG: regenerate, don't patch.
 - Adding a story scene changes `static_site.py` coupling only if it lists `site:`; otherwise leave

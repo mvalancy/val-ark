@@ -106,6 +106,7 @@ Operating notes for editing this set: [design/AGENTS.md](design/AGENTS.md).
 | [../.agents/skills/issue-discovery.md](../.agents/skills/issue-discovery.md) | Hunt for real, confirmed issues to file. |
 | [../.agents/skills/release.md](../.agents/skills/release.md) | Cut a `dev → main` release and tag it. |
 | [../.agents/skills/recovery.md](../.agents/skills/recovery.md) | Resume after a restart / limit / dead worker without losing work. |
+| [../.agents/skills/qa.md](../.agents/skills/qa.md) | Independent read-only new-user QA pass after a deploy. |
 | [../.agents/skills/doc-authoring.md](../.agents/skills/doc-authoring.md) | **The doc guide:** when to add vs extend a doc, the storybook-SVG house style, cleanup and consolidation rules. |
 | [../.agents/knowledge/pipeline-insights.md](../.agents/knowledge/pipeline-insights.md) | Hard-won operational insights about running the multi-agent pipeline. |
 

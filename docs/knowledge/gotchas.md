@@ -16,6 +16,7 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 - [Shell / ops](#shell--ops)
 - [Cross‑architecture (arm64 boxes: Jetson / Grace‑Blackwell / Rockchip)](#crossarchitecture-arm64-boxes-jetson--graceblackwell--rockchip-class)
 - [Storage / data root](#storage--data-root)
+- [Agent-session lessons: server, deploy and path traps](#agent-session-lessons-server-deploy-and-path-traps)
 
 **Downloads, mirroring & catalog**
 - [Downloads / mirroring](#downloads--mirroring)
@@ -1349,3 +1350,38 @@ retries, to test this race.
   rewrite dev's trend. The cache can expire, in which case the trend simply starts over.
 - **Secret scan:** do not put `http://<bare-word>` in test fixtures (`evil` tripped `test-secrets.sh`);
   use `https://example.com/...`.
+
+## Agent-session lessons: server, deploy and path traps
+
+Distilled from the Nov-Dec session; one rule each, evidence in parentheses.
+
+- **Answer `/api/health` right after listening.** Library scans, kiwix discovery and catalogue builds run in the
+  background; show a "starting" state (503 page, status `state: starting`) instead of blocking. A 45 s blocked start
+  looked dead to supervisors and QA (#474/#475, health now ~4.5 s).
+- **`/api/archive/<dir>` directory tars stream the whole archive and ignore Range.** Never probe them with Range or
+  point QA/crawlers at them; use the per-file route (a QA agent pulled a 384 MB archive by accident).
+- **Anything that picks "the smallest .gguf" must skip companions:** `mmproj-*`, embedding, reranker, `ggml-vocab-*`
+  and non-first split parts. A vision projector bundled with Qwen4 (#432) became the "smallest chat model" and Ask ran
+  it (#468). Prefer keeping projectors out of `models/llm`, and report "no usable chat model" over running a wrong one.
+- **A "swap into place" must check every step.** Unchecked `mkdir`/`find`/`mv` made a failed swap print "mirrored"
+  (#462); a failed clone left an INSTALL-hint dir that blocked every later clone and made the tool read "Install guide
+  only" (#436).
+- **Data dir symlinks:** serving uses realpath containment, so resolve the allowed roots through their symlinks too.
+  A mirror `tools` link pointing at an overlay instead of the library made every software download 404 after 0.1.50
+  (`/api/archive/tools` 404, wrong package count). Sweeps/prunes must `lstat` and never follow a symlink out of
+  `--dest` (#227, #182).
+- **`@`, `%`, `:` and `,` in a path break builds and container mounts.** Don't build or bind-mount from a path with `@`
+  (NAS volume trees such as `<volume>/@apps`) or from a GVFS/SMB mount (ngircd's build failed on `@`; `docker -v`
+  rejects `:`/`,`). Mount state at a plain path and point env paths there; see [ARM64-NAS](../ARM64-NAS.md).
+- **The Lounge crashes on Node 24** (offline changelog fetch, then a `p-cancelable` crash). Run it on the mirrored
+  Node 22.
+- **Supervise and order services; test with a real reboot.** An `ExecStartPost` background child dies with its unit:
+  use a separate service plus timer. Order units after the storage volume and network target and avoid
+  `multi-user.target` ordering cycles; after any deploy change, reboot once and confirm every unit and collector returns.
+- **Never run SQLite or a test server over an SMB/network mount; never two collectors on one store.** A server walking a
+  network tree stalled and rendered blank pages; writing an export line by line to SMB stalled for hours (build locally,
+  copy in bulk). A collector grew to 1.25 GB in 12 days: cap its memory or restart it on a schedule, and add a periodic
+  self-check.
+- **Commissioning on a "grandfathered" library answers "already set up".** In Passworded mode with anonymous reads off,
+  ZIMs showed "Sign in to view this Val Ark"; the neighbour-facing goal is anonymous reads of content/apps/models with
+  admin-only changes (#473, `VALARK_REQUESTS=admin`).

@@ -70,6 +70,20 @@ them into one hostable HTML report.
 - **`test-doc-links.sh` is offline** — internal `.md` links + anchors only. A renamed heading breaks
   every TOC/breadcrumb pointing at it; fix the link or restore the slug. External URL liveness stays
   in `test-urls.sh`. Both guards also run as a **fail-fast CI step before the browser install** (#130).
+- **Local runs: only the affected `tests/test-*.sh`** (plus `test-doc-links`, `test-doc-art`, `test-secrets`).
+  The full Playwright suite is CI's job (laptop memory; no Playwright deps in a fresh worktree); say so in the PR.
+- **CI-only failure: read the log before theorising** (`gh run view <id> --log | grep FAIL`; push diagnostics
+  that print the `FAIL:` lines). `test-devstack-ui.sh` blocked a release for days on a wrong timeout guess; the
+  cause was a same-second ctime race (#407).
+- **CI vs a dev box checklist.** CI has ext4 (not ZFS: allocated-block sizes differ, six
+  `test-cad-agent-references` cases failed only on ZFS), a newer git (a skip-reason string can differ: match both,
+  #428), OpenSSL 3.5 (stub servers must send `Content-Length`), a working `unshare -r`, no memory pressure, and
+  Python 3.12 with pinned PyYAML (don't use newer syntax).
+- **Test servers:** set a unique `VALARK_WEB_PORT`, stop each server before starting the next, kill by PID, use
+  headless Chrome `--timeout=` (not `--virtual-time-budget`, which hangs on SSE), and never touch the owner's
+  browser; a leaked server or Chrome has wasted days.
+- **Stubs are not the real thing**: for a PR wrapping a real binary or API, add failure-path tests and run it once
+  for real (see [review skill](../.agents/skills/review.md)).
 
 ## Related
 

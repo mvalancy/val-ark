@@ -87,6 +87,15 @@ Zero-dep Node HTTP(S) server, ~4k lines. Sections are marked by `// ====` banner
   permissive wrapper must not re-open a fail-closed core.
 - **Never hardcode host/paths.** Data location comes from `lib/valark-env.sh` (+ `.env`); machines are
   referred to by role, values by placeholder.
+- **Never run a script bare to "see what it does".** `tls.sh` with no argument reissued a real leaf certificate; give
+  destructive-by-default scripts an explicit subcommand and call the read-only one (`info`).
+- **Guard variable deletes**: `rm -rf "${R:?}/${f:?}"`, never `rm -rf $VAR` (or inside `bash -c`).
+- **Network steps get retries, logic steps don't** (flaky DNS/GitHub API; sync scripts retry each fetch 4 times).
+- **Edit a running script by writing a new file and `mv`** (new inode), then re-read it; never in place.
+- **Portability:** `LC_ALL=C` before parsing tool output (a German `crontab -l` message broke detection, #333); `sort -V`
+  is not portable; hosts without `ip` (macOS) need a fallback (#440); `--help` probes need `timeout`; refuse `%` in
+  a path that goes into a crontab line; sanitise a `"`/`\` folder name only in `Content-Disposition`, not in the
+  tar path (#402); capture to a variable before `grep -q` under `pipefail`.
 
 ## Related
 

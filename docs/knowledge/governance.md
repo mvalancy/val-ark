@@ -46,7 +46,7 @@ trusted "ready" issue  →  claim/assign  →  branch feat/<n>-<slug> off dev  �
 
 - **CI runs on every PR to `dev`/`main`** and on pushes to `dev`: `tests/run-all.sh` minus the
   VM matrix (bash validators + Playwright + services e2e when reachable). It renders the offline
-  HTML report and uploads it as a build artifact — the PR's evidence.
+  HTML report and uploads it as a build artifact — the PR's evidence, plus a visual report (scoreboard, suite heat strip, trend, failure spotlight: job summary, artifacts, sticky PR comment, Release; see [tests/README](../../tests/README.md#the-visual-pipeline-ci-results-as-pictures)).
 - **Green is required to merge.** Red blocks the merge (branch protection "required status checks").
 - **Release PRs (`dev → main`)** additionally expect the fresh‑VM matrix to have been run
   (`VALARK_RUN_VM=1`) on a capable host, since GitHub runners can't launch KVM VMs.

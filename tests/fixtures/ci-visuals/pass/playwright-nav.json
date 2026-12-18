@@ -1,0 +1,31 @@
+{
+ "suite": "playwright-nav",
+ "title": "Playwright: nav",
+ "generated": "2026-01-01 00:00:00 UTC",
+ "summary": {
+  "passed": 21,
+  "failed": 0,
+  "skipped": 0,
+  "durationMs": 6400
+ },
+ "cases": [
+  {
+   "name": "case 0",
+   "status": "passed",
+   "durationMs": 0,
+   "detail": ""
+  },
+  {
+   "name": "case 1",
+   "status": "passed",
+   "durationMs": 0,
+   "detail": ""
+  },
+  {
+   "name": "case 2",
+   "status": "passed",
+   "durationMs": 0,
+   "detail": ""
+  }
+ ]
+}

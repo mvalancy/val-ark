@@ -179,5 +179,74 @@ CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$B/api/packages")"
 unset FORCE_REMOTE
 stop_pids "$SRV_PID"; SRV_PID=""
 
+# --- 4. A tools OVERLAY over a library (#502) --------------------------------
+# A box can point VALARK_TOOLS_DIR at an overlay: real (writable) copies of the community
+# service sources, every other platform dir and tool a SYMLINK into the library's tools/,
+# which is what ROOT/tools (and so /api/archive/tools) serves. Containing each entry against
+# the overlay alone dropped every symlinked tool: Downloads showed only the service sources.
+# The models tree carries a huggingface/<org>/<repo> namespace and an Ollama store, which
+# must not turn into "<org>, 0 B" / "blobs" / "manifests" rows. Runs a COPY of scripts/ so
+# ROOT/tools can be a symlink without touching this checkout.
+R4="$T/r4"; L4="$T/lib4"; O4="$T/overlay4"
+mkdir -p "$R4/scripts" "$L4/tools/linux-x86_64/audacity" "$L4/tools/linux-x86_64/llama-cpp" \
+         "$L4/tools/linux-arm64/whisper-cpp" "$L4/tools/linux-x86_64/chat" "$O4/linux-x86_64/chat" \
+         "$T/m4/huggingface/0rg/repo-a" "$T/m4/huggingface/0rg/repo-b/sub" "$T/m4/huggingface/emptyorg/emptyrepo" \
+         "$T/m4/ollama/blobs" "$T/m4/ollama/manifests/registry.example/library/m" "$T/m4/llm/qwen" \
+         "$T/s4/sources" "$T/s4/content/zim" "$T/s4/state"
+cp -r "$ROOT/scripts/." "$R4/scripts/"; cp "$ROOT/VERSION" "$R4/VERSION" 2>/dev/null
+rm -rf "${R4:?}/scripts/node_modules" 2>/dev/null
+ln -s "$L4/tools" "$R4/tools"; ln -s "$T/m4" "$R4/models"   # the served roots, as valark_ensure_layout links them
+head -c 410000 /dev/zero > "$L4/tools/linux-x86_64/audacity/audacity"
+head -c 420000 /dev/zero > "$L4/tools/linux-x86_64/llama-cpp/llama-cli"
+head -c 430000 /dev/zero > "$L4/tools/linux-arm64/whisper-cpp/whisper-cli"
+head -c 1000   /dev/zero > "$L4/tools/linux-x86_64/chat/run.sh"
+head -c 2000   /dev/zero > "$O4/linux-x86_64/chat/run.sh"                       # the overlay's own copy
+ln -s "$L4/tools/linux-x86_64/audacity"  "$O4/linux-x86_64/audacity"           # entry symlinks into the library
+ln -s "$L4/tools/linux-x86_64/llama-cpp" "$O4/linux-x86_64/llama-cpp"
+ln -s "$L4/tools/linux-arm64"            "$O4/linux-arm64"                     # a whole platform symlinked
+mkdir -p "$T/outside4"; head -c 999 /dev/zero > "$T/outside4/x"; ln -sfn "$T/outside4" "$O4/linux-x86_64/evil"
+head -c 510000 /dev/zero > "$T/m4/huggingface/0rg/repo-a/model.safetensors"
+head -c 100    /dev/zero > "$T/m4/huggingface/0rg/repo-b/README.md"
+head -c 520000 /dev/zero > "$T/m4/ollama/blobs/sha256-aaa"
+head -c 50     /dev/zero > "$T/m4/ollama/manifests/registry.example/library/m/latest"
+head -c 530000 /dev/zero > "$T/m4/llm/qwen/model.gguf"
+PORT=$(free_port); B="http://127.0.0.1:$PORT"
+env VALARK_TEST_NO_SPAWN=1 VALARK_COMMISSIONED=1 VALARK_BIND=127.0.0.1 VALARK_DISABLE_KIWIX=1 \
+  VAL_ARK_DATA="$R4" VALARK_WEB_PORT="$PORT" VALARK_HTTPS_PORT="$(free_port)" VALARK_STATE_DIR="$T/s4/state" \
+  VALARK_TOOLS_DIR="$O4" VALARK_SOURCES_DIR="$T/s4/sources" VALARK_MODELS_DIR="$T/m4" VALARK_CONTENT_DIR="$T/s4/content" \
+  "$NODE" "$R4/scripts/server.js" "$PORT" >"$T/s4/srv.log" 2>&1 &
+SRV_PID=$!; ALL_PIDS="$ALL_PIDS $SRV_PID"
+[ "$(wait_up "$PORT")" = 1 ] && pass || fail "server did not start on :$PORT (overlay)"
+P4="$(curl -s --max-time 10 "$B/api/packages")"
+echo "$P4" | "$NODE" -e '
+  let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
+    const P=JSON.parse(s).packages; const by=id=>P.find(p=>p.id===id);
+    const ids=P.map(p=>p.id);
+    const checks = {
+      symlinkedEntry:   by("app:linux-x86_64:audacity") && by("app:linux-x86_64:audacity").size===410000,
+      symlinkedEntry2:  !!by("app:linux-x86_64:llama-cpp"),
+      symlinkedPlatform: by("app:linux-arm64:whisper-cpp") && by("app:linux-arm64:whisper-cpp").url==="/api/archive/tools/linux-arm64/whisper-cpp",
+      overlayCopy:      !!by("app:linux-x86_64:chat"),
+      noDuplicates:     new Set(ids).size===ids.length,
+      noEscape:         !by("app:linux-x86_64:evil"),
+      hfRepo:           by("model:huggingface:0rg/repo-a") && by("model:huggingface:0rg/repo-a").size===510000
+                          && by("model:huggingface:0rg/repo-a").url==="/api/archive/models/huggingface/0rg/repo-a",
+      hfRepoSmall:      !!by("model:huggingface:0rg/repo-b"),
+      noHfOrgRow:       !by("model:huggingface:0rg") && !by("model:huggingface:emptyorg"),
+      noEmptyRepo:      !by("model:huggingface:emptyorg/emptyrepo"),
+      ollamaOneRow:     by("model:ollama") && by("model:ollama").size===520000
+                          && !P.some(p=>/^model:ollama:/.test(p.id)),
+      plainModel:       !!by("model:llm:qwen"),
+    };
+    const bad = Object.entries(checks).filter(([k,v])=>!v).map(([k])=>k);
+    if (bad.length) { console.error("failing checks: "+bad.join(",")+"\n"+ids.join(" ")); process.exit(1); }
+  });' && pass || fail "#502: tools behind an overlay of symlinks and huggingface/<org>/<repo> models must be listed correctly"
+# Every listed app URL downloads (HEAD) from the served root: the manifest and the archive agree.
+for u in $(echo "$P4" | "$NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const p of JSON.parse(s).packages) if(p.kind==="app"||p.id.startsWith("model:huggingface")) console.log(p.url)})'); do
+    c="$(curl -s -o /dev/null -I -w '%{http_code}' --max-time 5 "$B$u")"
+    [ "$c" = 200 ] && pass || fail "#502: listed $u must download (HEAD 200), got $c"
+done
+stop_pids "$SRV_PID"; SRV_PID=""
+
 echo "packages: ${PASS} passed, ${FAIL} failed"
 [ $FAIL -eq 0 ] && exit 0 || exit 1

@@ -2605,6 +2605,109 @@ def tower(t, theme, h):
     return ''.join(p)
 
 
+NEXTDOOR = {   # a street of two houses, in elevation
+    'dark': dict(bg0='#0b1424', bg1='#1b2b44', street='#1d2733', kerb='#3a4a5c', va='#2b3f58', va2='#22344b',
+                 lib='#3d3550', lib2='#322b44', roof='#b4533a', door='#7c4a24', plate='#f1e6cc', plateink='#1f2328',
+                 glass='#fcd34d', desk='#8a5a2e', spine=('#60a5fa', '#f472b6', '#34d399', '#fbbf24', '#a78bfa', '#f87171'),
+                 stamp='#f87171', mail='#e2e8f0', person='#e2e8f0', sign='#f1e6cc', signink='#1f2328'),
+    'light': dict(bg0='#d8ecfa', bg1='#fbf4e4', street='#cfc8b8', kerb='#9c9484', va='#e9dcc3', va2='#dccdb0',
+                  lib='#e4d6ea', lib2='#d3c1dc', roof='#c2553a', door='#8a5626', plate='#fffaf0', plateink='#1f2328',
+                  glass='#fde68a', desk='#8a5a2e', spine=('#2563eb', '#db2777', '#059669', '#d97706', '#7c3aed', '#dc2626'),
+                  stamp='#dc2626', mail='#475569', person='#334155', sign='#fffaf0', signink='#1f2328'),
+}
+
+
+def nextdoor(t, theme, h):
+    """The library's own address (#327): a street of two houses in elevation. No. 3000 is
+    Val Ark, with the office (settings, accounts, the API) behind its window and a porter at
+    its door. No. 3090 next door is the library: shelves of other people's books (ZIM pages
+    and their scripts). Val Ark's picture window looks into the library (the Library page
+    frames the reader; frame-ancestors lets only Val Ark do that). A sign at Val Ark's door
+    sends old /kiwix/ links next door (302); a letter from the library to Val Ark's office is
+    stamped 403 at the porter (/api/* refuses another origin)."""
+    c = NEXTDOOR[theme]
+    ink = t['ink']
+    gy = 440
+    p = [f'<defs><linearGradient id="nd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["bg0"]}"/>'
+         f'<stop offset="1" stop-color="{c["bg1"]}"/></linearGradient>'
+         f'<clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath></defs>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="url(#nd)"/>',
+         cloud(1040, 70, .55, t),
+         f'<rect y="{gy}" width="{W}" height="{h - gy}" fill="{c["street"]}"/>',
+         f'<path d="M0 {gy}H{W}" stroke="{c["kerb"]}" stroke-width="6"/>']
+
+    def building(x0, x1, top, wall, wall2):
+        return (f'<rect x="{x0}" y="{top}" width="{x1 - x0}" height="{gy - top}" fill="{wall}" stroke="{t["line"]}" stroke-width="2"/>'
+                f'<path d="M{x0 - 14} {top}L{(x0 + x1) / 2:.0f} {top - 62}L{x1 + 14} {top}Z" fill="{t["roof"]}"/>'
+                f'<rect x="{x0}" y="{gy - 16}" width="{x1 - x0}" height="16" fill="{wall2}"/>')
+
+    def door(x, num, tls):
+        return (f'<rect x="{x - 30}" y="{gy - 100}" width="60" height="100" rx="4" fill="{c["door"]}" stroke="{ink}" stroke-width="2"/>'
+                f'<circle cx="{x + 18}" cy="{gy - 50}" r="4" fill="{c["glass"]}"/>'
+                f'<rect x="{x - 42}" y="{gy - 146}" width="84" height="38" rx="6" fill="{c["plate"]}" stroke="{ink}" stroke-width="1.5"/>'
+                f'<text x="{x}" y="{gy - 124}" class="m" style="font:700 17px Georgia,serif;fill:{c["plateink"]}">No. {num}</text>'
+                f'<text x="{x}" y="{gy - 112}" class="m" style="font:10px system-ui,sans-serif;fill:{c["plateink"]}">HTTPS {tls}</text>')
+
+    # Val Ark's house: the office window, the picture window, the porter
+    p.append(building(70, 520, 170, c['va'], c['va2']))
+    p.append(f'<rect x="96" y="200" width="150" height="104" rx="4" fill="{c["glass"]}" opacity=".85" stroke="{ink}" stroke-width="2"/>'
+             f'<rect x="114" y="262" width="112" height="12" fill="{c["desk"]}"/><path d="M124 274v30M216 274v30" stroke="{c["desk"]}" stroke-width="5"/>'
+             f'<path d="M150 254a10 10 0 1 1 1 0l22 0m-6 0v-6m-8 6v-6" fill="none" stroke="{ink}" stroke-width="3" stroke-linecap="round"/>'
+             f'<rect x="186" y="238" width="26" height="22" rx="2" fill="{t["halo"]}" stroke="{ink}" stroke-width="1.5"/>')
+    p.append(text(295, 156, 'lb h m', 'Val Ark'))
+    p.append(text(171, 324, 'sm h m', 'The office') + text(171, 340, 'xs h m', 'settings, accounts, the API'))
+    # picture window: the library seen through glass (the framed reader)
+    p.append(f'<rect x="352" y="200" width="150" height="104" rx="4" fill="{c["lib2"]}" stroke="{ink}" stroke-width="2"/>')
+    for i in range(9):
+        p.append(f'<rect x="{362 + i * 15}" y="{222 + (i % 3) * 4}" width="11" height="{56 - (i % 3) * 4}" fill="{c["spine"][i % 6]}" opacity=".8"/>')
+    p.append(f'<path d="M352 252H502" stroke="{ink}" stroke-width="1.5" opacity=".5"/>')
+    p.append(text(427, 324, 'sm h m', 'The Library page') + text(427, 340, 'xs h m', 'looks in through glass'))
+    p.append(door(300, 3000, 8443))
+    # the porter at Val Ark's door
+    p.append(f'<circle cx="352" cy="{gy - 74}" r="11" fill="{c["person"]}"/>'
+             f'<path d="M352 {gy - 62}v36M352 {gy - 52}l14 12M352 {gy - 26}l-8 26M352 {gy - 26}l8 26" stroke="{c["person"]}" stroke-width="5" stroke-linecap="round"/>')
+
+    # the library's house: shelves of other people's books, a reader
+    p.append(building(680, 1130, 170, c['lib'], c['lib2']))
+    for wx in (706, 970):
+        p.append(f'<rect x="{wx}" y="200" width="134" height="150" rx="4" fill="{c["lib2"]}" stroke="{ink}" stroke-width="2"/>')
+        for row in range(3):
+            y = 212 + row * 46
+            p.append(f'<path d="M{wx + 6} {y + 40}H{wx + 128}" stroke="{c["desk"]}" stroke-width="4"/>')
+            for i in range(8):
+                hh = 28 + ((i * 7 + row * 3) % 4) * 3
+                p.append(f'<rect x="{wx + 10 + i * 15}" y="{y + 40 - hh}" width="11" height="{hh}" fill="{c["spine"][(i + row) % 6]}"/>')
+    p.append(text(905, 156, 'lb h m', 'The library'))
+    p.append(text(773, 368, 'xs h m', 'Wikipedia, StackExchange') + text(1037, 368, 'xs h m', 'other ZIMs, scripts and all'))
+    p.append(door(905, 3090, 8493))
+
+    # old links: the signpost at Val Ark's door points next door (302); a walker follows it
+    p.append(f'<path d="M560 {gy}V{gy - 92}" stroke="{c["desk"]}" stroke-width="6"/>'
+             f'<path d="M520 {gy - 112}H640l16 14-16 14H520Z" fill="{c["sign"]}" stroke="{ink}" stroke-width="1.5"/>'
+             f'<text x="584" y="{gy - 94}" class="m" style="font:600 12px ui-monospace,Menlo,monospace;fill:{c["signink"]}">/kiwix/ → 302</text>')
+    p.append(text(600, gy - 128, 'sm h m', 'Old links go next door'))
+    walk = f'M300 {gy + 24}H905'
+    p.append(f'<path d="{walk}" class="ld"/>'
+             f'<g class="go" style="offset-path:path(\'{walk}\')"><circle r="7" fill="{t["tab"]}"/></g>')
+    # a letter from the library to the office: refused at the porter, 403
+    post = f'M870 {gy - 60}C800 {gy - 200} 560 {gy - 200} 420 {gy - 64}'
+    p.append(f'<path d="{post}" class="ld"/>'
+             f'<g class="go" style="offset-path:path(\'{post}\');animation-delay:-4s"><rect x="-11" y="-8" width="22" height="16" rx="2" fill="{c["mail"]}"/>'
+             f'<path d="M-11 -8L0 2L11 -8" fill="none" stroke="{t["halo"]}" stroke-width="1.5"/></g>')
+    p.append(f'<g transform="translate(404 {gy - 58}) rotate(-12)"><circle r="24" fill="none" stroke="{c["stamp"]}" stroke-width="4"/>'
+             f'<text y="6" class="m" style="font:800 16px system-ui,sans-serif;fill:{c["stamp"]}">403</text></g>')
+    p.append(text(600, gy - 244, 'sm h m', 'Post from next door') + text(600, gy - 228, 'sm h m', 'is refused: 403'))
+
+    # the plaque along the pavement: the facts
+    sy = gy + 42
+    p.append(f'<rect x="56" y="{sy}" width="1088" height="66" rx="8" fill="{c["sign"]}" stroke="{ink}" stroke-width="2"/>'
+             f'<text x="74" y="{sy + 24}" style="font:12px ui-monospace,Menlo,monospace;fill:{c["signink"]}">Val Ark: VALARK_WEB_PORT 3000, VALARK_HTTPS_PORT 8443</text>'
+             f'<text x="630" y="{sy + 24}" style="font:12px ui-monospace,Menlo,monospace;fill:{c["signink"]}">The library: VALARK_KIWIX_WEB_PORT 3090, VALARK_KIWIX_HTTPS_PORT 8493</text>'
+             f'<text x="74" y="{sy + 46}" style="font:13px system-ui,sans-serif;fill:{c["signink"]}">The library\'s listeners serve only /kiwix/ (no /api, no UI, no apps). frame-ancestors lets only Val Ark frame it; /api/* refuses other origins with 403.</text>')
+    p.append('</g>')
+    return ''.join(p)
+
+
 SCENES = {
     'voyage': dict(
         chapter='Chapter 1', title='One Ark, end to end', h=560, draw=voyage, site_chapter='The whole Ark',
@@ -2906,6 +3009,16 @@ SCENES = {
              'VALARK_REQUESTS=admin in .env fixes it on the box. Locked, POST /api/request and /api/download/* need '
              'the admin, and the web UI hides those buttons for everyone else.',
         used=['docs/design/access-identity.md']),
+    'nextdoor': dict(
+        chapter='The library next door', title='Two houses, one street', h=560, draw=nextdoor,
+        desc='A street of two houses. No. 3000 (HTTPS 8443) is Val Ark: the office behind its window holds the '
+             'settings, the accounts and the API, and a porter stands at its door. No. 3090 (HTTPS 8493) next door is '
+             'the library: shelves of other people\'s books, Wikipedia, StackExchange and other ZIM pages with their '
+             'scripts. Val Ark\'s picture window looks into the library: the Library page frames the reader, and '
+             'frame-ancestors lets only Val Ark do that. A signpost at Val Ark\'s door sends old /kiwix/ links next door '
+             '(302). A letter from the library to Val Ark\'s office is stamped 403: /api/* refuses requests from any '
+             'other origin. The library\'s listeners (VALARK_KIWIX_WEB_PORT, VALARK_KIWIX_HTTPS_PORT) serve only /kiwix/.',
+        used=['docs/SERVING.md']),
 }
 
 

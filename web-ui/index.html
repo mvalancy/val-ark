@@ -6525,8 +6525,8 @@ function renderContentLibrary() {
     html += renderFullWikipediaHero();
 
     // Embed the offline library IN-PAGE so the fixed Val Ark nav stays on top —
-    // a permanent way back to the ark — instead of stranding readers on a
-    // separate :8888 tab with no link home.
+    // a permanent way back to the ark. The frame shows the library's own origin
+    // (#327), which allows exactly this page to frame it (CSP frame-ancestors).
     if (_kiwixStatus && _kiwixStatus.running) {
         html += renderAppFrame({
             id: 'kiwixFrame',
@@ -7481,10 +7481,6 @@ let _servicesStatus = null; // {id:{port,path,running}} — community sub-apps (
 let _tlsStatus = null; // {enabled, httpsPort, caDownload, domain, notAfter, ...} — local-CA HTTPS
 const _activeDownloads = new Map();
 
-// Kiwix is reverse-proxied at /kiwix/ on this same origin, so the link works on
-// whatever host/port the user reached Val Ark by (Tailscale, WiFi IP, :8088…)
-// AND keeps the Val Ark header. Fall back to the direct port for older servers
-// that didn't report a proxy path.
 // Security notice: when the Ark has a local-CA cert and you're on plain HTTP,
 // offer the one-click CA download + a switch to HTTPS. Honest about scope: this
 // encrypts traffic on the network, it does NOT hide data from the operator.
@@ -7555,11 +7551,21 @@ function renderSecurityNotice() {
     return '';
 }
 
+// The offline library is served from its OWN origin (#327): this host, on the library's
+// ports (/api/status/kiwix .origin), so third-party ZIM pages never run as the Val Ark UI.
+// Same scheme as this page when that listener is up (an https page can't frame http).
 function getKiwixUrl() {
     if (!_kiwixStatus || !_kiwixStatus.running) return null;
-    if (_kiwixStatus.path) return _kiwixStatus.path; // '/kiwix/' — relative, same-origin
-    const host = window.location.hostname || 'localhost';
-    return `http://${host}:${_kiwixStatus.port || 8888}/`;
+    const o = _kiwixStatus.origin || {};
+    const host = window.location.hostname;
+    if (!host) return null;
+    const onHttps = location.protocol === 'https:';
+    const scheme = onHttps ? (o.httpsPort ? 'https' : o.httpPort ? 'http' : '')
+                           : (o.httpPort ? 'http' : o.httpsPort ? 'https' : '');
+    if (!scheme) return null;
+    const port = scheme === 'https' ? o.httpsPort : o.httpPort;
+    const h = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+    return `${scheme}://${h}:${port}${_kiwixStatus.path || '/kiwix/'}`;
 }
 
 // Generic "sub-app in a frame" — embeds another local service (the Kiwix library
@@ -7567,7 +7573,7 @@ function getKiwixUrl() {
 // so every sub-app shares one consistent header that links back to the ark.
 function renderAppFrame(opts) {
     const id = opts.id || 'appFrame';
-    const src = opts.src || 'about:blank';
+    const src = escAttr(opts.src || 'about:blank');
     const title = esc(opts.title || 'App');
     const subtitle = opts.subtitle ? `<span class="subapp-sub">${esc(opts.subtitle)}</span>` : '';
     // Status dot reflects reality: green=up, red=down, grey=unknown — so a downed
@@ -7592,6 +7598,8 @@ function appFrameCheck(id) {
     const f = document.getElementById(id);
     if (!f) return;
     const src = f.getAttribute('src');
+    // Another origin (the library, #327) can't be probed from here: nothing to say.
+    try { if (new URL(src, location.href).origin !== location.origin) return; } catch (_) { return; }
     fetch(src, { method: 'HEAD' }).then((r) => {
         const wrap = document.getElementById(id + '-wrap');
         if (!wrap) return;

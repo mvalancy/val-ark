@@ -5,7 +5,7 @@
 // ── NAVIGATION (server.js section map) ───────────────────────────────────────
 // Sections are delimited by `// ====` banners. Ranges are 1-based and shift when
 // this header grows — re-grep `// ====` to confirm. Served surfaces: ~48 /api/…
-// routes (dispatched in Request Handling) · /app/<id>/ · /kiwix/ · /sources/ ·
+// routes (dispatched in Request Handling) · /app/<id>/ · /kiwix/ (302 to the library origin) · /sources/ ·
 // /bootstrap.sh · /ca.crt.
 //   L1–172     Config & bootstrap — requires, ROOT, APP_VERSION, .env, listen ports
 //   L173–210   Input Validation — isAlphanumDash / isCatalogId (request-id allowlists)
@@ -17,7 +17,7 @@
 //   L1757–3435 Static File Serving — serveStatic / serveArchive (Range) / pipeProxy
 //   L3436–3516 TLS / local-CA — cert/key, /ca.crt, serveBootstrap (/bootstrap.sh)
 //   L3517–3669 Server — handleRequest router + HTTP/HTTPS listen (PORT + EXTRA_PORTS)
-//   L3670–end  Kiwix Auto-Launch — scan content/zim, launch kiwix-serve, proxy /kiwix/
+//   L3670–end  Kiwix Auto-Launch — scan content/zim, launch kiwix-serve, the library's own origin (#327)
 // ─────────────────────────────────────────────────────────────────────────────
 
 const http = require('http');
@@ -63,6 +63,13 @@ const EXTRA_PORTS = [
 ].map(s => parseInt(String(s).trim(), 10))
  .filter(p => Number.isInteger(p) && p > 0 && p !== PORT);
 const ALL_PORTS = [PORT, ...new Set(EXTRA_PORTS)];
+// The offline library (kiwix-serve) is served from its OWN origin, a second pair of
+// listeners that serve nothing but /kiwix/ (#327): third-party content should not share
+// an origin with the admin UI. The main origin's /kiwix/... redirects there.
+// (VALARK_KIWIX_PORT is kiwix-serve's internal loopback port, a different thing.)
+const portCfg = (k, d) => { const n = parseInt(String(cfg(k, d)), 10); return Number.isInteger(n) && n > 0 && n < 65536 ? n : d; };
+const KIWIX_WEB_PORT = portCfg('VALARK_KIWIX_WEB_PORT', 3090);
+const KIWIX_HTTPS_PORT = portCfg('VALARK_KIWIX_HTTPS_PORT', 8493);
 
 // Resolve WHERE Val Ark stores data, mirroring scripts/lib/valark-env.sh, so the
 // web UI's disk stats reflect the DATA disk — not the OS/boot volume the repo
@@ -1279,6 +1286,28 @@ function fromProxiedPage(req) {
     p = path.posix.normalize(p.replace(/\\/g, '/'));
     return /^\/+(?:app|kiwix)(?:\/|$)/i.test(p);
 }
+// The API answers only the Val Ark web UI's own origin (#327). Every /api/* request, read or
+// write, that names another origin is refused: an Origin header that isn't this scheme+host+
+// port, or a browser-marked same-site/cross-site request that isn't a top-level navigation.
+// "Same-site" matters because the library is served from this host on another port (its own
+// origin, but the same site), and cookies are not isolated by port. Requests without these
+// headers (curl, the CLI, scripts, a typed URL) are unaffected. VALARK_DEV_CORS_ORIGIN keeps
+// its one dev origin.
+function apiCrossOriginRefused(req) {
+    const origin = req.headers.origin;
+    if (origin !== undefined) {
+        const dev = process.env.VALARK_DEV_CORS_ORIGIN;
+        if (dev && origin === dev) return false;
+        if (!sameOriginPost(req)) return true;   // same check as the CSRF guard: Origin vs Host + scheme
+    }
+    const site = req.headers['sec-fetch-site'];
+    if (site === 'same-site' || site === 'cross-site') {
+        const dev = process.env.VALARK_DEV_CORS_ORIGIN;
+        if (dev && origin === dev) return false;
+        return req.headers['sec-fetch-mode'] !== 'navigate' || (req.method !== 'GET' && req.method !== 'HEAD');
+    }
+    return false;
+}
 function subAppApiCallRefused(req) {
     if (!fromProxiedPage(req)) return false;
     const m = req.method;
@@ -1372,10 +1401,17 @@ function isLocalhost(req) {
 
 // ---- Admin sessions & the access gate ---------------------------------------
 // Read the signed session cookie set at login (see auth.js). No server-side table.
-function sessionToken(req) {
+// Cookies are not isolated by port, so a page on another port of this host (the library
+// origin, #327) can set its own varksid with a longer Path, which the browser sends first.
+// Every varksid value is tried, so a planted one can't shadow the real session.
+function sessionTokens(req) {
     const raw = req.headers?.cookie || '';
-    const m = raw.match(/(?:^|;\s*)varksid=([^;]+)/);
-    return m ? decodeURIComponent(m[1]) : '';
+    const out = [];
+    for (const m of raw.matchAll(/(?:^|;\s*)varksid=([^;]*)/g)) {
+        try { if (m[1]) out.push(decodeURIComponent(m[1])); } catch (_) { /* malformed: skip */ }
+        if (out.length >= 8) break;
+    }
+    return out;
 }
 // Is this request an authenticated admin? The box's own console/localhost is always
 // admin (physical possession = ownership — this is what makes recovery possible);
@@ -1385,7 +1421,7 @@ function isAdmin(req) {
     if (!auth.status(STATE_DIR).adminSet) return false;     // no admin ⇒ no LAN admin
     // Bind the session to the login IP: a cookie captured on the wire can't be
     // replayed from another host.
-    return auth.verifySession(sessionToken(req), STATE_DIR, clientIp(req));
+    return sessionTokens(req).some((t) => auth.verifySession(t, STATE_DIR, clientIp(req)));
 }
 // A cookie is safe to mark Secure only when this request actually arrived over TLS
 // (behind the local CA) — marking it Secure on plain HTTP would silently drop it.
@@ -2403,6 +2439,11 @@ function pipeProxy(req, res, port, label, pathOverride, opts) {
         } else {
             delete headers['content-security-policy'];
         }
+        if (opts.kiwixOrigin) {
+            // The library's own origin: its frame-ancestors policy replaces any upstream one.
+            for (const k of Object.keys(headers)) if (/^(?:set-cookie|access-control-)/i.test(k)) delete headers[k];
+            Object.assign(headers, opts.kiwixOrigin);
+        }
         res.writeHead(proxyRes.statusCode || 502, headers);
         proxyRes.pipe(res);
     });
@@ -2411,32 +2452,47 @@ function pipeProxy(req, res, port, label, pathOverride, opts) {
         if (res.headersSent) return res.end();
         // Friendly page for a browser hitting a service that isn't up yet.
         if ((req.headers.accept || '').includes('text/html')) {
-            res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...SECURITY_HEADERS });
+            res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...kiwixPageHeaders(opts.kiwixOrigin) });
+            const home = String(opts.home || '/').replace(/[&"<>]/g, (c) => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' })[c]);
             // target="_top" so the link escapes the embedding iframe back to the
             // real Val Ark shell, instead of nesting the whole SPA inside the frame.
-            return res.end(`<!doctype html><meta charset="utf-8"><body style="font-family:system-ui,sans-serif;background:#0a0e14;color:#e8edf4;padding:40px"><h2>${label || 'This service'} isn't running yet</h2><p>Start it on the Val Ark host (e.g. <code>scripts/services/&lt;name&gt;.sh start</code>), then reload. <a style="color:#4da6ff" target="_top" href="/">&larr; Back to Val Ark</a></p></body>`);
+            return res.end(`<!doctype html><meta charset="utf-8"><body style="font-family:system-ui,sans-serif;background:#0a0e14;color:#e8edf4;padding:40px"><h2>${label || 'This service'} isn't running yet</h2><p>Start it on the Val Ark host (e.g. <code>scripts/services/&lt;name&gt;.sh start</code>), then reload. <a style="color:#4da6ff" target="_top" href="${home}">&larr; Back to Val Ark</a></p></body>`);
         }
-        res.writeHead(502, { 'Content-Type': 'text/plain', ...SECURITY_HEADERS });
+        res.writeHead(502, { 'Content-Type': 'text/plain', ...kiwixPageHeaders(opts.kiwixOrigin) });
         res.end('Proxy error (service unreachable)');
     });
     req.pipe(proxyReq);
 }
 
+// The library's "not available / starting" page (#475). `home` is the absolute Val Ark
+// address (this page is served from the library's own origin, where "/" is not Val Ark);
+// `extra` carries that origin's headers (its frame-ancestors policy).
+function sendKiwixUnavailable(req, res, home, extra) {
+    // Neighbours land here: plain words, no commands. While kiwix-serve is still
+    // opening a big library, say so and refresh on its own.
+    const starting = kiwixStatus.starting;
+    const n = kiwixStatus.loading;
+    res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache',
+        'Retry-After': starting ? '60' : '300', ...kiwixPageHeaders(extra) });
+    const head = starting ? 'The encyclopedias are starting' : 'The encyclopedias aren’t available right now';
+    const body = starting
+        ? `This box is opening ${n > 0 ? n + ' collection' + (n === 1 ? '' : 's') : 'its collections'}. On a big library that takes a few minutes — try again in a few minutes. This page reloads by itself.`
+        : 'The offline library isn’t being served at the moment. If this box has collections, it restarts the library on its own — try again in a few minutes.';
+    const href = String(home || '/').replace(/[&"<>]/g, (c) => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' })[c]);
+    return res.end(`<!doctype html><meta charset="utf-8">${starting ? '<meta http-equiv="refresh" content="60">' : ''}<title>${head}</title><body style="font-family:system-ui,sans-serif;background:#0a0e14;color:#e8edf4;padding:40px"><h2>${head}</h2><p>${body}</p><p><a style="color:#4da6ff" target="_top" href="${href}">&larr; Back to Val Ark</a></p></body>`);
+}
+// Our own pages' headers: the usual set, or on the library origin its frame-ancestors policy
+// instead of X-Frame-Options (which would stop the Val Ark UI, another origin, framing it).
+function kiwixPageHeaders(extra) {
+    const h = { ...SECURITY_HEADERS, ...(extra || {}) };
+    if (extra) delete h['X-Frame-Options'];
+    return h;
+}
+// Only ever called from the library's own listeners (handleKiwixOrigin).
 function proxyKiwix(req, res) {
-    if (!kiwixStatus.running) {
-        // Neighbours land here: plain words, no commands. While kiwix-serve is still
-        // opening a big library, say so and refresh on its own.
-        const starting = kiwixStatus.starting;
-        const n = kiwixStatus.loading;
-        res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache',
-            'Retry-After': starting ? '60' : '300', ...SECURITY_HEADERS });
-        const head = starting ? 'The encyclopedias are starting' : 'The encyclopedias aren’t available right now';
-        const body = starting
-            ? `This box is opening ${n > 0 ? n + ' collection' + (n === 1 ? '' : 's') : 'its collections'}. On a big library that takes a few minutes — try again in a few minutes. This page reloads by itself.`
-            : 'The offline library isn’t being served at the moment. If this box has collections, it restarts the library on its own — try again in a few minutes.';
-        return res.end(`<!doctype html><meta charset="utf-8">${starting ? '<meta http-equiv="refresh" content="60">' : ''}<title>${head}</title><body style="font-family:system-ui,sans-serif;background:#0a0e14;color:#e8edf4;padding:40px"><h2>${head}</h2><p>${body}</p><p><a style="color:#4da6ff" target="_top" href="/">&larr; Back to Val Ark</a></p></body>`);
-    }
-    pipeProxy(req, res, KIWIX_PORT, 'Offline library');
+    const extra = kiwixOriginHeaders(req);
+    if (!kiwixStatus.running) return sendKiwixUnavailable(req, res, valarkHomeFor(req), extra);
+    pipeProxy(req, res, KIWIX_PORT, 'Offline library', null, { kiwixOrigin: extra, home: valarkHomeFor(req) });
 }
 
 // Community / sub-app services, each run LAN-bound by scripts/services/<id>.sh
@@ -4004,25 +4060,25 @@ function serveTlsStatus(req, res) {
 
 // Server
 // =============================================================================
-function handleRequest(req, res) {
-    if (!hostAllowed(req)) {
-        res.writeHead(421, { 'Content-Type': 'text/plain' });
-        return res.end('Misdirected request: this Val Ark answers only to its own names (set VALARK_ALLOWED_HOSTS to add one).\n');
-    }
+function sendMisdirected(res) {
+    res.writeHead(421, { 'Content-Type': 'text/plain' });
+    return res.end('Misdirected request: this Val Ark answers only to its own names (set VALARK_ALLOWED_HOSTS to add one).\n');
+}
+// One canonical, checked path for a request, shared by the Val Ark listeners and the
+// library's own listeners: { urlPath, proxyPathOk } or null (answer 404).
+function canonicalRequestPath(req) {
     // Block path traversal attempts early (before URL normalization resolves ..)
     // Any '..' segment in the raw path, plain or with encoded dots (%2e., .%2e, %2e%2e): the
     // URL parser would resolve it before we ever saw the path. Only whole segments count, so
     // names like "...And_Justice_for_All" or "foo..tar.gz" and the query string are fine.
     // %5c / %2f count as separators too: the Kiwix and app proxies forward the raw URL.
-    if (/(^|\/|\\|%5c|%2f)(\.|%2e){2}(\/|\\|%5c|%2f|$)/i.test(req.url.split(/[?#]/)[0])) {
-        return send404(res);
-    }
-
-    const parsedUrl = new URL(req.url, `http://localhost:${PORT}`);
+    if (/(^|\/|\\|%5c|%2f)(\.|%2e){2}(\/|\\|%5c|%2f|$)/i.test(req.url.split(/[?#]/)[0])) return null;
+    let parsedUrl;
+    try { parsedUrl = new URL(req.url, `http://localhost:${PORT}`); } catch (_) { return null; }
     let urlPath;
-    try { urlPath = decodeURIComponent(parsedUrl.pathname); } catch (_) { return send404(res); }
-    if (urlPath.split('/').includes('..')) return send404(res);   // belt and braces
-    if (urlPath.includes('\0')) return send404(res);   // a NUL never names a real file
+    try { urlPath = decodeURIComponent(parsedUrl.pathname); } catch (_) { return null; }
+    if (urlPath.split('/').includes('..')) return null;   // belt and braces
+    if (urlPath.includes('\0')) return null;   // a NUL never names a real file
     // One canonical path for every check and route below. Without this, an encoded or
     // doubled slash or a dot segment (/%2fdocs, //docs, /./docs) slips past the
     // read-wall's prefix match and is then normalized straight back into a gated tree
@@ -4035,6 +4091,13 @@ function handleRequest(req, res) {
     const proxyPathOk = (prefix) => {
         try { return decodeURIComponent(rawPath) === urlPath && (rawPath === prefix || rawPath.startsWith(prefix + '/')); } catch (_) { return false; }
     };
+    return { urlPath, proxyPathOk };
+}
+function handleRequest(req, res) {
+    if (!hostAllowed(req)) return sendMisdirected(res);
+    const cp = canonicalRequestPath(req);
+    if (!cp) return send404(res);
+    const urlPath = cp.urlPath, proxyPathOk = cp.proxyPathOk;
 
     // The CA trust anchor must be fetchable over BOTH http and https (you can't
     // require trusted HTTPS to download the cert that establishes that trust).
@@ -4081,21 +4144,26 @@ function handleRequest(req, res) {
 
     // API routes
     if (urlPath.startsWith('/api/')) {
+        if (apiCrossOriginRefused(req)) {
+            return sendJSON(res, req, { error: 'The Val Ark API answers only the Val Ark web UI.' }, 403);
+        }
         if (subAppApiCallRefused(req)) {
             return sendJSON(res, req, { error: 'Community apps and the library cannot call the Val Ark API. Use the Val Ark web UI.' }, 403);
         }
         return handleAPI(req, res, urlPath);
     }
 
-    // Reverse-proxy the embedded Kiwix server under one origin (/kiwix/*). This
-    // keeps offline content INSIDE the Val Ark shell: same port to remember, and
-    // the fixed top-nav stays on screen as a permanent "back to Val Ark" header
-    // instead of stranding readers on a separate :8888 with no way home. Kiwix
-    // runs with --urlRootLocation /kiwix, so its own links already point at
-    // /kiwix/* — we just pipe bytes through, no HTML rewriting.
+    // The offline library lives on its own origin (#327): the Kiwix listeners below, which
+    // serve nothing else. Old /kiwix/... links (bookmarks, the static pages, docs) redirect
+    // there with the path and query intact (the browser keeps the #fragment). Nothing on
+    // this origin ever proxies kiwix-serve: with no library listener up, the library is
+    // simply unavailable here (fail closed).
     if (urlPath === '/kiwix' || urlPath.startsWith('/kiwix/')) {
         if (!proxyPathOk('/kiwix')) return send404(res);
-        return proxyKiwix(req, res);
+        const base = kiwixOriginBase(req);
+        if (!base) return sendKiwixUnavailable(req, res, valarkHomeFor(req));
+        res.writeHead(302, { 'Location': base + req.url, 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+        return res.end();
     }
 
     // Community sub-apps (chat/mail/forum/paste, …) reverse-proxied at /app/<id>/
@@ -4179,10 +4247,137 @@ function kiwixState(state, files) {
 let kiwixStatus = kiwixState('stopped', 0);
 // kiwix-serve's own loopback address and port are internal: the admin sees them,
 // everyone else uses the same-origin /kiwix/ path the UI links to.
+// `origin` names the library's own listeners (#327): the UI builds its links and in-page
+// frame from these ports on the host it was reached by. null = that listener isn't up.
 function kiwixStatusFor(req) {
-    if (isAdmin(req)) return kiwixStatus;
+    const origin = { httpPort: KIWIX_ORIGIN.http ? KIWIX_WEB_PORT : null, httpsPort: KIWIX_ORIGIN.https ? KIWIX_HTTPS_PORT : null };
+    if (isAdmin(req)) return { ...kiwixStatus, origin };
     const { url, port, ...rest } = kiwixStatus;
-    return rest;
+    return { ...rest, origin };
+}
+
+// ---- The library's own origin (#327) -----------------------------------------------
+// Third-party content (ZIM pages and their scripts) should not share an origin with the
+// admin UI. kiwix-serve is therefore served from separate listeners on this host
+// (VALARK_KIWIX_WEB_PORT, default 3090, and VALARK_KIWIX_HTTPS_PORT, default 8493, with
+// the same local-CA certificate) that serve nothing but /kiwix/: no /api, no UI, no /app,
+// no files, and no admin of any kind. The main origin's /api refuses requests from it
+// (apiCrossOriginRefused) and its /kiwix/... redirects here.
+const KIWIX_ORIGIN = { http: false, https: false };
+// The host name the browser used, without the port ('[::1]' keeps its brackets). Only
+// called after hostAllowed(), which limits Host to names, IPv4 and bracketed IPv6.
+function reqHostname(req) {
+    let h = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+    if (!h) {
+        const la = (req.socket?.localAddress || '127.0.0.1').replace(/^::ffff:/, '');
+        h = la.includes(':') ? `[${la}]` : la;
+    }
+    return h;
+}
+// Absolute base of the library origin for this request, matching its scheme when that
+// listener is up (an https page can't frame an http one), else the other; null if neither.
+function kiwixOriginBase(req) {
+    const tls = !!(req.socket && req.socket.encrypted);
+    const host = reqHostname(req);
+    const pick = tls ? (KIWIX_ORIGIN.https ? 'https' : KIWIX_ORIGIN.http ? 'http' : '')
+                     : (KIWIX_ORIGIN.http ? 'http' : KIWIX_ORIGIN.https ? 'https' : '');
+    if (!pick) return null;
+    return `${pick}://${host}:${pick === 'https' ? KIWIX_HTTPS_PORT : KIWIX_WEB_PORT}`;
+}
+// The Val Ark UI's address as seen from the library origin (its "Back to Val Ark" links).
+function valarkHomeFor(req) {
+    const tls = !!(req.socket && req.socket.encrypted);
+    const host = reqHostname(req);
+    if (tls && TLS.enabled) return `https://${host}:${TLS.httpsPort}/`;
+    return `http://${host}:${PORT}/`;
+}
+// Who may frame the library: itself (the reader frames its articles) and the Val Ark UI on
+// this host name, on each of its ports (the Library page embeds the reader). CSP source
+// expressions can't name an IPv6 literal, so over IPv6 only the library itself may frame
+// it; "Open" (a new tab) still works there.
+function kiwixFrameAncestors(req) {
+    const host = reqHostname(req);
+    const list = ["'self'"];
+    if (/^[a-z0-9.-]+$/.test(host)) {
+        const pub = parseInt(String(cfg('VALARK_WEB_PUBLIC_PORT', '')), 10);
+        const httpPorts = [...new Set([...ALL_PORTS, ...(Number.isInteger(pub) && pub > 0 ? [pub] : [])])];
+        for (const p of httpPorts) list.push(`http://${host}:${p}`);
+        if (TLS.enabled) list.push(`https://${host}:${TLS.httpsPort}`);
+    }
+    return list.join(' ');
+}
+function kiwixOriginHeaders(req) {
+    return {
+        'Content-Security-Policy': `frame-ancestors ${kiwixFrameAncestors(req)}`,
+        // Not nosniff on ZIM entries: an old ZIM may label a script loosely, and the
+        // isolation here is the origin, not the content type.
+        'Referrer-Policy': 'same-origin',
+        'Cross-Origin-Resource-Policy': 'same-site',
+    };
+}
+function sendKiwixText(req, res, status, text) {
+    res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...kiwixPageHeaders(kiwixOriginHeaders(req)) });
+    res.end(text + '\n');
+}
+// The library listeners' whole router.
+function handleKiwixOrigin(req, res) {
+    if (!hostAllowed(req)) return sendMisdirected(res);
+    const cp = canonicalRequestPath(req);
+    if (!cp) return sendKiwixText(req, res, 404, 'Not Found');
+    const urlPath = cp.urlPath;
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.setHeader('Allow', 'GET, HEAD');
+        return sendKiwixText(req, res, 405, 'The library is read-only.');
+    }
+    // VALARK_FORCE_HTTPS=1 applies here too: LAN visitors go to the library's HTTPS listener.
+    if (process.env.VALARK_FORCE_HTTPS === '1' && KIWIX_ORIGIN.https && !(req.socket && req.socket.encrypted)) {
+        const host = reqHostname(req);
+        if (!['localhost', '127.0.0.1', '[::1]'].includes(host)) {
+            res.writeHead(301, { 'Location': `https://${host}:${KIWIX_HTTPS_PORT}${req.url}`, ...kiwixPageHeaders(kiwixOriginHeaders(req)) });
+            return res.end();
+        }
+    }
+    if (urlPath === '/') {
+        res.writeHead(302, { 'Location': KIWIX_ROOT + '/', 'Cache-Control': 'no-store', ...kiwixPageHeaders(kiwixOriginHeaders(req)) });
+        return res.end();
+    }
+    if (!(urlPath === KIWIX_ROOT || urlPath.startsWith(KIWIX_ROOT + '/')) || !cp.proxyPathOk(KIWIX_ROOT)) {
+        return sendKiwixText(req, res, 404, 'Not Found. This address serves only the offline library; Val Ark itself is at ' + valarkHomeFor(req));
+    }
+    // The same read-wall as the main origin: LAN/tailnet/box only, and a sign-in in the
+    // Passworded/Accounts modes (the session cookie reaches this port too; it is checked
+    // here and never forwarded to kiwix-serve).
+    if (!isLanOrTailnet(req)) return sendKiwixText(req, res, 403, 'This Val Ark shares its library only on the local network.');
+    if (!readAllowed(req)) {
+        res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...kiwixPageHeaders(kiwixOriginHeaders(req)) });
+        const home = valarkHomeFor(req).replace(/[&"<>]/g, (c) => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' })[c]);
+        return res.end(`<!doctype html><meta charset="utf-8"><title>Sign in to read</title><body style="font-family:system-ui,sans-serif;background:#0a0e14;color:#e8edf4;padding:40px"><h2>Sign in to read the library</h2><p>Sign in to Val Ark first, then come back.</p><p><a style="color:#4da6ff" target="_top" href="${home}">&larr; Sign in at Val Ark</a></p></body>`);
+    }
+    return proxyKiwix(req, res);
+}
+function guardedKiwixHandler(req, res) {
+    try { handleKiwixOrigin(req, res); }
+    catch (e) {
+        console.error(`[library request error] ${req.method} ${req.url}: ${e && e.stack || e}`);
+        try { if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain' }); res.end('Internal Server Error'); } catch (_) { /* gone */ }
+    }
+}
+// Bind the library listeners (HTTP always, HTTPS when the local-CA cert loaded). A port
+// that can't bind is logged and the library is then unavailable over that scheme; the
+// main origin never falls back to serving it.
+function startKiwixOrigin(tlsCreds) {
+    if (process.env.VALARK_DISABLE_KIWIX) return;
+    const clash = (p) => ALL_PORTS.includes(p) || p === TLS.httpsPort;
+    const bind = (srv, port, key, label) => {
+        if (clash(port)) { console.error(`Library ${label} port ${port} is already a Val Ark port; set VALARK_KIWIX_${key === 'https' ? 'HTTPS' : 'WEB'}_PORT to a free one. The library is unavailable over ${label}.`); return; }
+        srv.on('error', (e) => console.error(`Library ${label} listener on :${port}: ${e.message} (the library is unavailable over ${label})`));
+        srv.listen(port, WEB_BIND, () => {
+            KIWIX_ORIGIN[key] = true;
+            console.log(`Offline library (its own origin) on ${label} :${port} (bind ${WEB_BIND})`);
+        });
+    };
+    bind(http.createServer(guardedKiwixHandler), KIWIX_WEB_PORT, 'http', 'HTTP');
+    if (tlsCreds) bind(https.createServer({ key: tlsCreds.key, cert: tlsCreds.cert }, guardedKiwixHandler), KIWIX_HTTPS_PORT, 'https', 'HTTPS');
 }
 
 function findKiwixServe() {
@@ -4281,7 +4476,7 @@ function probeKiwixUp(cb) {
 async function markKiwixUp(reason) {
     const n = (await findZimFiles()).length;
     kiwixStatus = kiwixState('running', n);
-    console.log(`Kiwix serving on :${KIWIX_PORT} (${reason}, ${n} ZIM file(s)) — proxied at /kiwix/`);
+    console.log(`Kiwix serving on :${KIWIX_PORT} (${reason}, ${n} ZIM file(s)) — served on the library origin`);
 }
 
 // Eventually-consistent status. A big library (1000+ ZIMs over FUSE) can take
@@ -4371,7 +4566,7 @@ function serveWithRetry(kiwixBin, zimFiles, attempt) {
             s.destroy();
             if (settled) return; settled = true;
             kiwixStatus = kiwixState('running', zimFiles.length);
-            console.log(`Kiwix serving ${zimFiles.length} ZIM file(s) at http://localhost:${KIWIX_PORT}${KIWIX_ROOT}/ (proxied at /kiwix/)`);
+            console.log(`Kiwix serving ${zimFiles.length} ZIM file(s) at http://localhost:${KIWIX_PORT}${KIWIX_ROOT}/ (served on the library origin)`);
         });
         s.on('error', again); s.on('timeout', again);
     };
@@ -4399,7 +4594,7 @@ function startHttps() {
     const t = loadTls();
     if (!t) {
         console.log('TLS: certs unavailable (run scripts/lib/tls.sh ensure) — serving HTTP only');
-        return;
+        return null;
     }
     try {
         _caBuf = t.ca;
@@ -4419,6 +4614,7 @@ function startHttps() {
     } catch (e) {
         console.error('TLS: could not start HTTPS —', e.message, '— serving HTTP only');
     }
+    return t;
 }
 
 // Reachable URLs — advertise LAN addresses too, so the site is easy to find
@@ -4441,7 +4637,9 @@ let started = false;
 function onFirstBind() {
     if (started) return;
     started = true;
-    startHttps();
+    const tlsCreds = startHttps();
+    // The offline library's own origin (#327): its listeners serve nothing but /kiwix/.
+    startKiwixOrigin(tlsCreds);
     // Sweep the moderation staging dir: scan temps are strictly ephemeral (unlinked the
     // instant the runner returns), so anything present at boot leaked when a prior process
     // was killed mid-check. Remove it — each file holds screened user content at rest.

@@ -136,7 +136,7 @@ case_run zstd test-static-site.sh "SKIP: zstd cluster case" "FAIL: ZIM: zstd clu
 # --- 4. lint --------------------------------------------------------------------------------
 # The ONLY tests allowed a `# ci-skip-ok: <why>` skip (a skip that is right in CI too). Adding a
 # file here is a reviewed, visible diff (#315), and every entry must still carry one.
-SKIP_OK_FILES=(test-tool-arch.sh)
+SKIP_OK_FILES=(test-tool-arch.sh test-kiwix-origin.sh)
 lint() {   # lint FILE... -> one offender per line
     local f b x allow
     for f in "$@"; do

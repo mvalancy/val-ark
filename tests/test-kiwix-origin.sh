@@ -29,10 +29,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$ROOT/tests/lib/require-cmd.sh"
 pass() { PASS=$((PASS + 1)); }
 fail() { echo "FAIL: $1" >&2; FAIL=$((FAIL + 1)); }
+# ci-skip-ok: only section 7 skips (a real kiwix-serve + ZIM, which CI has no way to get); sections 1-6 always run
 skip() { echo "SKIP: $1"; SKIP=$((SKIP + 1)); }
 NODE="$HOME/.local/node/bin/node"; [ -x "$NODE" ] || NODE="$(command -v node 2>/dev/null)"
 [ -n "$NODE" ] || missing_cmd node "kiwix origin"
 require_python3 "kiwix origin (stub kiwix-serve)"
+require_cmd openssl "kiwix origin (the HTTPS listeners need the local-CA cert)"
 
 T="$(mktemp -d)"; SRV_PID=""; STUB_PID=""; REAL_PID=""; RSRV_PID=""
 trap 'stop_pids "$SRV_PID" "$STUB_PID" "$RSRV_PID" "$REAL_PID"; rm -rf "$T"' EXIT
@@ -66,7 +68,6 @@ STUB_PID=$!
 "$NODE" -e 'const a=require(process.argv[1]);const d=process.argv[2];a.setPassword("testpass","admin",d);a.setUseMode("open",d);' \
     "$ROOT/scripts/lib/auth.js" "$T/state"
 
-TLS_OK=0; command -v openssl >/dev/null 2>&1 && TLS_OK=1
 PORT=$(free_port); HPORT=$(free_port); KPORT=$(free_port); KHPORT=$(free_port)
 B="http://127.0.0.1:$PORT"; BS="https://127.0.0.1:$HPORT"
 K="http://127.0.0.1:$KPORT"; KS="https://127.0.0.1:$KHPORT"
@@ -90,12 +91,8 @@ if [ "$up" != 1 ]; then
 fi
 pass
 TLS_UP=0
-if [ "$TLS_OK" = 1 ]; then
-    for i in $(seq 1 20); do curl -skf --max-time 2 "$KS/kiwix/" >/dev/null 2>&1 && { TLS_UP=1; break; }; sleep 0.25; done
-    [ "$TLS_UP" = 1 ] && pass || fail "the library's HTTPS listener must come up with the local-CA cert ($(grep -i library "$T/srv.log" | tail -2))"
-else
-    skip "openssl missing: the HTTPS listeners are not checked"
-fi
+for i in $(seq 1 20); do curl -skf --max-time 2 "$KS/kiwix/" >/dev/null 2>&1 && { TLS_UP=1; break; }; sleep 0.25; done
+[ "$TLS_UP" = 1 ] && pass || fail "the library's HTTPS listener must come up with the local-CA cert ($(grep -i library "$T/srv.log" | tail -2))"
 
 hdrs() { curl -sk -D - -o /dev/null --max-time 6 "$@" | tr -d '\r' | tr 'A-Z' 'a-z'; }
 code() { curl -sk --path-as-is -o /dev/null -w '%{http_code}' --max-time 6 "$@"; }

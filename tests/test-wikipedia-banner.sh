@@ -10,7 +10,7 @@
 #      partial, and kiwix-serve is not handed that .zim.
 #   B) the REAL contentPresent / wikipediaOnBox / renderFullWikipediaHero from
 #      web-ui/index.html, eval'd in a sandbox: a .part never counts, the banner names the
-#      build that is here ("without images") and links to that book in the Kiwix viewer.
+#      build that is here ("without images") and links to that book in the Kiwix viewer (on the library's own origin, #327).
 ###############################################################################
 PASS=0; FAIL=0
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -74,10 +74,13 @@ let src = "function esc(s){return s?String(s).replace(/&/g,'&amp;').replace(/</g
         + fn('getKiwixUrl') + fn('renderFullWikipediaHero');
 try { src = grab(/const WIKI_EN_VARIANTS = \[[\s\S]*?\n\];\n/).replace('const ', 'var ') + src; } catch (_) { /* old UI: no variants */ }
 const FULL = { id: 'wikipedia-full', match: 'wikipedia_en_all_maxi', requestId: 'zim:wikipedia_en_all_maxi_eng', size: '~124 GB', file: 'content/zim/wikipedia_en_all_maxi.zim' };
+// The library has its own origin (#327): the book link is absolute, on the library's port.
+const LOC = { hostname: 'ark.local', protocol: 'http:' };
 function hero(raw, kiwixUp) {
     const ctx = { CONTENT_LIBRARY: [FULL], CONTENT_STATUS: { 'wikipedia-full': contentPresentIn(raw) ? 'installed' : 'missing' },
                   _contentRaw: raw, _apiAvailable: true,
-                  _kiwixStatus: kiwixUp ? { running: true, path: '/kiwix/' } : { running: false }, window: { location: {} } };
+                  _kiwixStatus: kiwixUp ? { running: true, path: '/kiwix/', origin: { httpPort: 3090, httpsPort: 8493 } } : { running: false },
+                  location: LOC, window: { location: LOC } };
     vm.createContext(ctx);
     vm.runInContext(src + ';this.out = renderFullWikipediaHero();', ctx);
     return ctx.out;
@@ -99,7 +102,7 @@ check(!/with images are here/.test(h), 'banner must not claim the images are her
 check(/without images/.test(h), 'banner says the build that is here is without images', h);
 check(!/Complete English Wikipedia/.test(h), 'banner title must not say Complete while the image build is missing', h);
 check(/still downloading/.test(h), 'banner says the build with images is still downloading', h);
-check(/href="\/kiwix\/viewer#wikipedia_en_all_nopic_2026-01"/.test(h), 'Open Wikipedia opens the nopic book in the Kiwix viewer', h);
+check(/href="http:\/\/ark\.local:3090\/kiwix\/viewer#wikipedia_en_all_nopic_2026-01"/.test(h), 'Open Wikipedia opens the nopic book in the Kiwix viewer, on the library origin', h);
 // 2. an aria2 download in progress (server flags partial) is not mirrored either
 const ar = { 'zim/wikipedia_en_all_maxi_2026-01.zim': { ...f(5e10), partial: true }, 'zim/wikipedia_en_all_maxi_2026-01.zim.aria2': f(10) };
 check(!contentPresentIn(ar), 'a maxi with an aria2 control file beside it is not Mirrored');

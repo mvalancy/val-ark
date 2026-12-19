@@ -57,8 +57,9 @@ already lives inside Val Ark:
    LAN; plaintext native IRC defaults `127.0.0.1`); a web UI never does (#317).
 3. **Framed** in the web shell at `/app/<id>/`. `server.js` reverse-proxies the service
    same-origin, so the fixed Val Ark top-nav stays on screen as a permanent
-   "back to Val Ark" header — the same pattern `/kiwix/` uses today (pipe bytes through,
-   no HTML rewriting; services run under their proxy base path so links resolve).
+   "back to Val Ark" header (pipe bytes through, no HTML rewriting; services run under
+   their proxy base path so links resolve). The offline library used this pattern too
+   until it moved to its own origin (#327, [SERVING.md](SERVING.md#the-library-has-its-own-address)).
 
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {
@@ -77,7 +78,7 @@ graph TB
 
     subgraph WebServer["server.js (zero-dep Node, VALARK_WEB_PORT)"]
         style WebServer fill:#1a2230,stroke:#60a5fa
-        PROXY["generic /app/&lt;id&gt;/ reverse proxy<br/>+ /kiwix/ (existing)"]
+        PROXY["generic /app/&lt;id&gt;/ reverse proxy<br/>+ /kiwix/ on its own origin (#327)"]
         SUP["service liveness probes<br/>(loop.sh (re)starts each cycle)"]
     end
 
@@ -577,7 +578,9 @@ explicit and uniform across all the services:
   to the real peer, for every sub-app and Kiwix, so an upstream that trusts loopback can't
   be handed a forged client address or a header login. As a second line, `/api/*` refuses writes and script reads (`fetch`/XHR)
   from a page under `/app/` or `/kiwix/`. **Still true:** an XSS bug in a sub-app's own UI
-  runs as the Val Ark origin; only a separate origin per app would close that.
+  runs as the Val Ark origin; only a separate origin per app would close that. The offline
+  library already has one (#327): its own listeners, and `/api/*` refuses any request that
+  names another origin.
 - **Data on the data disk.** All config, credentials, and message history live under the
   Val Ark data tree at `state/services/<id>`, so they ride the same NFS-exportable disk and
   backups as the rest of the mirror.

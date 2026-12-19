@@ -331,11 +331,13 @@ the Val Ark server and not another app squatting the port. File downloads suppor
 HTTP Range (resumable), and `/api/archive/<path>` streams any mirrored file or
 directory (as tar.gz).
 
-It also acts as a same-origin **reverse proxy** for embedded sub-apps: `/kiwix/`
-fronts the internal kiwix-serve, and `/app/<id>/` fronts each community service
-(chat, mail, forum, paste). Those upstreams bind `127.0.0.1` and are reached only
-through this proxy, so the whole hub lives on one origin under the persistent Val Ark
-header. See [COMMUNITY.md](COMMUNITY.md) for the community/comms layer and its
+It also acts as a same-origin **reverse proxy** for embedded sub-apps: `/app/<id>/`
+fronts each community service (chat, mail, forum, paste, gitea). The offline library is
+the exception (#327): kiwix-serve is fronted by the same process on **its own origin**,
+separate listeners on `VALARK_KIWIX_WEB_PORT` (default 3090) and `VALARK_KIWIX_HTTPS_PORT`
+(default 8493) that serve nothing but `/kiwix/`, so third-party ZIM pages never share an
+origin with the admin UI; the UI's `/kiwix/...` redirects there and the Library page frames
+it. All these upstreams bind `127.0.0.1` and are reached only through `server.js`. See [COMMUNITY.md](COMMUNITY.md) for the community/comms layer and its
 LAN-only, no-federation security model.
 
 <details>
@@ -377,7 +379,7 @@ sequenceDiagram
 
 On startup (and again whenever the loop heals it), `server.js` scans `content/zim/`
 for complete `.zim` files. If any exist it auto-launches `kiwix-serve` on port 8888
-(loopback-only, fronted by the same-origin `/kiwix/` proxy) with the whole ZIM
+(loopback-only, fronted by the library's own origin, see above) with the whole ZIM
 library. The web UI polls `/api/status`, sees kiwix is running, and shows a
 "Browse Wikipedia" banner linking to the offline encyclopedia. The ZIM
 catalog is fetched **live** from the Kiwix OPDS feed, so download dates are never
@@ -411,10 +413,12 @@ sequenceDiagram
     server.js-->>Browser: {kiwix: {running: true, port: 8888}}
     Note over Browser: Shows "Browse Wikipedia" banner
 
-    Browser->>server.js: GET /kiwix/<zim>/article
+    Browser->>server.js: GET :3000/kiwix/<zim>/article
+    server.js-->>Browser: 302 to :3090/kiwix/<zim>/article (the library's own origin)
+    Browser->>server.js: GET :3090/kiwix/<zim>/article
     server.js->>kiwix-serve: proxy to 127.0.0.1:8888
     kiwix-serve-->>server.js: article (HTML)
-    server.js-->>Browser: article (HTML)
+    server.js-->>Browser: article (HTML, frame-ancestors = the Val Ark UI)
 ```
 
 </details>

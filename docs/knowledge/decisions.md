@@ -16,6 +16,7 @@ later). See [README](README.md).
 
 | Date | Decision | Issue / Phase |
 |------|----------|---------------|
+| 2026‑12 | [The offline library gets its own origin (ports 3090/8493); the API answers only its own](#202612--the-offline-library-gets-its-own-origin-ports-30908493-the-api-answers-only-its-own-327) | #327 |
 | 2026‑12 | [Source bundles into Gitea: a bot-owned `mirror` organisation, archived repos, pushed from a bare temp repo](#202612--source-bundles-into-gitea-a-bot-owned-mirror-organisation-archived-repos-pushed-from-a-bare-temp-repo-387) | #387 |
 | 2026‑11 | [The rescue-boot pack: Rufus as a dev-stack row, the rescue ISOs as pinned `installers.tsv` rows](#202611--the-rescue-boot-pack-rufus-as-a-dev-stack-row-the-rescue-isos-as-pinned-installerstsv-rows-356) | #356 |
 | 2026‑11 | [arduino-cli + esptool as dev-stack rows; Arduino cores are not mirrored here](#202611--arduino-cli--esptool-as-dev-stack-rows-arduino-cores-are-not-mirrored-here-364) | #364 |
@@ -55,6 +56,35 @@ later). See [README](README.md).
 | — | [Earlier project facts (fleet, curation)](#earlier-project-facts-fleet-curation) | — |
 
 ---
+
+## 2026‑12 — The offline library gets its own origin (ports 3090/8493); the API answers only its own (#327)
+
+- **Context:** kiwix-serve was reverse-proxied same-origin at `/kiwix/`, so ZIM pages, scripts included,
+  ran on the Val Ark origin with no sandbox; only a Referer check stood in front of `/api`. Third-party
+  content should not share an origin with the admin UI, and the box now serves anonymous neighbours
+  on shared networks while the admin may read Wikipedia in the same browser.
+- **Decision:** `server.js` binds separate listeners for the library, `VALARK_KIWIX_WEB_PORT` (default
+  3090) and `VALARK_KIWIX_HTTPS_PORT` (default 8493, same local-CA cert), whose router serves only
+  `/kiwix/` (GET/HEAD, same Host check and read-wall). The main origin's `/kiwix/...` answers 302 there
+  and never proxies kiwix-serve, even if the listener failed to bind. `/api/*` refuses (403) any request
+  that names another origin, on every method. The Library page keeps its in-page frame, now
+  cross-origin, allowed by a `frame-ancestors` policy that names the UI's ports on the requesting host.
+- **Why:**
+  - **A port, not a sub-domain:** the box has no DNS it controls (IP addresses, `.local`, tailnet
+    names), so another port on the same host is the only other origin that works everywhere, and the
+    local-CA certificate already covers it (it names hosts, not ports).
+  - **No sandbox CSP:** tried; kiwix-serve's viewer needs same-origin access to its article frame, so a
+    sandbox breaks reading. The origin does the isolating; `frame-ancestors` keeps others from framing it.
+  - **Keep the frame, not a new tab:** the frame keeps the Val Ark bar on screen (the permanent way home);
+    cross-origin framing works once the library names the UI in `frame-ancestors`. "Open ↗" and
+    "Open Wikipedia" still open a tab.
+  - **Check Origin on reads too:** cookies are sent across ports and the request is same-site, so
+    `SameSite` can't help; only the `Origin` / `Sec-Fetch-Site` check tells the UI from the library.
+    Top-level navigations (a typed URL, a link) carry no such marks and still work.
+  - **Fail closed:** if the library listener can't bind, the library is unavailable rather than served
+    on the UI's origin again.
+- **Not done here:** the community sub-apps (`/app/<id>/`) are still same-origin; they stay under #327.
+- **Deploy note:** open 3090 (and 8493) wherever 3000 (and 8443) are open.
 
 ## 2026‑12 — Source bundles into Gitea: a bot-owned `mirror` organisation, archived repos, pushed from a bare temp repo (#387)
 

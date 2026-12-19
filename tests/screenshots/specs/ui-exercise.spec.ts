@@ -130,10 +130,10 @@ test.describe('Val Ark UI — dynamic exercise of every control', () => {
 
     const frame = page.locator('iframe.subapp-frame');
     if (await frame.count() > 0) {
-      // Kiwix is serving: the library is embedded same-origin under /kiwix/, with
-      // the Val Ark nav still on top and a sub-app toolbar (reload/fullscreen/open).
+      // Kiwix is serving: the library is embedded from its own origin (#327) under
+      // /kiwix/, with the Val Ark nav still on top and a sub-app toolbar.
       const src = await frame.first().getAttribute('src');
-      expect(src, 'embedded library should use the same-origin /kiwix/ proxy').toContain('/kiwix/');
+      expect(src, 'embedded library should use the library origin\'s /kiwix/').toMatch(/^https?:\/\/[^/]+:\d+\/kiwix\/$/);
       await expect(page.locator('.subapp-bar')).toBeVisible();
       await expect(page.locator('a.nav-logo[href="#/"]')).toBeVisible();
     } else {

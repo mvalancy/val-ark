@@ -29,6 +29,7 @@ positives were removed.
 - [Addendum — 2026-11-25: library reads stay on the local network](#addendum--2026-11-25-library-reads-stay-on-the-local-network-297)
 - [Addendum — 2026-11-25: cross-site POSTs refused](#addendum--2026-11-25-cross-site-posts-refused-314)
 - [Addendum — 2026-11-25: Gitea joins the sub-apps](#addendum--2026-11-25-gitea-joins-the-sub-apps-346)
+- [Addendum — 2026-12-19: the Kiwix library on its own origin](#addendum--2026-12-19-the-kiwix-library-on-its-own-origin-327-part-one)
 
 ---
 
@@ -440,3 +441,33 @@ pages than the other sub-apps: Markdown in READMEs, issues, PRs and wikis, noteb
 Mermaid. Gitea sanitizes it, but a sanitizer bypass would run as the Val Ark origin and
 could drive the UI. Serving each sub-app from its own origin (#327) is the fix, and it
 matters more on a box that enables Gitea.
+
+## Addendum — 2026-12-19: the Kiwix library on its own origin (#327, part one)
+
+Third-party content should not share an origin with the admin UI, and the "Also not
+sandboxed: Kiwix" note above was the largest remaining case: ZIM pages, scripts included,
+were served same-origin under `/kiwix/`. A `sandbox` CSP on them was tried and breaks
+kiwix-serve's own reader (it needs same-origin access to its article frame), so the fix is
+origin separation:
+
+- **Own listeners.** `server.js` serves kiwix-serve from separate ports of the box,
+  `VALARK_KIWIX_WEB_PORT` (3090) and `VALARK_KIWIX_HTTPS_PORT` (8493, same local-CA cert),
+  router `handleKiwixOrigin`: `/kiwix/` only (everything else 404), `GET`/`HEAD` only, the
+  same Host check (421), read-wall and LAN floor, and a `frame-ancestors` policy naming
+  only itself and the Val Ark UI's ports on the host the browser used. The main origin's
+  `/kiwix/...` answers 302 there and never proxies kiwix-serve, even when the listener
+  could not bind (the library is then unavailable, fail closed).
+- **The API answers only its own origin.** Cookies are not isolated by port, so `/api/*`
+  (reads and writes, every method) refuses with 403 a request whose `Origin` is not the
+  UI's own, or that a browser marks `Sec-Fetch-Site: same-site`/`cross-site` and is not a
+  top-level navigation (`apiCrossOriginRefused`). No API response carries permissive CORS.
+- **Cookie.** `varksid` stays `HttpOnly; SameSite=Lax; Path=/` (`Secure` over TLS); every
+  `varksid` value a request carries is tried, so a cookie a page on another port plants with
+  a longer `Path` can't shadow the real session.
+
+Tests: `tests/test-kiwix-origin.sh` (stub kiwix-serve in CI; a real kiwix-serve + ZIM when
+`VALARK_TEST_KIWIX_SERVE`/`VALARK_TEST_ZIM` are set) and
+`tests/screenshots/specs/kiwix-origin.spec.ts` (the framed reader, its article frame, and a
+library page's script failing to read or write the API in a real browser).
+
+**Still open (#327):** the community sub-apps under `/app/<id>/` remain same-origin with the UI.

@@ -206,12 +206,42 @@ pages show what is installed and running.*
    progress (`*.part`, or a file with an aria2 `.aria2` control file beside it) is never served and
    never shown as Mirrored. The Library's English Wikipedia banner names the build that is really on
    the box (with images, without images, or the short version) and its **Open Wikipedia** button opens
-   that book in the Kiwix reader (`/kiwix/viewer#<book>`).
+   that book in the Kiwix reader (`/kiwix/viewer#<book>`), at the library's own address (below).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/story/gallery-dark.svg">
   <img src="img/story/gallery-light.svg" width="100%" alt="Storybook scene: The gallery wall. A gallery wall with three frames, one per English Wikipedia build. The frame for the build with images hangs empty behind a rope and tape, still downloading: its ZIM is only a .part file, so the box never calls it Mirrored and the banner never promises it. The frame for the build without images is lit and hung, and its label says all 6.8 million articles; the short version, the opening of each article, hangs beside it. The banner names the build that is really here, says when the image build is still downloading, and Open Wikipedia walks straight into that book in the Kiwix reader. A .part or aria2 download in progress never counts as Mirrored, and kiwix-serve is not given it.">
 </picture>
+
+### The library has its own address
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/story/nextdoor-dark.svg">
+  <img src="img/story/nextdoor-light.svg" width="100%" alt="Storybook scene: Two houses, one street. A street of two houses. No. 3000 (HTTPS 8443) is Val Ark: the office behind its window holds the settings, the accounts and the API, and a porter stands at its door. No. 3090 (HTTPS 8493) next door is the library: shelves of other people's books, Wikipedia, StackExchange and other ZIM pages with their scripts. Val Ark's picture window looks into the library: the Library page frames the reader, and frame-ancestors lets only Val Ark do that. A signpost at Val Ark's door sends old /kiwix/ links next door (302). A letter from the library to Val Ark's office is stamped 403: /api/* refuses requests from any other origin. The library's listeners (VALARK_KIWIX_WEB_PORT, VALARK_KIWIX_HTTPS_PORT) serve only /kiwix/.">
+</picture>
+
+ZIM pages are other people's web pages, scripts included, so the server reads them out from a
+separate address on the same box: port **3090** (`VALARK_KIWIX_WEB_PORT`) and, with HTTPS, port
+**8493** (`VALARK_KIWIX_HTTPS_PORT`, same certificate). To a browser that is another origin, so
+nothing in a ZIM page can act as the Val Ark web UI (#327).
+
+- **Reading is the same.** The Library page shows the reader in its frame under the Val Ark bar,
+  **Open ↗** and **Open Wikipedia** open it in a tab, and old `http://<ark>:3000/kiwix/...` links
+  and bookmarks redirect (302) to the same page on the library's port. In a tab, the reader has no
+  Val Ark bar; use the browser's back button or the address of the box.
+- **Those ports serve only the library.** Anything else there (`/api/`, the web UI, `/app/`, the
+  file trees) is a 404, only `GET` and `HEAD` are accepted, and the same read-wall applies: LAN,
+  tailnet and the box only, and a sign-in in Passworded and Accounts mode.
+- **The Val Ark API answers only its own web UI.** A request to `/api/*` that names another
+  origin (an `Origin` header, or a browser's `Sec-Fetch-Site: same-site` / `cross-site` on anything
+  but a top-level navigation) gets a 403, reads and writes alike.
+- **Firewall:** open 3090 (and 8493 for HTTPS) to the LAN and tailnet wherever 3000 (and 8443) are
+  open, or the reader shows "can't connect". The `VALARK_WEB_PUBLIC_PORT` redirect covers the web
+  UI only. If a port can't be bound, the server logs it and the library is unavailable over that
+  scheme; the web UI's port never serves the library itself.
+- **IPv6 literal addresses:** a browser can't name `http://[fe80::…]:3000` in a frame policy, so
+  over a bare IPv6 address the in-page frame stays empty; **Open ↗** still works. A host name or
+  IPv4 address is unaffected.
 
 The server's API, routes and ports are described in
 [ARCHITECTURE.md](ARCHITECTURE.md), and its security review in

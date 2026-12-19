@@ -47,6 +47,7 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 - [Setup / start.sh serve port (#105)](#setup--startsh-serve-port-105)
 - [Packages manifest (`/api/packages`, #89)](#packages-manifest-apipackages-89)
 - [Ask assistant (`POST /api/ask`, #67)](#ask-assistant-post-apiask-67)
+- [Origins and ports: the library's own address (#327)](#origins-and-ports-the-librarys-own-address-327)
 
 **Tests, CI & releases**
 - [Test / VM harness](#test--vm-harness)
@@ -1459,3 +1460,29 @@ Distilled from the Nov-Dec session; one rule each, evidence in parentheses.
 - **Commissioning on a "grandfathered" library answers "already set up".** In Passworded mode with anonymous reads off,
   ZIMs showed "Sign in to view this Val Ark"; the neighbour-facing goal is anonymous reads of content/apps/models with
   admin-only changes (#473, `VALARK_REQUESTS=admin`).
+
+## Origins and ports: the library's own address (#327)
+
+- **Cookies are not isolated by port; origins are.** `http://<ark>:3090` (the library) is a different
+  origin from `http://<ark>:3000` (the UI), so its scripts can't read the UI's DOM or `localStorage`,
+  but the browser still sends the UI's `varksid` cookie to both, and a request from one port to the
+  other is *same-site*, so `SameSite=Strict` would not stop it either. That is why `/api/*` checks
+  `Origin` / `Sec-Fetch-Site` on every method (`apiCrossOriginRefused` in `scripts/server.js`), not only
+  on POSTs. A page on the other port can also *set* a `varksid` with a longer `Path`, which the browser
+  sends first; `sessionTokens()` tries every value so it can't shadow the real one.
+- **Don't name the new port `VALARK_KIWIX_PORT`.** That is kiwix-serve's internal loopback port (8888),
+  used by tests and the loop's `fuser -k 8888/tcp`. The public library ports are
+  `VALARK_KIWIX_WEB_PORT` (3090) and `VALARK_KIWIX_HTTPS_PORT` (8493).
+- **A `sandbox` CSP on `/kiwix/content/` breaks the real reader.** kiwix-serve's viewer reads its article
+  frame (`contentDocument`); without `allow-same-origin` the frame is opaque and the viewer shows nothing
+  (checked with kiwix-tools 3.7.0 and a real ZIM). The isolation is the origin, not a sandbox.
+- **CSP `frame-ancestors` can't name an IPv6 literal**, so over `http://[addr]:3000` the in-page library
+  frame is blocked; the "Open" link still works. Host names and IPv4 are listed per request from the
+  `Host` header (`kiwixFrameAncestors`).
+- **Test servers: the library listener binds only when kiwix is enabled.** Every server started with
+  `VALARK_DISABLE_KIWIX=1` (CI, Playwright's 3001 server) binds no library port, and its `/kiwix/`
+  answers the 503 "not available" page instead of a redirect. A test that enables kiwix must pass
+  `VALARK_KIWIX_WEB_PORT` / `VALARK_KIWIX_HTTPS_PORT` from `free_port`, or it fights over 3090/8493.
+- **A small test ZIM is under the server's 1 MB floor**, so `findZimFiles` skips it. Start kiwix-serve
+  yourself on `VALARK_KIWIX_PORT` with `--urlRootLocation /kiwix` and let the server adopt it
+  (`tests/test-kiwix-origin.sh` section 7, `tests/screenshots/specs/kiwix-origin.spec.ts`).

@@ -32,8 +32,10 @@ Encryption is not one thing. These are three different guarantees:
 
 With TLS enabled (the default when `openssl` is present):
 
-- **Web UI + everything proxied through it** (chat / forum / files / Kiwix library)
-  is served over **HTTPS** on port `8443`.
+- **Web UI + everything proxied through it** (chat / forum / files) is served over
+  **HTTPS** on port `8443`. The **Kiwix library** has its own address (#327) and its own
+  HTTPS listener on port `8493`, with the same certificate (the certificate names the box,
+  not a port, so nothing changes on the devices that trust the CA).
 - **Mail** (maddy) offers **STARTTLS** on IMAP (`1143`) and submission (`1587`).
   With a cert present maddy refuses plaintext `AUTH`, so credentials are never
   sent in the clear.
@@ -79,6 +81,7 @@ addresses change.
 | `VALARK_TLS_DIR` | `~/.config/val-ark/tls` | where CA + key live (kept **off** the world-readable data disk on purpose) |
 | `VALARK_TLS_DOMAIN` | `valark.lan` | primary cert name (+ wildcard) |
 | `VALARK_HTTPS_PORT` | `8443` | HTTPS listen port |
+| `VALARK_KIWIX_HTTPS_PORT` | `8493` | HTTPS port of the library's own origin (HTTP: `VALARK_KIWIX_WEB_PORT`, `3090`) |
 | `VALARK_FORCE_HTTPS` | unset | when `1`, LAN HTTP requests 301-redirect to HTTPS (CA download + API + loopback excepted) |
 | `VALARK_DISABLE_TLS` | unset | when `1`, serve HTTP only |
 

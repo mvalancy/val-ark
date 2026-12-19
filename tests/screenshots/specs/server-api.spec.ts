@@ -442,19 +442,22 @@ test.describe('Val Ark API Server', () => {
     expect(data.disk.total).toBeGreaterThan(0);   // the real data mount
   });
 
-  test('GET /api/status/kiwix advertises the same-origin proxy path', async ({ request }) => {
+  test('GET /api/status/kiwix advertises the library path and origin ports', async ({ request }) => {
     const resp = await request.get(`${BASE_URL}/api/status/kiwix`);
     expect(resp.ok()).toBeTruthy();
     const data = await resp.json();
     expect(data.path).toBe('/kiwix/');
     expect(typeof data.running).toBe('boolean');
+    expect(data.origin).toBeDefined();   // the library's own listeners (#327); null ports when off
   });
 
-  test('/kiwix/ proxy route responds (200 served or 503 starting) — never a hard error', async ({ request }) => {
+  test('/kiwix/ responds (302 to the library origin, or 503 unavailable) — never a hard error', async ({ request }) => {
     const resp = await request.get(`${BASE_URL}/kiwix/`, { maxRedirects: 0 });
-    // Up → 200; not-yet-started → a graceful 503 page that links back to Val Ark.
-    // Either way the route exists and never 404s/500s.
-    expect([200, 503]).toContain(resp.status());
+    // The library has its own origin (#327): with its listener up → 302 there; with kiwix
+    // disabled (the CI server) → a graceful 503 page that links back to Val Ark. The main
+    // origin never proxies kiwix-serve itself. Either way the route never 404s/500s.
+    expect([302, 503]).toContain(resp.status());
+    if (resp.status() === 302) expect(resp.headers()['location']).toMatch(/^https?:\/\/[^/]+:\d+\/kiwix\/$/);
   });
 
   test('GET /api/status/tls reports local-CA HTTPS status', async ({ request }) => {

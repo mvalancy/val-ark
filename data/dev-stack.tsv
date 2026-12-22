@@ -14,7 +14,7 @@
 #          storage | databases | dev-tools | os-images | readers
 #
 # --- Reading the library on a phone or a Windows PC (the ZIM files need a reader) --------------
-990|gh|kiwix/kiwix-android|^app-universal-standalone\.apk$|readers|Kiwix for Android: opens the library's ZIM files on a phone or tablet, no server needed
+990|gh|kiwix/kiwix-android|^(app|v?\d+\.\d+\.\d+)-universal-standalone\.apk$|readers|Kiwix for Android: opens the library's ZIM files on a phone or tablet, no server needed
 990|index|https://download.kiwix.org/release/kiwix-desktop/|^kiwix-desktop_windows_x64_(?P<v>\d+\.\d+\.\d+(-\d+)?)\.zip$|readers|Kiwix for Windows: opens ZIM files in a window, no command line
 # --- Python: every supported interpreter for Windows/macOS/Linux + the packages ---------
 990|python|3.10,3.11,3.12,3.13,3.14||python|python.org installers (Windows x64/arm64 exe + embeddable zip, macOS pkg) + source, newest patch per minor

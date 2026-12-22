@@ -107,7 +107,7 @@ READERS = [('windows-x64', 'Windows', 'kiwix-serve.exe'), ('macos-arm64', 'Mac (
 START_APPS = [
     ('Windows PC, without typing', 'readers/*/kiwix-desktop_windows_x64_*.zip',
      'copy it to the PC, right-click it and choose Extract All, start kiwix-desktop.exe (if it will not start, run vc_redist.x64.exe from the same folder once), then open the book in it'),
-    ('Android phone or tablet', 'readers/kiwix/kiwix-android/*/app-universal-standalone.apk',
+    ('Android phone or tablet', 'readers/kiwix/kiwix-android/*/*-universal-standalone.apk',
      'copy it to the phone and tap it to install (allow this source when asked), copy a book to the phone, '
      'then open the book in the Kiwix app'),
 ]
@@ -985,7 +985,9 @@ class Section:
             if inner.lower().endswith(IMG_EXT) and len(e.names) < 400:
                 e.names.add(inner)
             item = (size, rel)
-            if len(e.top) < max_files:
+            if not max_files:
+                pass
+            elif len(e.top) < max_files:
                 heapq.heappush(e.top, item)
             elif item > e.top[0]:
                 heapq.heapreplace(e.top, item)

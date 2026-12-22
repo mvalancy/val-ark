@@ -628,6 +628,10 @@ mkdir -p "$S"/dev-stack/readers/kiwix/kiwix-android/{4.0.1,4.0.10}
 for v in 4.0.1 4.0.10; do echo x > "$S/dev-stack/readers/kiwix/kiwix-android/$v/app-universal-standalone.apk"; done
 gen --root "$S" >/dev/null 2>&1
 check "start here: the newest phone app, and no Windows app that is not there" 'grep -q "file: dev-stack/readers/kiwix/kiwix-android/4.0.10/app-universal" "$G" && ! grep -q "kiwix-desktop" "$G" && ! grep -q "4.0.1/app" "$G"'
+W1="$S/dev-stack/readers/download.kiwix.org/release/kiwix-desktop"; mkdir -p "$W1"; echo x > "$W1/kiwix-desktop_windows_x64_2.5.0-1.zip"; echo x > "$W1/kiwix-desktop_windows_x64_2.5.1.zip"
+gen --root "$S" >/dev/null 2>&1
+check "start here: the newest Windows app, at the path the mirror gives it" 'grep -q "kiwix-desktop_windows_x64_2.5.1.zip" "$G" && ! grep -q "2.5.0-1" "$G"'
+check "--max-files 0 builds" 'gen --root "$S" --out "$T/mf0" --max-files 0 >/dev/null 2>&1 && [ -s "$T/mf0/index.html" ]'
 rm -r "${S:?}/dev-stack"
 # --listing: the root need not hold the files (a NAS index), so the listing decides
 mkdir -p "$T/startl"; printf 'content/zim/zimgit-water_en_2025-01.zim\t9\ntools/windows-x64/kiwix/kiwix-serve.exe\t9\n' > "$T/start.tsv"

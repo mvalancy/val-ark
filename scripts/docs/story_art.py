@@ -2708,6 +2708,64 @@ def nextdoor(t, theme, h):
     return ''.join(p)
 
 
+ATTIC = {   # an attic in the dark (dark theme) or at first light (light theme), lit by one torch
+    'dark': dict(roof='#1a1410', wall='#0f0c0b', floor='#241a13', beam='#3b2a1c', edge='#6e4722', lightc='#fde68a', lo='.34',
+                 junk='#1f1915', junkline='#4a382a', case='#2b3542', bay='#0f1720', led='#4ade80', tag='#f1e6cc', web='#5d5145'),
+    'light': dict(roof='#c7b08c', wall='#e6d8bd', floor='#a98456', beam='#8a5a34', edge='#5c3c22', lightc='#fff7d1', lo='.85',
+                  junk='#c9b28d', junkline='#8a6f4c', case='#475569', bay='#1f2937', led='#22c55e', tag='#fffaf0', web='#a08c6c'),
+}
+ATTIC_TAGS = (('1', 'Look inside', ('Open START-HERE.txt', 'or index.html, in any', 'web browser.')),
+              ('2', 'Pick a book', ('Water, first aid, food,', 'repair, an encyclopedia:', 'the ones on this disk.')),
+              ('3', 'Read it', ('The reader program is', 'on the disk too, with the', 'line to type for yours.')))
+
+
+def attic(t, theme, h):
+    """Found in an attic: someone who knows nothing about the box finds it, with no internet. A torch
+    lights the box; three luggage tags hang from the rafters, the steps START-HERE.txt gives."""
+    c = ATTIC[theme]
+    ink = t['ink']
+    p = [f'<defs><clipPath id="page"><rect width="{W}" height="{h}" rx="18"/></clipPath>'
+         f'<linearGradient id="torch" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="{c["lightc"]}" stop-opacity="{c["lo"]}"/>'
+         f'<stop offset="1" stop-color="{c["lightc"]}" stop-opacity="0"/></linearGradient></defs>',
+         '<style>.scan{transform-origin:150px 470px;animation:scan 9s ease-in-out infinite}@keyframes scan{0%,100%{transform:rotate(3deg)}50%{transform:rotate(-3deg)}}</style>',
+         '<g clip-path="url(#page)">', f'<rect width="{W}" height="{h}" fill="{c["roof"]}"/>',
+         f'<path d="M600 -60L1290 {h - 90}H-90Z" fill="{c["wall"]}"/>',
+         f'<rect y="{h - 90}" width="{W}" height="90" fill="{c["floor"]}"/>']
+    p += [f'<path d="M0 {h - 90 + d}H{W}" stroke="{c["edge"]}" stroke-width="{2 if d else 3}" opacity="{.5 if d else 1}"/>' for d in (0, 30, 60)]
+    # rafters and the tie beam the tags hang from
+    p.append(f'<path d="M600 -60L-90 {h - 90}M600 -60L1290 {h - 90}" stroke="{c["beam"]}" stroke-width="30"/>'
+             f'<rect x="130" y="118" width="940" height="22" fill="{c["beam"]}" stroke="{c["edge"]}" stroke-width="2"/>')
+    p.append(f'<g fill="none" stroke="{c["web"]}" stroke-width="1.2"><path d="M1040 140L1098 226M1040 140L1050 236M1040 140L1000 210"/>'
+             f'<path d="M1012 190Q1030 196 1046 190Q1062 192 1074 188M1004 206Q1028 218 1048 214Q1072 218 1088 210"/></g>')
+    # forgotten things
+    p.append(f'<g fill="{c["junk"]}" stroke="{c["junkline"]}" stroke-width="2"><rect x="905" y="{h - 170}" width="150" height="80" rx="6"/>'
+             f'<path d="M905 {h - 148}H1055M970 {h - 170}v80"/><rect x="930" y="{h - 226}" width="96" height="56" rx="3"/>'
+             f'<path d="M930 {h - 200}H1026"/><circle cx="1100" cy="{h - 124}" r="34"/><path d="M1100 {h - 158}V{h - 90}M1066 {h - 124}H1134"/></g>')
+    # the torch and its beam, then the box in the light
+    p.append(f'<g class="scan"><path d="M168 462L800 {h - 300}V{h - 64}L168 482Z" fill="url(#torch)"/></g>')
+    bx, by = 430, h - 232
+    p.append(f'<rect x="{bx}" y="{by}" width="330" height="142" rx="10" fill="{c["case"]}" stroke="{ink}" stroke-width="2.5"/>')
+    for k in range(8):
+        x = bx + 16 + k * 31
+        p.append(f'<rect x="{x}" y="{by + 18}" width="26" height="92" rx="3" fill="{c["bay"]}"/><path d="M{x + 6} {by + 30}h14" stroke="{c["junkline"]}" stroke-width="3"/>')
+    p.append(f'<circle cx="{bx + 292}" cy="{by + 34}" r="7" fill="{c["led"]}" class="tw"/>'
+             f'<text x="{bx + 165}" y="{by + 131}" class="m" style="font:700 12px system-ui,sans-serif;letter-spacing:.2em;fill:#e6edf3">VAL ARK</text>')
+    p.append(f'<g transform="rotate(-24 120 480)"><rect x="60" y="462" width="80" height="26" rx="6" fill="{ACCENTS[0]}" stroke="{ink}" stroke-width="2"/>'
+             f'<path d="M140 458L170 448V502L140 492Z" fill="{ACCENTS[0]}" stroke="{ink}" stroke-width="2"/><rect x="92" y="457" width="18" height="7" rx="3" fill="{ink}"/></g>')
+    # three luggage tags
+    for k, (n, title, lines) in enumerate(ATTIC_TAGS):
+        x, y = 300 + k * 262, 168
+        p.append(f'<g class="sway" style="animation-delay:-{k * 1.7}s"><path d="M{x + 105} 130V{y + 18}" stroke="{c["edge"]}" stroke-width="2.5"/>'
+                 f'<path d="M{x} {y + 34}L{x + 34} {y}H{x + 176}L{x + 210} {y + 34}V{y + 152}H{x}Z" fill="{c["tag"]}" stroke="{c["edge"]}" stroke-width="2.5"/>'
+                 f'<circle cx="{x + 105}" cy="{y + 18}" r="7" fill="{c["wall"]}" stroke="{c["edge"]}" stroke-width="2"/>'
+                 f'<text x="{x + 16}" y="{y + 66}" style="font:700 30px Georgia,serif;fill:#b45309">{n}</text>'
+                 f'<text x="{x + 44}" y="{y + 63}" style="font:italic 700 20px Georgia,serif;fill:#1f2328">{esc(title)}</text>'
+                 + ''.join(f'<text x="{x + 16}" y="{y + 92 + 20 * j}" style="font:14px system-ui,sans-serif;fill:#374151">{esc(s)}</text>' for j, s in enumerate(lines)) + '</g>')
+    p.append(text(600, h - 50, 'lb h m', 'Found in an attic, years later, with no internet and nobody to ask')
+             + text(600, h - 26, 'cp h m', 'The guide is rebuilt with the browse pages, so it only names books and readers that are on the disk.') + '</g>')
+    return ''.join(p)
+
+
 SCENES = {
     'voyage': dict(
         chapter='Chapter 1', title='One Ark, end to end', h=560, draw=voyage, site_chapter='The whole Ark',
@@ -2781,6 +2839,14 @@ SCENES = {
              'export), any laptop (static pages from a file share), and its own source (a bundle and bootstrap.sh, which it '
              'copies itself). From that source a new machine installs with curl bootstrap.sh, offline, and becomes another '
              'Ark, which fills up when it is online. No internet between them.',
+        used=['docs/HOW-IT-WORKS.md']),
+    'attic': dict(
+        chapter='Chapter 11', title='Found in an attic', h=600, draw=attic,
+        desc='A dark attic. A torch beam finds a dusty box with eight drives, the Val Ark. Three luggage tags hang from the '
+             'rafters. 1, look inside: open START-HERE.txt or index.html in any web browser. 2, pick a book: water, first '
+             'aid, food, repair, an encyclopedia, the ones on this disk. 3, read it: the reader program is on the disk too, '
+             'with the line to type for your computer. The guide is rebuilt with the browse pages, so it only names books '
+             'and readers that are on the disk.',
         used=['docs/HOW-IT-WORKS.md']),
     'blueprint': dict(
         chapter='The developer stack', title='The parts sheet', h=866, draw=blueprint,

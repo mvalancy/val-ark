@@ -122,6 +122,17 @@ Other machines can share one Ark over the network: mount its models, sync a copy
 
 **More:** [Offline and P2P](OFFLINE.md)
 
+## 11. Found by a stranger
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/story/attic-dark.svg">
+  <img src="img/story/attic-light.svg" width="100%" alt="Storybook scene: Found in an attic. A dark attic. A torch beam finds a dusty box with eight drives, the Val Ark. Three luggage tags hang from the rafters. 1, look inside: open START-HERE.txt or index.html in any web browser. 2, pick a book: water, first aid, food, repair, an encyclopedia, the ones on this disk. 3, read it: the reader program is on the disk too, with the line to type for your computer. The guide is rebuilt with the browse pages, so it only names books and readers that are on the disk.">
+</picture>
+
+If the box is ever found by someone who has never heard of it, the disk explains itself. `START-HERE.txt` and the front page say what this is, which books to open first and how to open them with the reader on the same disk.
+
+**More:** [Serving an Ark from plain files](SERVING.md)
+
 ---
 
 The pictures are drawn by [`scripts/docs/story_art.py`](../scripts/docs/story_art.py) and checked

@@ -20,7 +20,8 @@ or `CLAUDE.local.md`: Claude Code then stops reading every `AGENTS.md` in the re
    result holds or denies. A path that allows content on failure is a bug.
 3. **`scripts/server.js` and `web-ui/` have no dependencies.** No npm packages, bundler or CDN: the
    box has to run on bare Node with no internet.
-4. **`main` and `dev` change only through PRs.** `main` takes release PRs only.
+4. **`main` and `dev` change only through PRs.** `main` takes release PRs, plus an urgent `hotfix/*` PR that is
+   then back-merged to `dev`.
 5. **Packages wait 48 hours.** Don't add, bump or install an npm, PyPI or action version published
    less than 48 hours ago; pin exact versions and commit lockfiles. Only a vetted critical security
    fix skips the wait, with the owner's approval:
@@ -114,7 +115,8 @@ line numbers, counts and version stamps that will drift: name the function or th
 ## Skills
 
 Skills live in [`.agents/skills/<name>/SKILL.md`](.agents/README.md), linked from `.claude/skills/`
-so Claude Code offers them by itself. Other agents: open the file when its row applies.
+so Claude Code offers them by itself. Other agents, and checkouts without symlinks (common on Windows): open
+the file when its row applies.
 
 | Skill | When |
 |-------|------|

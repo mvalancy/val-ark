@@ -35,24 +35,24 @@ download_<name>() {
     local repo="owner/repo"
     local tag=$(github_latest_tag "$repo" "$PINNED_VERSION")
 
-    # linux-arm64
-    local url
-    url=$(github_asset_url "$repo" "$tag" "linux.*arm64.*tar.gz")
-    [ -n "$url" ] && download_and_extract "$url" "${TOOLS_DIR}/linux-arm64/<name>" "<name> linux-arm64" 1
+    # platform folder | pattern of the release asset
+    local failed=0 plat pattern url
+    while IFS='|' read -r plat pattern; do
+        url=$(github_asset_url "$repo" "$tag" "$pattern")
+        if [ -z "$url" ]; then
+            log_error "${TOOL_NAME}: no ${plat} asset in ${tag}"; failed=1; continue
+        fi
+        download_and_extract "$url" "${TOOLS_DIR}/${plat}/<name>" "<name> ${plat}" 1 || failed=1
+    done <<'EOF'
+linux-arm64|linux.*arm64.*tar.gz
+linux-x86_64|linux.*amd64.*tar.gz
+macos-arm64|darwin.*arm64.*tar.gz
+windows-x64|windows.*amd64.*zip
+EOF
+    # a platform upstream does not build for: drop its line and call write_install_hint instead
 
-    # linux-x86_64
-    url=$(github_asset_url "$repo" "$tag" "linux.*amd64.*tar.gz")
-    [ -n "$url" ] && download_and_extract "$url" "${TOOLS_DIR}/linux-x86_64/<name>" "<name> linux-x86_64" 1
-
-    # macos-arm64
-    url=$(github_asset_url "$repo" "$tag" "darwin.*arm64.*tar.gz")
-    [ -n "$url" ] && download_and_extract "$url" "${TOOLS_DIR}/macos-arm64/<name>" "<name> macos-arm64" 1
-
-    # windows-x64
-    url=$(github_asset_url "$repo" "$tag" "windows.*amd64.*zip")
-    [ -n "$url" ] && download_and_extract "$url" "${TOOLS_DIR}/windows-x64/<name>" "<name> windows-x64" 1
-
-    log_success "${TOOL_NAME} download complete."
+    [ "$failed" -eq 0 ] && log_success "${TOOL_NAME} download complete."
+    return "$failed"
 }
 
 [ "${BASH_SOURCE[0]}" = "$0" ] && download_<name>

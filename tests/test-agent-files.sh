@@ -10,7 +10,12 @@ ok()  { echo "  ok: $1"; }
 bad() { echo "  FAIL: $1"; fails=$((fails+1)); }
 
 echo "=== Agent instruction files ==="
-shadow=$(find . \( -name .git -o -name node_modules -o -name worktrees \) -prune -o \( -name CLAUDE.md -o -name CLAUDE.local.md \) -print)
+# tracked + new files only: a mirrored source tree in the data folders may carry its own CLAUDE.md
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ "$(git rev-parse --show-toplevel)" = "$(pwd -P)" ]; then
+    shadow=$(git ls-files --cached --others --exclude-standard | grep -E '(^|/)CLAUDE(\.local)?\.md$')
+else
+    shadow=$(find . -maxdepth 1 -name 'CLAUDE*.md'; find .agents data docs scripts tests web-ui -name node_modules -prune -o -name 'CLAUDE*.md' -print)
+fi
 [ -z "$shadow" ] && ok "no CLAUDE.md shadows the AGENTS.md files" || bad "these stop Claude Code reading AGENTS.md: $shadow"
 
 n=$(wc -l < AGENTS.md)

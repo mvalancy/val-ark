@@ -94,7 +94,7 @@ Every human-facing guide opens with its own pop-up scene. Good places to start:
 - [Platforms](docs/PLATFORMS.md): which machines it runs on and serves
 - [Offline and P2P](docs/OFFLINE.md): sharing one Ark across a LAN or a fleet
 - [Tests](tests/README.md): one runner, one offline report
-- For AI agents: [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md) and [.agents/](.agents/README.md)
+- For AI agents: [AGENTS.md](AGENTS.md) and [.agents/](.agents/README.md)
 
 ## Contributing and license
 

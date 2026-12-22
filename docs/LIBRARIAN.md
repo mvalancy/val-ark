@@ -585,6 +585,12 @@ detail page per item (`browse/item/*.html`). Plain HTML with inline CSS, **relat
 no external URLs and no JavaScript requirement (a search box and group filter appear when scripts
 run). Open `index.html` from a file explorer, an SMB share, a USB disk or any dumb file server.
 
+**Start here.** The front page opens with a guide for someone who found the archive and has no internet:
+which books to open first (`START_BOOKS`: water, first aid, food, repair, an encyclopedia) and the
+command that opens one on their computer (`READERS`: the Kiwix programs under `tools/<platform>/kiwix/`; `START_APPS`: the Kiwix apps for
+Android and Windows under `dev-stack/readers/`).
+It names only what is on the disk. The same guide is written as plain text to `<VALARK_HOME>/START-HERE.txt`.
+
 Every card has a picture and a description, from the best source available:
 
 | Section | Picture | Description |

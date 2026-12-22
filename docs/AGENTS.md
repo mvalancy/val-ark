@@ -28,7 +28,7 @@ The hub that indexes these is [README.md](README.md) (owned elsewhere — link i
 ## Pop-up art (the chapter scenes)
 
 The procedure, conventions and test rules for every drawn scene live in one place: the
-[doc-authoring skill](../.agents/skills/doc-authoring.md#b-the-house-visual-style-the-storybook). In short:
+[doc-authoring skill](../.agents/skills/doc-authoring/SKILL.md#b-the-house-visual-style-the-storybook). In short:
 
 - Screenshots live in [`screenshots/<topic>/`](screenshots/); drawn art lives in [`img/`](img/) (`popup/`, `story/`, `flow/`, `hero/`).
 - Every SVG there is **generated**; never hand-edit one. Generators: [`popup_art.py`](../scripts/docs/popup_art.py) (headers + `DOC_TREE`), [`story_art.py`](../scripts/docs/story_art.py) (storybook scenes; the static browse site's page headers too, #424), [`flow_art.py`](../scripts/docs/flow_art.py) (diagrams). Each has `--check` and `--list`.
@@ -62,7 +62,7 @@ One fact, one home. Change it in the owning doc; from any other doc, link — ne
 ## Gotchas
 
 - **The loop writes `state/selfheal.json` + `state/heal-events.jsonl`, not `state/health.json`.** `state/health.json` is the **librarian's** `maintain` report (`scripts/librarian.sh`); the loop's self-heal snapshot is `selfheal.json` and its healed-events feed is `heal-events.jsonl` (`scripts/loop.sh`). Several docs have gotten this wrong — check any "loop writes health.json" claim. See [knowledge/gotchas.md](knowledge/gotchas.md#health--self-heal-phase-6).
-- **The tool count is duplicated across many files** (README, CLAUDE.md, ARCHITECTURE). Reference [TOOLS.md](TOOLS.md) / `scripts/tools/*.sh` as the source — don't restate a number that will drift.
+- **The tool count is duplicated across many files** (README, ARCHITECTURE). Reference [TOOLS.md](TOOLS.md) / `scripts/tools/*.sh` as the source — don't restate a number that will drift.
 - **[SECURITY-AUDIT.md](SECURITY-AUDIT.md) is a dated point-in-time report.** Its findings and line numbers reflect the tree as scanned; read the dated addendum for current status rather than "fixing" the frozen body. Offline gaps live as `offline-gap` issues (epic #384), not in a doc.
 - **PUBLIC repo.** No host names, local IPs, tailnet names, creds, or host paths in any doc — roles and placeholders only.
 
@@ -70,4 +70,4 @@ One fact, one home. Change it in the owning doc; from any other doc, link — ne
 
 - [design/AGENTS.md](design/AGENTS.md) — the scope-first product design hierarchy.
 - [knowledge/AGENTS.md](knowledge/AGENTS.md) — gotchas / decisions / workflow / governance.
-- [../AGENTS.md](../AGENTS.md) · [../CLAUDE.md](../CLAUDE.md) — the pipeline and the codebase guide.
+- [../AGENTS.md](../AGENTS.md) — the rules, code map and pipeline.

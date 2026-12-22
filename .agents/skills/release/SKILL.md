@@ -1,3 +1,8 @@
+---
+name: release
+description: Cut, tag and back-merge a Val Ark dev-to-main release. Use when asked to ship, release, tag or bump VERSION.
+---
+
 # Skill: release — cut and tag a `dev → main` release
 
 ## When to use
@@ -36,10 +41,11 @@ that is the case:
    First confirm the two-dot diff has **no deletions** (overlay is safe) and that
    `origin/release/<ver>^{tree} == $F^{tree}`.
 4. **Open the release PR** `release/<ver> → main`. It is now MERGEABLE.
-5. **Gate 2:** an independent full-diff review (see [`review.md`](review.md)) must return
-   release-ready, AND the required `Bash validators + Playwright` check must be green on the PR
-   head. `main` protection: linear history, required check, `enforce_admins`, 0 required human
-   approvals — the automated review IS the gate.
+5. **Gate 2:** an independent full-diff review (see [`review.md`](../review/SKILL.md)) must return
+   release-ready, AND every required check must be green on the PR head
+   (list: [`governance.md`](../../../docs/knowledge/governance.md); a duplicate check that reads `skipping` is not a
+   failure). `main` protection: linear history, `enforce_admins`, 0 required human approvals, so the independent
+   review is the gate.
 6. **Squash-merge** the PR → a single `Release X.Y.Z — …` commit on `main` (linear history holds).
 7. **Tag `main`'s tip** unprefixed and push: `git tag -a <ver> <main-sha> -m "Release <ver>"` then
    `git push origin <ver>`. The release workflow (`.github/workflows/release.yml`) fires on the

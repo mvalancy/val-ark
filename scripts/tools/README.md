@@ -137,7 +137,7 @@ Environment variables: `GITHUB_TOKEN` (optional, raises API rate limits). Retry 
 
 ## Adding a New Tool
 
-A tool script is the *first* of several files to touch — see the full checklist in [`CLAUDE.md`](../../CLAUDE.md). Minimal template:
+A tool script is the *first* of several files to touch — see the full checklist in the [`add-tool`](../../.agents/skills/add-tool/SKILL.md) skill. Minimal template:
 
 ```bash
 #!/bin/bash

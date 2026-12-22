@@ -1,3 +1,8 @@
+---
+name: worker-protocol
+description: Implement one Val Ark issue as a reviewable PR to dev - re-verify the defect, branch in a worktree, fix, test, push, open the PR. Use when assigned an issue or asked to fix or build something in this repo.
+---
+
 # Skill: worker-protocol — implement one issue as a reviewable PR
 
 ## When to use
@@ -5,10 +10,10 @@ You are assigned one issue (or a small stacked chain) to fix. You are a *worker*
 PR; you never merge it.
 
 ## Steps
-1. **Read the context first.** `CLAUDE.md`, `AGENTS.md`, `docs/knowledge/workflow.md`, and
-   `gh issue view <n>` (the ticket carries file:line evidence + review notes).
+1. **Read the ticket** (`gh issue view <n>`: file:line evidence and review notes), the `AGENTS.md` of each
+   folder you will change, and the matching entries in `docs/knowledge/gotchas.md`.
 2. **Re-verify the defect against the real code before writing a fix.** Read the cited lines;
-   reproduce the failure scenario mentally or with a probe. If the ticket is wrong or already
+   reproduce the failure with a probe or a failing test. If the ticket is wrong or already
    fixed, comment your findings on the issue and stop — do not force a fix.
 3. **Work in an isolated worktree** off the latest `dev`: `git fetch origin dev` then branch
    `fix/<n>-<slug>` (or `feat/…`, `docs/…`, `chore/…`) from `origin/dev`. One job per branch.
@@ -35,19 +40,15 @@ PR; you never merge it.
   base branch; resolve doc-anchor overlaps by keeping both entries in issue order.
 - **Commit and push before you stop** — even WIP (clearly marked). A session restart or usage-limit
   can kill you mid-task; pushed work survives, unpushed work is lost. See
-  [`recovery.md`](recovery.md).
+  [`recovery.md`](../recovery/SKILL.md).
 - **Parallel port clashes:** if a test starts the server, export a unique `VALARK_WEB_PORT`.
-- **Merges make every other open PR stale (branch protection requires up-to-date).** Plan the order,
-  merge one, run `gh pr update-branch <n>` on the rest once, then wait on the *new* head SHA — never
-  poll CI on an old one. Each round is one full CI run (about 9 min median, 13 worst; ~16
-  `update-branch` rounds in the Nov-Dec session, e.g. #421-#423, #480-#485).
+- **`dev` does not require up-to-date branches; `main` does.** Run `gh pr update-branch <n>` when the PR conflicts or
+  overlaps with what just merged, not after every merge: each update costs a full CI run (9 to 13 min). Then wait on the
+  *new* head SHA.
 - **Local tests: run only what you touched** (`tests/test-*.sh` for the area, plus `test-doc-links`,
   `test-doc-art`, `test-secrets`). Do **not** run the full Playwright suite locally (it exhausted laptop
   memory repeatedly, and a fresh worktree has no Playwright deps anyway); CI runs it. Say "Playwright not
   run locally" in the PR.
-- **Never a bare `git stash`** (one stash stack is shared by every worktree; another agent can pop yours),
-  and never `git checkout -- <file>` to "undo" a mutation (it wiped an uncommitted fix). Use a WIP commit or
-  a scratch copy.
 - **Clean up after a confirmed MERGE only** (`gh pr view <n> --json state` says MERGED): `git worktree
   remove`, `git branch -D`, `git push origin --delete <branch>`, `git worktree prune`. If `gh pr merge`
   cannot delete the local branch, another worktree (often a leftover under `.claude/worktrees/`) still has
@@ -59,7 +60,7 @@ PR; you never merge it.
   they fail with "not a git repository".
 - **Retry network steps (clone, `gh` calls, pushes), never logic steps.** Router DNS and the GitHub API
   fail transiently (about 1 lookup in 5 at worst); a retried logic step hides a real failure.
-- **Shared-table rows conflict** (CLAUDE.md Project Context, doc map). Edit the minimum text, and on a
+- **Shared-table rows conflict** (the `AGENTS.md` tables, the doc map). Edit the minimum text, and on a
   conflict keep both sides' sentences and diff the two row versions to confirm only your sentence differs
   (#287, #261).
 - **Keep the PR title, body, "Closes #N" list and test counts in step with scope** after review changes it

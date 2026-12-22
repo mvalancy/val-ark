@@ -1,3 +1,8 @@
+---
+name: qa
+description: Run a read-only new-user pass over a running Val Ark box. Use after a deploy or release, or when asked to test it as a visitor.
+---
+
 # Skill: qa — independent "new user" pass after a deploy
 
 ## When to use

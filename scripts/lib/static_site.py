@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static catalog of an archive: explore it from a plain file server (no server.js).
 
-Writes <out>/index.html, <out>/browse/<section>.html (a card grid per section) and
+Writes <out>/index.html, <out>/START-HERE.txt (the same first steps as plain text), <out>/browse/<section>.html (a card grid per section) and
 <out>/browse/item/<id>.html (one detail page per entry), plus browse/thumbs/ (logos, model-card
 images, ZIM illustrations, generated badges), browse/art/ (header art) and browse/summary.json.
 Self-contained HTML: inline CSS, RELATIVE links only, no external URLs, no JavaScript requirement
@@ -46,21 +46,19 @@ directories, and every directory that is not a section (state/, private/, the re
 Writes are temp + rename (no chmod: network shares refuse it) and unchanged files are not
 rewritten. Exit 0 ok, 1 root missing or output unwritable, 64 usage.
 """
-import argparse, fnmatch, hashlib, heapq, html, json, lzma, os, re, shutil, struct, subprocess, sys, threading, time, urllib.parse, zipfile
+import argparse, fnmatch, hashlib, heapq, html, json, lzma, os, re, shutil, struct, subprocess, sys, textwrap, threading, time, urllib.parse, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 
+# In the order a newcomer needs them: something to read, programs, then the specialist collections.
 # name, default dir, title, blurb, header art, entry depth by path prefix: a key is matched (fnmatch)
 # against as many leading path components, the longest matching key wins, '*' is the default.
 # tools is special: an entry is one tool across every platform folder (tools/<platform>/<tool>).
 SECTIONS = [
-    ('models', 'models', 'AI models',
-     'Language, speech, vision and image models. GGUF files run in llama.cpp; safetensors folders load '
-     'in transformers, vLLM or similar.', 'story/glasshouse', {'huggingface': 3, 'scouted': 3, '*': 2}),
     ('content', 'content', 'Library',
-     'Offline encyclopedias, manuals, Q&A sites and maps. ZIM files open in Kiwix (desktop, Android or '
-     'kiwix-serve).', 'story/drawer', {'lastbook': 1, '*': 2}),
+     'Encyclopedias, medical and repair manuals, textbooks, novels, Q&A sites and maps. Each .zim file is a whole '
+     'website; the front page says how to open one.', 'story/drawer', {'lastbook': 1, '*': 2}),
     ('tools', 'tools', 'Tools & apps',
      'Portable programs for Linux (x86_64 + arm64), macOS and Windows.', 'story/pegboard', {'*': 2}),
     ('installers', 'installers', 'OS installers',
@@ -71,6 +69,9 @@ SECTIONS = [
      'story/blueprint', {'*': 3}),
     ('software', 'software', 'Software releases',
      'Upstream release assets and offline package sets.', 'story/crates', {'releases': 3, '*': 2}),
+    ('models', 'models', 'AI models',
+     'Language, speech, vision and image models. GGUF files run in llama.cpp; safetensors folders load '
+     'in transformers, vLLM or similar.', 'story/glasshouse', {'huggingface': 3, 'scouted': 3, '*': 2}),
     ('datasets', 'datasets', 'Datasets',
      'Training and reference data: robotics, agriculture, weather, climate, earth observation.',
      'story/jars', {'open-data/*/huggingface': 5, 'open-data': 4, '*': 3}),
@@ -82,6 +83,34 @@ SECTIONS = [
 # (docs/img/story/, scripts/docs/story_art.py, whose used= lists 'site:<name>' for each one here);
 # a bare name is a pop-up header from --art-dir. Both are copied into browse/art/ as light/dark pairs.
 HOME_ART = 'story/voyage-site'   # voyage, labelled for the site (story_art.py site_chapter)
+# The front page's "Start here" (and START-HERE.txt) is for someone who found this archive and knows nothing about it.
+# topic, file-name patterns in order of preference; only books that are on the disk are shown.
+START_BOOKS = [
+    ('Safe drinking water', ('zimgit-water_en*',)),
+    ('First aid and medicine', ('zimgit-medicine_en*',)),
+    ('Illnesses and treatments', ('wikipedia_en_medicine_maxi*', 'wikipedia_en_medicine*')),
+    ('Medicines and doses', ('nhs.uk_en_medicines*',)),
+    ('Preparing and storing food', ('zimgit-food-preparation_en*',)),
+    ('Growing food', ('gardenology*_en_all*',)),
+    ('After a disaster', ('zimgit-post-disaster_en*',)),
+    ('Staying alive outdoors', ('survivors_en_all*',)),
+    ('Repairing things', ('ifixit_en_all*',)),
+    ('Encyclopedia', ('wikipedia_en_all_maxi*', 'wikipedia_en_all_nopic*', 'wikipedia_en_top1m_maxi*',
+                      'wikipedia_en_all*', 'wikipedia_en_top*', 'wikipedia_en_100*')),
+    ('Encyclopedia in simple English', ('wikipedia_en-simple_all_maxi*', 'wikipedia_en-simple_all*', 'wikipedia_simple_all*')),
+    ('Novels and classics', ('gutenberg_en_all*',)),
+]
+# the reader program in the archive: platform -> (what people call it, program file)
+READERS = [('windows-x64', 'Windows', 'kiwix-serve.exe'), ('macos-arm64', 'Mac (Apple chip)', 'kiwix-serve'),
+           ('linux-x86_64', 'Linux PC', 'kiwix-serve'), ('linux-arm64', 'Raspberry Pi and other ARM Linux (64-bit)', 'kiwix-serve')]
+# apps that open a book without a command line (dev-stack/readers/): device, file, what to do with it
+START_APPS = [
+    ('Windows PC, without typing', 'readers/*/kiwix-desktop_windows_x64_*.zip',
+     'copy it to the PC, right-click it and choose Extract All, start kiwix-desktop.exe (if it will not start, run vc_redist.x64.exe from the same folder once), then open the book in it'),
+    ('Android phone or tablet', 'readers/kiwix/kiwix-android/*/*-universal-standalone.apk',
+     'copy it to the phone and tap it to install (allow this source when asked), copy a book to the phone, '
+     'then open the book in the Kiwix app'),
+]
 SKIP = re.compile(r'(^\.)|(\.part$)|(\.tmp(-\d+)?$)|(\.oversize-\d+$)|(\.source\.json$)')
 README = ('README.md', 'readme.md', 'README.txt', 'README')
 LICENSE = re.compile(r'(?i)^(license|licence|copying|notice)(\.[a-z]+)?$')
@@ -137,6 +166,12 @@ def href(path):
 
 def esc(s):
     return html.escape(str(s), quote=True)
+
+
+def wrap(s, indent=''):
+    """One paragraph of the plain-text guide, wrapped for a small window."""
+    return textwrap.fill(s, 78, initial_indent=indent, subsequent_indent=' ' * len(indent),
+                         break_long_words=False, break_on_hyphens=False)
 
 
 def plain_url(u):
@@ -950,7 +985,9 @@ class Section:
             if inner.lower().endswith(IMG_EXT) and len(e.names) < 400:
                 e.names.add(inner)
             item = (size, rel)
-            if len(e.top) < max_files:
+            if not max_files:
+                pass
+            elif len(e.top) < max_files:
                 heapq.heappush(e.top, item)
             elif item > e.top[0]:
                 heapq.heapreplace(e.top, item)
@@ -1619,6 +1656,110 @@ class Builder:
         self.zim_seen[key] = info
         return info
 
+    # -- start here -------------------------------------------------------------------------
+    def start_books(self):
+        """[(topic, entry)] of START_BOOKS that are on the disk; the newest file wins within a pattern."""
+        lib = next((s for s in self.sections if s.name == 'content'), None)
+        have = {os.path.basename(e.key): e for e in lib.entries.values()
+                if e.files and re.fullmatch(r'[\w.-]+\.zim', os.path.basename(e.key))} if lib else {}  # typed into a shell
+        zim_date = lambda n: re.findall(r'_(\d{4}-\d{2}[a-z]?)\.zim$', n)
+        found = []
+        for topic, patterns in START_BOOKS:
+            for pat in patterns:
+                names = [n for n in have if fnmatch.fnmatchcase(n, pat)]
+                if names:
+                    found.append((topic, have[max(names, key=lambda n: (zim_date(n), n))]))
+                    break
+        return lib, found
+
+    def start_readers(self):
+        """[(platform name, folder, program)] of the Kiwix readers in the archive. From the entries, not
+        the disk: with --listing the root may be a slow share, or not hold the files at all."""
+        tools = next((s for s in self.sections if s.name == 'tools'), None)
+        e = tools.entries.get(tool_key('kiwix')) if tools else None
+        if not e:
+            return []
+        files, full = {p for _, p in e.top}, len(e.top) >= self.a.max_files    # e.top keeps the largest files only
+        return [(label, os.path.join(tools.path, plat, 'kiwix'), prog) for plat, label, prog in READERS
+                if f'{plat}/kiwix/{prog}' in files or (full and (plat, 'kiwix') in e.real)]
+
+    def start_apps(self):
+        """[(device, file in the archive, what to do)] of the Kiwix apps (data/dev-stack.tsv, group readers)."""
+        stack = next((s for s in self.sections if s.name == 'dev-stack'), None)
+        files = [p for k, e in stack.entries.items() if k.startswith('readers/') for _, p in e.top] if stack else []
+        out = []
+        for device, pat, what in START_APPS:
+            hits = [p for p in files if fnmatch.fnmatchcase(p, pat)]
+            if hits:
+                newest = max(hits, key=lambda p: [int(n) for n in re.findall(r'\d+', p)])
+                out.append((device, os.path.join(stack.path, newest), what))
+        return out
+
+    def start_here(self):
+        """-> (html panel, plain text): how to use the archive with no internet and nobody to ask."""
+        lib, books = self.start_books()
+        readers, apps = self.start_readers(), self.start_apps() if books else []
+        rel = lambda p: self.rel(p, self.out)
+        example = os.path.basename(books[0][1].key) if books else 'book.zim'
+        run = [(label, folder, f'{prog} --port 8080 {example}' if prog.endswith('.exe')
+                else f'chmod +x {prog} && ./{prog} --port 8080 {example}') for label, folder, prog in readers]
+        intro = ('This is an offline library: books, whole websites, programs and AI models, saved so they can be used '
+                 'without the internet. Reading it needs no account and no payment.')
+        port = os.environ.get('VALARK_WEB_PORT', '')
+        port = port if port.isdigit() else '3000'
+        box = ('If this came from a small server that is switched on, it can show the library by itself. Connect to the '
+               f'same network and open ADDRESS:{port} in a web browser, where ADDRESS is the name or number you used '
+               'to reach these files. If that does not open, or you only have the disk, use the steps below.')
+        steps = ['Copy the reader folder for your computer (listed below) onto your computer.',
+                 'Copy the book you want, a file ending in .zim, into that same folder.',
+                 'Open a command window in that folder (Windows: click the address bar of the folder, type cmd, press '
+                 'Enter; Mac and Linux: open Terminal there) and type the line shown for your computer. It opens the book '
+                 f'{example}; for any other book, type the name of the file you copied in its place.',
+                 'Open localhost:8080 in a web browser. Phones on the same network can read it too, at the '
+                 "computer's own address followed by :8080."]
+        h = [f'<section id="start"><h2>Start here</h2><div class="panel"><p>{esc(intro)}</p><p>{esc(box)}</p>']
+        t = ['START HERE', '==========', '', wrap(intro), '', wrap(box), '',
+             'To look around, open index.html in this folder with any web browser.', '']
+        if books:
+            h.append('<h3>Books to open first</h3><ul>')
+            t += ['BOOKS TO OPEN FIRST', '']
+            for topic, e in books:
+                p = os.path.join(lib.path, e.key)
+                item = f'browse/item/{lib.name}-{sha(e.key)}.html'
+                link = item if os.path.basename(item) in self.items_used else rel(p)
+                h.append(f'<li><b>{esc(topic)}</b>: <a href="{href(link)}">{esc(os.path.basename(e.key))}</a> ({human(e.bytes)})</li>')
+                t += [f'  {topic} ({human(e.bytes)})', f'      {rel(p)}']
+            h.append('</ul>')
+            t.append('')
+        if run:
+            h.append('<h3>How to open a book</h3><ol>' + ''.join(f'<li>{esc(x)}</li>' for x in steps) + '</ol><ul>')
+            t += ['HOW TO OPEN A BOOK', ''] + [wrap(x, f'  {i}. ') for i, x in enumerate(steps, 1)] + ['']
+            for label, folder, cmd in run:
+                h.append(f'<li><b>{esc(label)}</b>: folder <a href="{href(rel(folder))}/">{esc(rel(folder))}</a>, '
+                         f'then type <code>{esc(cmd)}</code></li>')
+                t += [f'  {label}', f'      folder: {rel(folder)}', f'      type:   {cmd}']
+            h.append('</ul>')
+            t.append('')
+        if apps:
+            h.append('<h3>Apps that open a book</h3><ul>')
+            t += ['APPS THAT OPEN A BOOK', '']
+            for device, path, what in apps:
+                h.append(f'<li><b>{esc(device)}</b>: <a href="{href(rel(path))}">{esc(os.path.basename(path))}</a>: {esc(what)}.</li>')
+                t += [f'  {device}', f'      file: {rel(path)}', wrap(what + '.', '      ')]
+            h.append('</ul>')
+            t.append('')
+        if books and not run and not apps:
+            note = 'The books need the free Kiwix reader, which is not in this archive.'
+            h.append(f'<p>{esc(note)}</p>')
+            t += [wrap(note), '']
+        if any(s.name == 'models' and s.entries for s in self.sections):
+            ai = ('The AI models are for people who already run them. A normal computer can use a .gguf file smaller than '
+                  'its memory, with llama.cpp; the largest ones need a server with several graphics cards.')
+            h.append(f'<p>{esc(ai)}</p>')
+            t += [wrap(ai), '']
+        h.append('</div></section>')
+        return ''.join(h), '\n'.join(t).replace('\n', '\r\n')    # CRLF: old Notepad shows one long line otherwise
+
     # -- pages ------------------------------------------------------------------------------
     def nav(self, prefix, current, shown):
         links = ''.join(f'<a href="{prefix}browse/{s.name}.html"' + (' aria-current="page"' if s.name == current else '')
@@ -1881,6 +2022,7 @@ class Builder:
         label = f'queued ({pf:,} files)' if tot['pending_bytes'] else 'queued files'
         queued = f'<div class="stat"><b>{big}</b><span>{label}</span></div>' if pf else ''
         empty = '' if scards else '<p class="more">Nothing has been downloaded into this archive yet.</p>'
+        start_html, start_text = self.start_here() if scards else ('', '')
         body = (f'<section class="hero">{picture(HOME_ART, "browse/", "The whole archive, end to end", have_art)}'
                 f'<div class="txt"><h1>{esc(a.title)} offline archive</h1>'
                 '<p class="muted">Everything here is a plain file: browse it from any file explorer, USB disk or simple '
@@ -1888,9 +2030,10 @@ class Builder:
                 f'<div class="stats"><div class="stat"><b>{human(tot["bytes"])}</b><span>stored</span></div>'
                 f'<div class="stat"><b>{tot["files"]:,}</b><span>files</span></div>'
                 f'<div class="stat"><b>{len(scards)}</b><span>collections</span></div>{queued}</div></div></section>'
-                f'{empty}<div class="sections-grid">{"".join(scards)}</div>'
+                f'{start_html}{empty}<h2>Everything here</h2><div class="sections-grid">{"".join(scards)}</div>'
                 '<h2>Using the archive</h2><div class="panel"><ul>'
-                '<li><b>Library (ZIM files)</b>: open with Kiwix desktop / Android, or <code>kiwix-serve file.zim</code>.</li>'
+                '<li><b>Library (ZIM files)</b>: open with <code>kiwix-serve</code> as described under '
+                '<b>Start here</b> above, or with the Kiwix app if you have it.</li>'
                 '<li><b>Models</b>: GGUF files run with llama.cpp (<code>llama-server -m model.gguf</code>); safetensors '
                 'folders load in transformers, vLLM or similar.</li>'
                 '<li><b>Tools &amp; installers</b>: pick the folder for your platform; checksums sit next to the files '
@@ -1900,6 +2043,11 @@ class Builder:
                 'one-click downloads (see docs/SERVING.md in the Val Ark source).</li></ul></div>'
                 f'<footer>Static snapshot generated {esc(stamp)} · <a href="browse/summary.json">summary.json</a></footer>')
         write_atomic(os.path.join(self.browse, 'summary.json'), json.dumps(summary, indent=1) + '\n')
+        guide = os.path.join(self.out, 'START-HERE.txt')
+        if start_text:
+            write_atomic(guide, start_text)
+        elif os.path.isfile(guide):
+            os.remove(guide)    # an emptied archive: the old guide names books that are gone
         write_atomic(os.path.join(self.out, 'index.html'), page(f'{a.title} archive', body, self.nav('', None, shown)))
 
         # caches + stale cleanup (only files this tool owns)

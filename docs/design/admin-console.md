@@ -61,7 +61,7 @@ equivalent is noted only here for us, never shown to Jordan.
 
 ## <a name="health"></a>Health, at two depths
 - **Glance** (home status line + the Health card): green/amber/red + one sentence.
-- **Detail** (Health page): each service with an up/down history sparkline, disk/temp, and any alerts — the [monitoring stack](../../CLAUDE.md) rendered simply (not a raw Grafana dump; Grafana stays available for power users under Advanced).
+- **Detail** (Health page): each service with an up/down history sparkline, disk/temp, and any alerts — the monitoring stack rendered simply (not a raw Grafana dump; Grafana stays available for power users under Advanced).
 
 ## Mapping to today's UI
 - Keep Home / Library / Community / AI (Models+tools) as the **public areas** (the big cards).

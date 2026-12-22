@@ -1,6 +1,11 @@
+---
+name: doc-authoring
+description: Create, clean up or merge Val Ark docs and their animated storybook scenes. Use when adding, renaming, splitting or deleting any .md, fixing stale docs, or shipping a user-facing feature that needs a scene.
+---
+
 # Skill: doc-authoring — create, clean up and consolidate Val Ark docs
 
-The one guide for writing docs here. [`docs/README.md`](../../docs/README.md) is the canonical
+The one guide for writing docs here. [`docs/README.md`](../../../docs/README.md) is the canonical
 **map** of what exists; this skill is the **procedure** for changing it. Do not start a second
 guide elsewhere: extend this file.
 
@@ -17,7 +22,7 @@ guide elsewhere: extend this file.
 
 Default to **extending** an existing doc. A new file is warranted only when the topic has its own
 reader and its own lifespan, and no existing doc is its natural owner. Use the **owner table** in
-[`docs/AGENTS.md`](../../docs/AGENTS.md#canonical-source--edit-the-owner-link-everywhere-else):
+[`docs/AGENTS.md`](../../../docs/AGENTS.md#canonical-source--edit-the-owner-link-everywhere-else):
 one fact, one home; every other doc links to it and never restates it.
 
 | You have… | It lives in | Notes |
@@ -26,14 +31,14 @@ one fact, one home; every other doc links to it and never restates it.
 | Product/architecture design (scope-first) | `docs/design/<slug>.md` (lower-case) | Listed in `docs/design/README.md`. |
 | A footgun that cost time (symptom, cause, fix) | `docs/knowledge/gotchas.md` | Append under the right area; distinct `<a id>`. |
 | An architecturally significant call (context, decision, why) | `docs/knowledge/decisions.md` | Newest first; distinct `<a id>`. |
-| A rule every session must follow | `CLAUDE.md` (code rules) or `AGENTS.md` (agent rules) | Keep terse; link out for detail. |
-| A reusable agent procedure | `.agents/skills/<verb-noun>.md` | Row in `.agents/README.md`. |
+| A rule every session must follow | the root `AGENTS.md` | Keep it under 200 lines; link out for detail. |
+| A reusable agent procedure | `.agents/skills/<verb-noun>/SKILL.md` | Row in `.agents/README.md`. |
 | An insight about running the pipeline | `.agents/knowledge/` | |
 | Local operating notes for a folder | `<dir>/AGENTS.md` (agents) and/or `<dir>/README.md` (people) | Only for a folder with real conventions. |
 | A fact about a feature that has a canonical owner | the owner doc | Never a new file. |
 | Host names, IPs, credentials, host paths | nowhere in git | Git-ignored `.env`; the repo is PUBLIC. |
 
-Naming: `docs/` guides `UPPER-KEBAB.md`; everything else `lower-kebab.md`; skills `verb-noun.md`.
+Naming: `docs/` guides `UPPER-KEBAB.md`; everything else `lower-kebab.md`; skills `verb-noun/SKILL.md`.
 Never put a date or version in a filename.
 
 ### 2. Shape of a doc
@@ -51,12 +56,12 @@ restated counts that will drift (link the owner or say "see `scripts/tools/*.sh`
 
 ### 3. Wire it in (same change, or CI fails)
 
-1. Add a row to the matching group in [`docs/README.md`](../../docs/README.md) (and the per-folder
+1. Add a row to the matching group in [`docs/README.md`](../../../docs/README.md) (and the per-folder
    table for a new folder). Check with `git ls-files '*.md'`.
 2. A human-facing doc also goes into `DOC_TREE` and gets a pop-up scene in
    `scripts/docs/popup_art.py`; then run `python3 scripts/docs/popup_art.py`. Exempt: nested
    `AGENTS.md`, `.github/`, `.agents/` skills, and `data/dev-stack-guides/`.
-3. A new skill gets a row in [`.agents/README.md`](../README.md).
+3. A new skill gets a link in `.claude/skills/`, a row in the root `AGENTS.md` and one in [`.agents/README.md`](../../README.md).
 4. Link it from at least one other doc (an orphan is a bug).
 5. Run `bash tests/test-doc-links.sh` and `bash tests/test-doc-art.sh`.
 
@@ -120,7 +125,7 @@ throwaway or test data root.
 - `docs/screenshots/<topic>/` for guides (`web-ui/`, `serving/`, `mirror-honesty/`); regenerate the
   web ones with `scripts/screenshots.sh web` instead of hand-capturing where the script covers them.
 - `web-ui/screenshots/<tool>-<n>.png` for a tool's detail page; naming `<name>-1.png`,
-  `<name>-2.png` (see "Adding a New Tool" in `CLAUDE.md`).
+  `<name>-2.png` (see the [`add-tool`](../add-tool/SKILL.md) skill).
 - Run `python3 scripts/optimize-images.py` after adding PNG/JPEG to `web-ui/screenshots/` or
   `web-ui/logos/` (resizes to 1200 px, compresses; needs Pillow). It does not touch `docs/screenshots/`,
   so keep those under about 1200 px wide and PNG-compressed yourself.
@@ -187,7 +192,7 @@ One canonical home per topic. Procedure:
    and `DOC_TREE`). Keep a **one-line redirect stub** only for a path outside the repo may bookmark
    (a released tarball's doc, a GitHub URL quoted in an issue): `# Moved: see [X](X.md)`; list
    it in `docs/README.md` as a stub and plan its deletion.
-5. **Update every inbound link and anchor** (docs, `CLAUDE.md`, `AGENTS.md`, code comments, tests,
+5. **Update every inbound link and anchor** (docs, `AGENTS.md`, code comments, tests,
    scene `used=`, `DOC_TREE`, `static_site.py`). Then `bash tests/test-doc-links.sh` and
    `bash tests/test-doc-art.sh`.
 6. **Never merge across the "log vs guide" line** (an append-only log into a guide) and never merge

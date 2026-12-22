@@ -14,6 +14,7 @@
 #   - caps: --max-rows, --max-files, --max-details 0 (cards link to folders), --walk-limit
 #   - --listing / --pending / --walk; leftovers (*.part, dot files, .source.json) ignored;
 #     unchanged pages are not rewritten; stale detail pages and thumbnails are removed
+#   - "Start here" (page + START-HERE.txt) names only books and readers that are on the disk
 #   - exit codes: 0 ok, 1 missing root, 64 usage; librarian.sh site + the maintain throttle
 ###############################################################################
 PASS=0; FAIL=0
@@ -305,7 +306,7 @@ check "--out: every link alive" 'grep -qx ok "$T/links2.out" || { cat "$T/links2
 gen --root "$A" --out "$T/nd" --max-details 0 >/dev/null 2>&1
 check "--max-details 0: no detail pages, cards link to folders" '[ -z "$(ls "$T/nd/browse/item" 2>/dev/null)" ] && grep -q "href=\"../../a/models/huggingface/acme/tiny-7b/\"" "$T/nd/browse/models.html"'
 gen --root "$A" --out "$T/wl" --walk-limit 2 >/dev/null 2>&1
-check "--walk-limit marks partial totals" 'grep -q "larger than the scan limit" "$T/wl/browse/models.html"'
+check "--walk-limit marks partial totals" 'grep -q "larger than the scan limit" "$T/wl/browse/content.html"'
 
 # listing + pending (no walk), --walk for the uncovered section
 mkdir -p "$A/tools/linux-arm64/btop"; echo hi > "$A/tools/linux-arm64/btop/btop"
@@ -608,6 +609,38 @@ mkdir -p "$D2/tools/linux-x86_64/qux" "$D2/tools/linux-x86_64/lower-kit"
 echo x > "$D2/tools/linux-x86_64/qux/qux"; echo x > "$D2/tools/linux-x86_64/lower-kit/lower-kit"; d2 >/dev/null 2>&1
 check "header line keeps a full stop before the next sentence" 'grep -q "<p>Qux. Distributed widget store (S3-compatible) for the fleet.</p>" "$D2/browse/tools.html"'
 check "a lowercase project name keeps its casing" 'grep -q "<p>lower-kit and everything it needs offline.</p>" "$D2/browse/tools.html"'
+
+# "Start here": for someone who found the archive and has no internet
+S="$T/start"; mkdir -p "$S/content/zim" "$S/tools/windows-x64/kiwix" "$S/tools/linux-x86_64/kiwix" "$S/models/llm/q"
+for z in zimgit-water_en_2024-08 zimgit-water_en_2025-01 wikipedia_en_all_nopic_2026-06 wikipedia_en_top_mini_2026-09 'zimgit-medicine_en;reboot'; do echo x > "$S/content/zim/$z.zim"; done
+echo x > "$S/content/zim/ifixit_en_all_2025-12.zim.part"
+echo x > "$S/tools/windows-x64/kiwix/kiwix-serve.exe"; echo x > "$S/tools/linux-x86_64/kiwix/kiwix-serve"; echo x > "$S/models/llm/q/q.gguf"
+gen --root "$S" >/dev/null 2>&1
+G="$S/START-HERE.txt"
+check "start here: text guide and panel written" '[ -s "$G" ] && grep -q "id=\"start\"" "$S/index.html"'
+check "start here: newest edition of a book, best variant of the encyclopedia" 'grep -q "zimgit-water_en_2025-01.zim" "$G" && ! grep -q "zimgit-water_en_2024-08" "$G" && grep -q "wikipedia_en_all_nopic" "$G" && ! grep -q "wikipedia_en_top_mini" "$G"'
+check "start here: only finished books, and no name that is unsafe to type" '! grep -qE "ifixit|reboot|Repairing" "$G"'
+check "start here: a command per reader on the disk, none for the others" 'grep -q "kiwix-serve.exe --port 8080 zimgit-water_en_2025-01.zim" "$G" && grep -q "Linux PC" "$G" && ! grep -qE "Mac \(Apple|Raspberry" "$G"'
+check "start here: every path in the text guide exists" 'tr -d "\r" < "$G" | sed -nE "s/^      (folder: )?(content|tools)(.*)/\2\3/p" | { n=0; while read -r p; do [ -e "$S/$p" ] || exit 1; n=$((n+1)); done; [ "$n" -ge 4 ]; }'
+check "library is the first collection, before the AI models" '[ "$(grep -o "browse/[a-z-]*\.html" "$S/index.html" | awk "/content|models/" | head -1)" = browse/content.html ]'
+check "start here: says how to open a book other than the example" 'tr -d "\r\n" < "$G" | tr -s " " | grep -q "for any other book, type the name of the file you copied"'
+mkdir -p "$S"/dev-stack/readers/kiwix/kiwix-android/{4.0.1,4.0.10}
+for v in 4.0.1 4.0.10; do echo x > "$S/dev-stack/readers/kiwix/kiwix-android/$v/app-universal-standalone.apk"; done
+gen --root "$S" >/dev/null 2>&1
+check "start here: the newest phone app, and no Windows app that is not there" 'grep -q "file: dev-stack/readers/kiwix/kiwix-android/4.0.10/app-universal" "$G" && ! grep -q "kiwix-desktop" "$G" && ! grep -q "4.0.1/app" "$G"'
+W1="$S/dev-stack/readers/download.kiwix.org/release/kiwix-desktop"; mkdir -p "$W1"; echo x > "$W1/kiwix-desktop_windows_x64_2.5.0-1.zip"; echo x > "$W1/kiwix-desktop_windows_x64_2.5.1.zip"
+gen --root "$S" >/dev/null 2>&1
+check "start here: the newest Windows app, at the path the mirror gives it" 'grep -q "kiwix-desktop_windows_x64_2.5.1.zip" "$G" && ! grep -q "2.5.0-1" "$G"'
+check "--max-files 0 builds" 'gen --root "$S" --out "$T/mf0" --max-files 0 >/dev/null 2>&1 && [ -s "$T/mf0/index.html" ]'
+rm -r "${S:?}/dev-stack"
+# --listing: the root need not hold the files (a NAS index), so the listing decides
+mkdir -p "$T/startl"; printf 'content/zim/zimgit-water_en_2025-01.zim\t9\ntools/windows-x64/kiwix/kiwix-serve.exe\t9\n' > "$T/start.tsv"
+VALARK_WEB_PORT=8123 gen --root "$T/startl" --listing "$T/start.tsv" >/dev/null 2>&1
+check "start here: --listing names the reader without looking at the disk; the web port is the box's own" 'grep -q "kiwix-serve.exe --port 8080" "$T/startl/START-HERE.txt" && grep -q "ADDRESS:8123" "$T/startl/START-HERE.txt"'
+: > "$T/start.tsv"; gen --root "$T/startl" --listing "$T/start.tsv" >/dev/null 2>&1
+check "start here: an emptied archive drops the old guide" '[ ! -e "$T/startl/START-HERE.txt" ]'
+rm "$S"/tools/*/kiwix/*; gen --root "$S" >/dev/null 2>&1
+check "start here: says so when no reader is on the disk" 'grep -q "not in this archive" "$G" && ! grep -q "HOW TO OPEN" "$G"'
 
 echo "static-site: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

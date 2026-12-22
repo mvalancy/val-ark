@@ -51,8 +51,8 @@ the decisions it produced.
   Then tag (`scripts/release.sh <ver>`); `main` is what the mirror replicates.
 - **Nobody pushes to `main` directly.** Hotfixes are the only fast path, and still go via PR +
   back‑merge to `dev`.
-- **Green means green:** `tests/run-all.sh` (bash + Playwright + services e2e; VM matrix for
-  release PRs) must pass before a merge to `dev`/`main`.
+- **Green means green:** CI runs `tests/run-all.sh` (bash + Playwright) on every PR and must pass before a
+  merge to `dev`/`main`; run the relevant validators locally. Release PRs also expect the VM matrix.
 
 ## Parallelizing disparate jobs (without collisions)
 
@@ -79,7 +79,8 @@ the decisions it produced.
 ## The hierarchy, mapped
 
 ```
-CLAUDE.md                     ← rules + "how to add a tool" + pointers (auto‑loaded every session)
+AGENTS.md                     ← rules + code map + pointers (auto‑loaded every session)
+.agents/skills/               ← procedures (release, review, add-tool, …)
 docs/design/                  ← product/system architecture (the consumer‑appliance scope)
 docs/knowledge/
   README.md                   ← how we keep this base current

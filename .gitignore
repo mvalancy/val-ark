@@ -2,7 +2,9 @@
 .download_pid
 
 # Claude Code session / agent worktrees
-.claude/
+# only the skill links are shared; everything else under .claude/ is per-user
+.claude/*
+!.claude/skills/
 
 # Local machine config (host-specific paths, tokens, fleet) — never commit
 .env
@@ -94,4 +96,5 @@ tests/results/
 
 # Static browse pages written by `librarian.sh site` when the data root is the repo (dev mode)
 /index.html
+/START-HERE.txt
 /browse/

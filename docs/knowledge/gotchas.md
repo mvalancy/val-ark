@@ -50,6 +50,7 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 - [Origins and ports: the library's own address (#327)](#origins-and-ports-the-librarys-own-address-327)
 
 **Tests, CI & releases**
+- [Agent files that never loaded](#agent-files-that-never-loaded)
 - [Test / VM harness](#test--vm-harness)
 - [Git / releases](#git--releases)
 - [Benign, don't "fix"](#benign-dont-fix)
@@ -1460,6 +1461,20 @@ Distilled from the Nov-Dec session; one rule each, evidence in parentheses.
 - **Commissioning on a "grandfathered" library answers "already set up".** In Passworded mode with anonymous reads off,
   ZIMs showed "Sign in to view this Val Ark"; the neighbour-facing goal is anonymous reads of content/apps/models with
   admin-only changes (#473, `VALARK_REQUESTS=admin`).
+
+## Agent files that never loaded
+
+<a id="agents-md-shadowed"></a>
+
+- **Symptom:** sessions broke rules that were written down (host values, the package cooldown, local Playwright runs), and
+  no skill was ever offered. **Cause:** when a repo has a `CLAUDE.md`, Claude Code reads only that and skips every
+  `AGENTS.md`, root and nested; and it looks for skills only at `.claude/skills/<name>/SKILL.md`. Ours were
+  `.agents/skills/<name>.md`, and a sentence telling the agent to "also read AGENTS.md" is only a suggestion. **Fix:** one
+  root `AGENTS.md`, no `CLAUDE.md` anywhere, skills in the standard format linked from `.claude/skills/`.
+  `tests/test-agent-files.sh` guards it. **Check it for real** by asking a fresh session, with no tools, whether its context
+  holds the rule: `claude -p "Without using tools: does your context contain ...?" < /dev/null`.
+- **Line numbers in a code map rot at once.** 81 of the 86 in `web-ui/AGENTS.md` were off, by 844 lines at the median. Name
+  the function and let the reader grep.
 
 ## Origins and ports: the library's own address (#327)
 

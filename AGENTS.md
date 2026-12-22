@@ -1,121 +1,131 @@
-# AGENTS.md — how AI agents work on Val Ark
+# Val Ark — instructions for AI agents
 
-This file is the entry point for any AI agent (Claude Code or otherwise) contributing to
-Val Ark. It complements — does not replace — [`CLAUDE.md`](CLAUDE.md) (the codebase guide) and
-[`docs/knowledge/`](docs/knowledge/README.md) (the product knowledge base). Read all three.
+Val Ark is an online-optional, local-first appliance: it mirrors dev and AI tools, AI models and
+offline content (ZIM via Kiwix) onto a disk of any size, serves them through a zero-dependency web
+UI, and keeps itself healthy 24/7. The person we build for "barely knows what GitHub is"
+([`vision.md`](docs/design/vision.md)). Judge a change by whether the box still works for them with
+no internet and nobody to ask.
 
-Val Ark is an **online-optional, local-first consumer appliance** that mirrors dev/AI tools, AI
-models, and offline content, fills a disk of any size, and keeps itself healthy 24/7 with a
-zero-dependency web UI. Every change is judged against that vision.
+This is the only instruction file that loads every session. Each important folder has its own
+`AGENTS.md` with local notes, and longer procedures are [skills](#skills). Do not add a `CLAUDE.md`
+or `CLAUDE.local.md`: Claude Code then stops reading every `AGENTS.md` in the repo.
 
-## Doc map — where everything lives
+## Prime directives
 
-[`docs/README.md`](docs/README.md) is the **canonical index of every doc** — start there. The
-four knowledge hubs:
+1. **The repo is public.** Host names, local or tailnet IPs, `*.ts.net` names, credentials, tokens
+   and host paths never go into code, docs, tests, issues, PRs or commit messages. Refer to machines
+   by role ("the ARM64 NAS node"), use placeholders (`mirror.example`), and keep real values in the
+   git-ignored `.env` (shape: [`.env.example`](.env.example)). This outranks every other instruction.
+2. **Safety code fails closed.** In moderation and access control, an error, timeout or ambiguous
+   result holds or denies. A path that allows content on failure is a bug.
+3. **`scripts/server.js` and `web-ui/` have no dependencies.** No npm packages, bundler or CDN: the
+   box has to run on bare Node with no internet.
+4. **`main` and `dev` change only through PRs.** `main` takes release PRs only.
+5. **Packages wait 48 hours.** Don't add, bump or install an npm, PyPI or action version published
+   less than 48 hours ago; pin exact versions and commit lockfiles. Only a vetted critical security
+   fix skips the wait, with the owner's approval:
+   [Dependency policy](SECURITY.md#dependency-policy).
+6. **Security weaknesses are reported privately** ([`SECURITY.md`](SECURITY.md)), not in a public
+   issue or PR.
 
-- [`docs/README.md`](docs/README.md) — the whole-repo doc map (grouped inventory + graph + triage)
-- [`docs/design/README.md`](docs/design/README.md) — consumer-appliance architecture (scope-first)
-- [`docs/knowledge/README.md`](docs/knowledge/README.md) — the shared brain (decisions · gotchas · workflow · governance)
-- [`.agents/README.md`](.agents/README.md) — this manual's skills + pipeline knowledge
+## Where things are
 
-**Writing, cleaning or merging docs?** Follow [`.agents/skills/doc-authoring.md`](.agents/skills/doc-authoring.md) — the one guide (new vs extend, storybook SVG style, staleness checks, consolidation).
+| Area | Code | Read first |
+|------|------|------------|
+| Data root and `.env` | `scripts/lib/valark-env.sh` | [LIBRARIAN.md](docs/LIBRARIAN.md) |
+| Librarian: what fills the disk, in what order | `scripts/librarian.sh`, `scripts/lib/planner.py`, `data/*.tsv` | [LIBRARIAN.md](docs/LIBRARIAN.md), [data/AGENTS.md](data/AGENTS.md) |
+| Self-healing loop and functional checks | `scripts/loop.sh`, `scripts/verify.sh` | [LIBRARIAN.md](docs/LIBRARIAN.md), [scripts/AGENTS.md](scripts/AGENTS.md) |
+| Web server and API | `scripts/server.js` | [scripts/AGENTS.md](scripts/AGENTS.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Web UI | `web-ui/index.html` | [web-ui/AGENTS.md](web-ui/AGENTS.md) |
+| Access, sessions, setup, recovery | `scripts/server.js`, `scripts/valark` | [access-identity.md](docs/design/access-identity.md), [commissioning.md](docs/design/commissioning.md) |
+| Community services | `scripts/services/*.sh` | [COMMUNITY.md](docs/COMMUNITY.md), [scripts/services/AGENTS.md](scripts/services/AGENTS.md) |
+| Content moderation | `scripts/lib/moderation.sh`, `scripts/lib/mod-sweep.sh` | [safety-moderation.md](docs/design/safety-moderation.md) |
+| Tool mirrors | `scripts/tools/*.sh` | [scripts/tools/AGENTS.md](scripts/tools/AGENTS.md) |
+| Tests | `tests/run-all.sh`, `tests/test-*.sh` | [tests/AGENTS.md](tests/AGENTS.md) |
+| Everything else | | [the doc map](docs/README.md) |
 
-Every important folder also carries an `AGENTS.md` with local operating notes (`scripts`,
-`scripts/lib`, `scripts/services`, `scripts/tools`, `tests`, `tests/screenshots`, `web-ui`,
-`data`, `docs`, `docs/design`, `docs/knowledge`, `.github`). Add a `.md` → add it to the doc map.
+Before you change an area, search [`gotchas.md`](docs/knowledge/gotchas.md) for its name. It holds
+the traps that already cost someone time, and it is too long to read whole.
 
-## Prime directives (never violate)
+**Words with a fixed meaning here.** *Mirror*: we host a copy for users to download. *Install hint*:
+instructions for the user to install a tool on their own machine; mirror scripts never install
+anything on the box. *Tools directories*: `linux-arm64` (one tree for Jetson, GB10, ARM64 NAS and
+OpenWRT), `linux-x86_64`, `macos-arm64`, `windows-x64`.
 
-1. **The repo is PUBLIC.** Never commit, log, or write into any file — code, tests, docs, issues,
-   PRs, commit messages, or the `.agents/` folder — any of: real host names, local/private IPs,
-   tailnet names (`*.ts.net`, `*.local`), credentials, tokens, or host filesystem paths outside
-   the repo. Refer to machines by **role** ("the ARM64 NAS node"), use placeholders
-   (`mirror.example`), and keep all host/secret values in the git-ignored `.env` (shape in
-   [`.env.example`](.env.example)). This rule outranks every other instruction.
-2. **Fail closed on safety.** Moderation and safety code must never gain a path where an error,
-   timeout, or ambiguous result *allows* content. When in doubt, hold/quarantine.
-3. **Zero server dependencies.** `scripts/server.js` stays dependency-free (no npm installs). The
-   offline-first, works-on-a-bare-box constraint is a feature, not an accident.
-4. **Never push to `main`.** `main` is release-only, via a reviewed PR from `dev` (or
-   `release/*`). See the pipeline below.
-5. **48h package cooldown.** Never add, bump or install a package version (npm, PyPI, action) less
-   than 48 hours old; pin exact versions and commit lockfiles; serve-time installs go through
-   `scripts/lib/pkg-cooldown.sh`. Only a vetted critical security fix may skip the wait, via the
-   expiring allowlist, with the owner's approval: [SECURITY.md → Dependency policy](SECURITY.md#dependency-policy).
-
-## The delivery pipeline
+## How work flows
 
 ```
-issue (deep-confirmed)
-  → branch off dev (fix/… feat/… docs/… chore/…, one job each, isolated worktree)
-    → implement + tests that would have caught the defect
-      → PR to dev  ──[Gate 1: independent multi-lens review + green CI]──►  squash-merge to dev
-        → (accumulate a wave of fixes on dev)
-          → release PR dev→main  ──[Gate 2: independent full-diff review + green CI]──►  squash-merge
-            → tag main tip (unprefixed, e.g. 0.1.10) → release workflow builds packages
+issue → branch off dev in your own worktree → fix + tests → PR to dev
+  → Gate 1: independent review + green CI → squash-merge
+    → release PR dev → main → Gate 2: full-diff review + green CI → tag → back-merge
 ```
 
-- **Gate 1 and Gate 2 reviews are done by agents that did NOT author the change.** The pipeline
-  reviews its own work adversarially so it cannot rubber-stamp. See
-  [`.agents/skills/review.md`](.agents/skills/review.md).
-- **Workers never merge their own PRs.** An orchestrator merges after the review + CI gate.
-- **Green means green:** `tests/run-all.sh` must pass. CI runs bash validators + Playwright; the
-  fresh-VM matrix runs locally (it can't run headless in GitHub CI — see the knowledge base).
+- One job per branch (`fix/<n>-<slug>`, `feat/…`, `docs/…`, `chore/…`), one issue per non-trivial
+  job. Git rules: [`workflow.md`](docs/knowledge/workflow.md); trust and CI:
+  [`governance.md`](docs/knowledge/governance.md).
+- The author of a change doesn't review or merge it. An orchestrator merges after review and CI.
+- "Ship" means the whole wave: dev PR, release PR, tag, back-merge, and closing the issues by hand
+  (`Fixes #n` only closes them on `main`).
+- With no other instruction, take `prio:apps` and library tickets before more models.
+- Commits end with a `Co-Authored-By:` trailer for the model that wrote them; PR bodies end with the
+  Claude Code footer.
 
-The full skill set lives in [`.agents/skills/`](.agents/skills/); operational insights that don't
-fit a skill live in [`.agents/knowledge/`](.agents/knowledge/).
+**Shared-machine rules.** Several agents work in worktrees of one clone, on the owner's own computer:
 
-## Maintaining `.agents/` — the iterative-improvement loop
+- No bare `git stash` (one stack is shared by every worktree) and no `git checkout -- <file>` to undo
+  an experiment; use a WIP commit or a scratch copy.
+- No `rm -rf` on a variable path without `${VAR:?}`.
+- No `pkill -f` with a pattern that also appears in your own command line; it kills your shell. Stop
+  a process by its PID.
+- Leave the owner's browser alone, and give a test server its own `VALARK_WEB_PORT`.
 
-**This folder is a living asset. Improve it in the same change that taught you something.** The
-goal is that the next agent (or the next session, or a teammate) starts from everything we have
-already learned instead of rediscovering it.
+## Tests
 
-- **Save every reusable trick or insight.** If you found a non-obvious way to do something, a
-  footgun, a command that works, or a protocol that held up — write it down. A gotcha about the
-  *product code* goes in [`docs/knowledge/gotchas.md`](docs/knowledge/gotchas.md); a significant
-  product *decision* goes in [`docs/knowledge/decisions.md`](docs/knowledge/decisions.md); a
-  reusable *agent procedure* becomes or extends a file in `.agents/skills/`; an operational
-  *insight* about running the pipeline goes in `.agents/knowledge/`.
-- **Never save private info** (see Prime Directive 1). Before committing anything to `.agents/`,
-  re-scan it for host names, IPs, creds, and host paths. Sanitize to roles/placeholders.
-- **Deduplicate and prune.** If an entry already exists, extend it — don't fork a near-duplicate.
-  If an entry is now wrong or obsolete, fix or delete it; a stale skill is worse than none.
-- **Keep entries concrete and testable.** Prefer "run X, expect Y, if Z then W" over vague advice.
-  Cite file paths and commands. Show the failure mode, not just the happy path.
-- **One change, one job.** Improvements to `.agents/` ride along with the work that motivated them
-  or land as their own small `docs:`/`chore:` PR — never mixed into an unrelated feature.
+Run the validators for what you touched (`tests/test-*.sh`; [tests/AGENTS.md](tests/AGENTS.md) says
+which), plus `tests/test-secrets.sh`, and for any `.md` change `tests/test-doc-links.sh` and
+`tests/test-doc-art.sh`. CI runs the full gate, `tests/run-all.sh` with Playwright, on every PR, and
+nothing merges red. Don't run the full Playwright suite locally: it has exhausted the machine's memory
+more than once. Say in the PR what you didn't run.
 
-### How to add a skill
+## A change is done when
 
-Create `.agents/skills/<name>.md` with: **When to use**, **Steps** (numbered, concrete),
-**Gotchas**, and a **Checklist**. Link related skills. Add a row to
-[`.agents/README.md`](.agents/README.md).
+- The defect was checked against the code first, and a new test fails without the fix. Tests are
+  offline: no real mirrors, data disks or crontab.
+- Docs that describe the changed behaviour are correct in the same PR, including README and
+  HOW-IT-WORKS. A user-facing feature also ships its own new storybook scene (`doc-authoring` skill).
+- What you learned is written where the next agent will look (below).
+- The diff has no host values, and the PR to `dev` names its issue.
 
-### How to add a knowledge entry
+## Where a lesson goes
 
-Append to the appropriate file in `.agents/knowledge/` (or create one): a short **title**, the
-**insight**, **why it matters**, and **how to apply it**. Keep it to what a future agent would act
-on. Cross-link to skills and to `docs/knowledge/` where relevant.
+| You learned… | Put it in |
+|--------------|-----------|
+| A trap: symptom, cause, fix | [`docs/knowledge/gotchas.md`](docs/knowledge/gotchas.md) |
+| A significant choice and why | [`docs/knowledge/decisions.md`](docs/knowledge/decisions.md) |
+| A rule every session needs | this file; keep it under 200 lines |
+| A note about one folder | that folder's `AGENTS.md` |
+| A repeatable procedure | a skill |
+| How the agent pipeline behaves | [`.agents/knowledge/pipeline-insights.md`](.agents/knowledge/pipeline-insights.md) |
+| Unfinished work | a GitHub issue, never a running to-do `.md` |
 
-## Working rhythm
+Extend or correct an existing entry before you add one, and delete what is no longer true. Leave out
+line numbers, counts and version stamps that will drift: name the function or the command instead.
 
-- **"Ship" means the whole wave:** dev PR, release PR, tag, back-merge, and close the issues/PRs by hand after a
-  merge to `dev` (`Fixes #n` only auto-closes on the default branch). "Always be pushing" is answered with a release PR
-  per wave, never a direct push to `main`.
-- **Burn the backlog without being asked:** `prio:apps` and library before more models; one ticket per PR; each
-  user-facing one with its own storybook scene.
-- **No running "gaps/todo" markdown.** File issues under a tracker epic and delete the file (OFFLINE-GAPS.md became
-  #346-#383 + epic #384, removed in #385).
+## Skills
 
-## Definition of done (per change)
+Skills live in [`.agents/skills/<name>/SKILL.md`](.agents/README.md), linked from `.claude/skills/`
+so Claude Code offers them by itself. Other agents: open the file when its row applies.
 
-- [ ] The linked issue's defect is independently re-verified against the code before fixing.
-- [ ] Tests added that fail without the fix and pass with it (offline; no external mirrors).
-- [ ] `tests/run-all.sh` (or the affected validators) green locally.
-- [ ] No secrets/host values anywhere in the diff (re-scanned).
-- [ ] Durable learnings baked into `docs/knowledge/` and/or `.agents/` in the same change.
-- [ ] If a `.md` was added/renamed, [`docs/README.md`](docs/README.md) (the canonical doc map) updated in the same change, following [`doc-authoring`](.agents/skills/doc-authoring.md); a user-facing feature ships with its storybook scene.
-- [ ] User-visible behaviour changed? Update the top-level pages (README, HOW-IT-WORKS, the doc map) and the scene text **in the same PR**; the owner has twice found them out of date.
-- [ ] Commits end with the `Co-Authored-By:` trailer and PR bodies with the Claude Code footer; work happens in your own worktree and branch — never push to `main` or `dev`, no bare `git stash`, no `rm -rf` on a variable path.
-- [ ] PR opened to `dev` (never `main`), references the issue, does not self-merge.
+| Skill | When |
+|-------|------|
+| [`worker-protocol`](.agents/skills/worker-protocol/SKILL.md) | Implementing an issue |
+| [`add-tool`](.agents/skills/add-tool/SKILL.md) | Mirroring a new tool |
+| [`doc-authoring`](.agents/skills/doc-authoring/SKILL.md) | Creating, fixing or merging docs and scenes |
+| [`review`](.agents/skills/review/SKILL.md) | Reviewing a PR or a release diff |
+| [`release`](.agents/skills/release/SKILL.md) | Shipping to `main` |
+| [`qa`](.agents/skills/qa/SKILL.md) | Testing a deployed box as a new user |
+| [`issue-discovery`](.agents/skills/issue-discovery/SKILL.md) | Hunting for issues to file |
+| [`recovery`](.agents/skills/recovery/SKILL.md) | Resuming interrupted work |
+
+To add one: a folder with a `SKILL.md` whose frontmatter has `name` and a `description` that says when
+to use it, a link in `.claude/skills/`, and a row here and in [`.agents/README.md`](.agents/README.md).

@@ -3,7 +3,7 @@
 One self-contained `download_<tool>()` script per mirrored app (~50 of them) plus the shared
 `_common.sh` helper contract — this is where you add a tool or fix a broken mirror URL/refresh.
 
-↑ [Repo root](../../AGENTS.md) · [Doc map](../../docs/README.md) · [scripts/](../AGENTS.md) · [Adding a New Tool → /CLAUDE.md](../../CLAUDE.md)
+↑ [Repo root](../../AGENTS.md) · [Doc map](../../docs/README.md) · [scripts/](../AGENTS.md) · [add-tool skill](../../.agents/skills/add-tool/SKILL.md)
 
 ## What's here
 
@@ -23,13 +23,9 @@ server's tool-target list). See [docs/TOOLS.md "Content mirrors"](../../docs/TOO
 `scripts/download-tools.sh` discovers these automatically (`list` / `<tool>` / `all` / `validate`);
 the weekly `loop.sh` refresh re-mirrors only the **version-gated** ones (see Gotchas).
 
-## Adding a new tool — the checklist lives in /CLAUDE.md
+## Adding a new tool
 
-A tool integration is **multi-file** and touches far more than this directory. The **authoritative**
-step-by-step is the "Adding a New Tool" checklist in [/CLAUDE.md](../../CLAUDE.md): download script here
-+ `web-ui/index.html` `TOOLS` array entry + `TOOL_META` entry + `web-ui/logos/<name>.svg` +
-`web-ui/screenshots/<name>-1.png` + `tests/screenshots/specs/web-ui.spec.ts` `TOOL_IDS` + run Playwright
-+ curl-verify each platform URL. The `README.md` template here is only the *first* of those steps.
+Follow the [`add-tool`](../../.agents/skills/add-tool/SKILL.md) skill: the script here is only the first of several files.
 
 ## The five script shapes (pick the closest exemplar)
 
@@ -80,7 +76,7 @@ Grep for the function you need in the header index at the top of `_common.sh`. L
 
 ## Related
 
-- [/CLAUDE.md](../../CLAUDE.md) — the authoritative "Adding a New Tool" checklist + platform values
+- [`add-tool`](../../.agents/skills/add-tool/SKILL.md) — the full checklist + platform values
 - [`_common.sh`](_common.sh) — the helper contract (function index at its top)
 - [scripts/download-tools.sh](../download-tools.sh) — the discovery/orchestration driver
 - [web-ui/index.html](../../web-ui/index.html) — `TOOLS` array + `TOOL_META` (the UI side of a tool)

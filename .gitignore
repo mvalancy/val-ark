@@ -2,7 +2,9 @@
 .download_pid
 
 # Claude Code session / agent worktrees
-.claude/
+# only the skill links are shared; everything else under .claude/ is per-user
+.claude/*
+!.claude/skills/
 
 # Local machine config (host-specific paths, tokens, fleet) — never commit
 .env

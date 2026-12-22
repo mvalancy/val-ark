@@ -13,7 +13,7 @@ These specs are written **scope-first**: we design the whole experience here, it
 | [vision.md](vision.md) | Foundation | Product vision, the person we build for ("Jordan"), simplicity principles. |
 | [research-brief.md](research-brief.md) | Foundation | Evidence base — patterns from 8 comparable products. |
 | [roadmap.md](roadmap.md) | **Tracker** | The **live** phased build plan — what shipped in which release, what's still open. |
-| [current-state.md](current-state.md) | **Tracker** | The as-of-`VERSION` snapshot of the shipped appliance. |
+| [current-state.md](current-state.md) | Snapshot | The appliance as it was at 0.1.17. Frozen. |
 | [commissioning.md](commissioning.md) | Phase 1 | First-boot wizard — screens, claim token, console path. |
 | [access-identity.md](access-identity.md) | Phase 2 | Access model (Open / Passworded / Accounts), roles, real controls. |
 | [recovery.md](recovery.md) | Phase 2 | Forgot-password, lockout, factory reset — paper card, beep-reset, console menu. |
@@ -24,15 +24,11 @@ These specs are written **scope-first**: we design the whole experience here, it
 | [safety-moderation.md](safety-moderation.md) | Phase 7 | On-device content moderation for shared uploads, default-on, private. |
 | [deployment.md](deployment.md) | Cross-cutting | Docker containerization + security posture + reliability. |
 
-## The two trackers move in lockstep
+## The tracker
 
-[roadmap.md](roadmap.md) (live phase tracker) and [current-state.md](current-state.md) (as-of-`VERSION` snapshot) describe the **same reality** from two angles. When a slice ships you **MUST**:
-
-1. move it to shipped in **roadmap.md** *and* reflect it in **current-state.md**;
-2. bump the `0.1.x` stamp in **both** to match `VERSION`;
-3. log the call in [../knowledge/decisions.md](../knowledge/decisions.md).
-
-Skipping either half is how the trackers drift out of sync (they go stale first — see Gotchas).
+[roadmap.md](roadmap.md) is the one live tracker: when a slice ships, mark it there and log the call in
+[../knowledge/decisions.md](../knowledge/decisions.md). [current-state.md](current-state.md) is a frozen snapshot of 0.1.17;
+don't update it.
 
 ## How to work here
 
@@ -43,7 +39,7 @@ Skipping either half is how the trackers drift out of sync (they go stale first 
 
 ## Gotchas
 
-- **The trackers go stale first.** [roadmap.md](roadmap.md) and [current-state.md](current-state.md) lag the code; audit their version stamp and open/shipped markers before quoting them.
+- **[roadmap.md](roadmap.md) lags the code.** Check its version stamp and its open/shipped markers before you quote it.
 - **[safety-moderation.md](safety-moderation.md) still describes the ONNX-on-NPU design**, but the **shipped** moderation runs on **llama.cpp** (Llama-Guard-3 text + a tiny VLM via `llama-mtmd-cli`). The page carries an "As shipped" note; treat its ONNX/NPU wording as the design goal. See [../knowledge/gotchas.md](../knowledge/gotchas.md#content-moderation-phase-7) and the moderation entries in [../knowledge/decisions.md](../knowledge/decisions.md).
 - **[storage.md](storage.md) (Phase 4) is unshipped.** `valark-env.sh` is still single-root; the pool descriptor / add-remove-drive / union mount are future work. Don't cite it as current behavior.
 - **HTTPS-guide links point to [../ENCRYPTION.md](../ENCRYPTION.md)** — the canonical TLS doc. Don't invent a new HTTPS page or link into `web-ui/`.

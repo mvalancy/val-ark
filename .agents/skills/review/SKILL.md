@@ -1,3 +1,8 @@
+---
+name: review
+description: Independently review a Val Ark PR (Gate 1) or a dev-to-main release diff (Gate 2). Use when asked to review, approve or gate a change you did not write.
+---
+
 # Skill: review — independent adversarial review (Gate 1 & Gate 2)
 
 ## When to use
@@ -29,9 +34,8 @@ what you verified yourself against the actual code — not the PR description.
 ## Gotchas
 - **Run offline tests in a throwaway worktree** under `/tmp` pinned to the head SHA; remove it
   (`git worktree remove --force`) when done. Never run networked tests or touch external mirrors.
-- **`git diff main...dev` (three-dot)** shows the whole project because main's squash releases make
-  the merge-base ancient. Use **two-dot** `git diff main..dev` for the true release surface. (See
-  [`release.md`](release.md).)
+- **Use two-dot `git diff main..dev` for the release surface.** Three-dot is only right when the last release was
+  back-merged (see [`release`](../release/SKILL.md)).
 - **CI green ≠ works on the box.** Offline stubs can't prove real binaries accept new flags. If a
   fix changes how an external binary is invoked, flag a real-box verification item (non-blocking).
 - **Prove the tests are not vacuous:** revert the fix in a scratch copy or detached worktree and require the
@@ -46,7 +50,7 @@ what you verified yourself against the actual code — not the PR description.
   order, "anonymous clone works". Nearly every storybook/docs PR (#400-#402, #425, #262, #275) came back
   NOT merge-ready for one of these. Reject near-duplicate scenes (same form re-skinned).
 - **Data-row PRs** (`data/*.tsv`): check against the live upstream, see the checklist in
-  [`data/AGENTS.md`](../../data/AGENTS.md#gotchas).
+  [`data/AGENTS.md`](../../../data/AGENTS.md#gotchas).
 - **CI-only failure: read the log first** (`gh run view <id> --log | grep FAIL`); do not tune timeouts on a
   guess (#407 was a same-second ctime race; a 60 s stub limit changed nothing).
 

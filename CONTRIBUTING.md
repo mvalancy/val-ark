@@ -9,7 +9,7 @@ Thanks! The full, authoritative process lives in the knowledge base:
 
 - **Git / branch / PR strategy:** [`docs/knowledge/workflow.md`](docs/knowledge/workflow.md)
 - **Governance, automation & the trust model:** [`docs/knowledge/governance.md`](docs/knowledge/governance.md)
-- **Project rules & how to add a tool:** [`CLAUDE.md`](CLAUDE.md)
+- **Project rules:** [`AGENTS.md`](AGENTS.md) · **how to add a tool:** [`add-tool`](.agents/skills/add-tool/SKILL.md)
 - **Gotchas & decisions (bake learnings back here):** [`docs/knowledge/`](docs/knowledge/README.md)
 
 ## TL;DR

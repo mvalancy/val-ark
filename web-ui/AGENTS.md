@@ -1,8 +1,8 @@
 # web-ui/ — the zero-dependency SPA (navigation map)
 
-A single-file, no-build web app: `index.html` is ~7,400 lines of markup + vanilla JS, styled by
+A single-file, no-build web app: `index.html` is one long file of markup + vanilla JS, styled by
 `styles.css`. **Do NOT propose splitting it** — the single-file, open-in-a-browser design is a
-feature. This file is a map so you can jump to the right section instead of scrolling 7k lines.
+feature. This file is a map so you can jump to the right section instead of scrolling.
 
 ↑ [Repo root](/AGENTS.md) · [Doc map](/docs/README.md)
 
@@ -32,49 +32,48 @@ feature. This file is a map so you can jump to the right section instead of scro
    scrolls into view, never for rows already known from `/api/packages` (probe flood, #402/#470); `HEAD` on a
    large file must answer headers at once (#471).
 
-## Section → line index
+## Section map
 
-Line numbers **drift** — treat them as a starting point and `grep -n` the name to get the current
-line (e.g. `grep -n "function renderHealth" web-ui/index.html`).
+In file order. Get the current line with `grep -nE "(function|const|let) renderHealth" web-ui/index.html`.
 
 **DATA arrays / constants (top of file)**
-- `PLATFORMS` ≈ 26 · `ARM64_ALIAS_PLATFORMS` ≈ 94 · `OPENWRT_TOOLS` ≈ 97
-- `GLOSSARY` ≈ 120 · `TOOL_CATEGORIES` ≈ 150 · `TOOLS` (big array) ≈ 163
-- `TOOL_META` ≈ 2221 · `TOOL_INFO` ≈ 2330 · `INSTALLED_TOOLS` ≈ 2329
-- `CONTENT_LIBRARY` ≈ 2344 · `CONTENT_STATUS`/`CONTENT_INFO`/`_contentRaw` ≈ 6000. An entry is a Kiwix ZIM card by default; a script-fed content release (Lastbook) adds `downloadTarget` (Mirror starts that tool job), `filesMatch` (held files listed as `/api/archive/content/…` downloads) `usage` (replaces the kiwix-serve block) and `probe: false` (no HEAD-probe fallback), and omits `articles`; content entries flagged `external` (an out-of-tree `VALARK_LASTBOOK_DIR`, which `server.js` lists from that dir's `.lastbook-verified.json` records only, never by walking it) count as present but get no download links
-- `MODEL_FAMILIES` ≈ 2644 · `MODEL_META` ≈ 2489 · `MODEL_PATHS` ≈ 2593 (no `MODEL_SLUGS` here — that lives in the Playwright spec)
-- `STORAGE_DATA` ≈ 3012 · `TESTIMONIALS` ≈ 2512 · `SETTINGS_SECTIONS` ≈ 3755 · `COMMUNITY_NAV_LABELS` ≈ 3455
+- `PLATFORMS` · `ARM64_ALIAS_PLATFORMS` · `OPENWRT_TOOLS`
+- `GLOSSARY` · `TOOL_CATEGORIES` · `TOOLS` (big array)
+- `TOOL_META` · `TOOL_INFO` · `INSTALLED_TOOLS`
+- `CONTENT_LIBRARY` · `CONTENT_STATUS`/`CONTENT_INFO`/`_contentRaw`. An entry is a Kiwix ZIM card by default; a script-fed content release (Lastbook) adds `downloadTarget` (Mirror starts that tool job), `filesMatch` (held files listed as `/api/archive/content/…` downloads) `usage` (replaces the kiwix-serve block) and `probe: false` (no HEAD-probe fallback), and omits `articles`; content entries flagged `external` (an out-of-tree `VALARK_LASTBOOK_DIR`, which `server.js` lists from that dir's `.lastbook-verified.json` records only, never by walking it) count as present but get no download links
+- `MODEL_FAMILIES` · `MODEL_META` · `MODEL_PATHS` (no `MODEL_SLUGS` here — that lives in the Playwright spec)
+- `STORAGE_DATA` · `TESTIMONIALS` · `SETTINGS_SECTIONS` · `COMMUNITY_NAV_LABELS`
 
 **Utility layer**
-- `esc` ≈ 3025 · `escAttr` ≈ 3038 · `toggleTheme` ≈ 3063 (theme applied inline; no `applyTheme`)
-- `copyText` ≈ 3084 · `openLightbox` ≈ 3118 · `handleDownload` ≈ 3229 · `checkDownloads` ≈ 3267
+- `esc` · `escAttr` · `toggleTheme` (theme applied inline; no `applyTheme`)
+- `copyText` · `openLightbox` · `handleDownload` · `checkDownloads`
 
 **Hash router**
-- `getRoute` ≈ 3339 · `getAnchor` ≈ 3349 · `router` (main) ≈ 3355
-- `renderNav` (four-tab) ≈ 3457 · `renderLibraryNav` ≈ 3507 · `renderBreadcrumb` ≈ 3517 · `renderFooter` ≈ 3531
-- bottom: `window.addEventListener('hashchange', router)` ≈ 7382 · `DOMContentLoaded` init ≈ 7383 (checkSafeMode → checkSetup → refreshAuthState → checkAccess → initFromAPI → connectSSE)
+- `getRoute` · `getAnchor` · `router` (main)
+- `renderNav` (four-tab) · `renderLibraryNav` · `renderBreadcrumb` · `renderFooter`
+- bottom: `window.addEventListener('hashchange', router)` · `DOMContentLoaded` init (checkSafeMode → checkSetup → refreshAuthState → checkAccess → initFromAPI → connectSSE)
 
 **Render surfaces**
-- Home: `renderHomeStatus` ≈ 3588 · `renderHome` ≈ 4739 · Ask card `renderAskCard` ≈ 3618 / `initAskCard` ≈ 3641 / `askSubmit` ≈ 3693
-- Settings `renderSettings` ≈ 3769 (Use Mode picker `renderUseModeSection` / `setUseMode`, #303) · Activity `renderActivity` ≈ 3834
+- Home: `renderHomeStatus` · `renderHome` · Ask card `renderAskCard` / `initAskCard` / `askSubmit`
+- Settings `renderSettings` (Use Mode picker `renderUseModeSection` / `setUseMode`, #303) · Activity `renderActivity`
 - Developer stack (#397, generated from `/api/devstack`; no per-app entries): `renderDevstack` / `renderDevstackDetail` / `loadDevstack` / `renderGuideText` (a guide as escaped text + light markdown), just before `renderDownloadCard`
-- Packages/Downloads: `renderPackages` ≈ 3878 · `renderDownloadCard` ≈ 3906 / `loadDownloads` ≈ 3958 (no `renderDownloads`)
-- Notification center: `renderNotifBell` ≈ 4074 · `renderNotifPanelBody` ≈ 4137 · `loadNotifications` ≈ 4055
-- Health/Safety/self-heal: `renderHealth` ≈ 4413 · `renderSafety` ≈ 4464 · `runSelfHeal` ≈ 4556 · `setDownloadProfile` ≈ 4654
-- Tools: `renderToolsList` ≈ 4903 · `renderToolDetail` ≈ 4966
-- Models: `renderModelsList` ≈ 5262 · `renderModelDetail(slug)` ≈ 5328
-- Content: `renderContentLibrary` ≈ 5516 · `renderContentDetail` ≈ 5590 · `renderFullWikipediaHero` ≈ 5487 · `renderServiceFrame` ≈ 5465
-- Quickstart `renderQuickStart` ≈ 5703 · Glossary `renderGlossary` ≈ 6091 · Ollama guide `renderOllama` ≈ 6138
-- Community `renderCommunity` ≈ 6890 · `renderAppFrame` ≈ 6488 · `renderStorageBreakdown` ≈ 6542 · `renderDiskBar` ≈ 6635
-- Setup wizard `renderSetup` ≈ 6997 / `paintSetup` ≈ 7065 · Admin sign-in `signIn` ≈ 7175 / `wallSignIn` ≈ 7231
-- Access wall `renderAccessWall` ≈ 7215 · Recovery `recoverFlow` ≈ 7294 · Safe Mode `renderSafeMode` ≈ 7327 / `checkSafeMode` ≈ 7338 · `renderProgressPanel` ≈ 7348
+- Packages/Downloads: `renderPackages` · `renderDownloadCard` / `loadDownloads` (no `renderDownloads`)
+- Notification center: `renderNotifBell` · `renderNotifPanelBody` · `loadNotifications`
+- Health/Safety/self-heal: `renderHealth` · `renderSafety` · `runSelfHeal` · `setDownloadProfile`
+- Tools: `renderToolsList` · `renderToolDetail`
+- Models: `renderModelsList` · `renderModelDetail(slug)`
+- Content: `renderContentLibrary` · `renderContentDetail` · `renderFullWikipediaHero` · `renderServiceFrame`
+- Quickstart `renderQuickStart` · Glossary `renderGlossary` · Ollama guide `renderOllama`
+- Community `renderCommunity` · `renderAppFrame` · `renderStorageBreakdown` · `renderDiskBar`
+- Setup wizard `renderSetup` / `paintSetup` · Admin sign-in `signIn` / `wallSignIn`
+- Access wall `renderAccessWall` · Recovery `recoverFlow` · Safe Mode `renderSafeMode` / `checkSafeMode` · `renderProgressPanel`
 
 **API / SSE layer**
-- `initFromAPI` ≈ 6571 · `connectSSE` ≈ 6643 · `triggerRequest` ≈ 6721 / `triggerRequestFromEl` ≈ 6745 · `startCommunityService` ≈ 6758
-- `loadCatalog` ≈ 6845 · `renderCatalogSection` ≈ 6832 · `catalogCardHtml` ≈ 6860 · `filterCatalog` ≈ 6887
+- `initFromAPI` · `connectSSE` · `triggerRequest` / `triggerRequestFromEl` · `startCommunityService`
+- `loadCatalog` · `renderCatalogSection` · `catalogCardHtml` · `filterCatalog`
 
 **Inline per-view CSS blocks** (`const *_CSS` template literals injected into `innerHTML`)
-- `_PACKAGES_CSS` ≈ 3862 · `_HEALTH_CSS` ≈ 4576 · `_SHELL_CSS` ≈ 4664 · `_SETUP_CSS` ≈ 7126 · `_REC_CSS` ≈ 7252
+- `_PACKAGES_CSS` · `_HEALTH_CSS` · `_SHELL_CSS` · `_SETUP_CSS` · `_REC_CSS`
 
 ## How to work here
 
@@ -84,7 +83,7 @@ line (e.g. `grep -n "function renderHealth" web-ui/index.html`).
   layers live data on top when `server.js` is serving.
 - **Adding a tool is multi-file** (`TOOLS` + `TOOL_META` entries, a logo, a screenshot, a
   `scripts/tools/<id>.sh`, and the spec's `TOOL_IDS`). Follow the checklist in
-  [`/CLAUDE.md`](/CLAUDE.md) ("Adding a New Tool"). `web-ui.spec.ts` `TOOL_IDS` is the test source of truth.
+  the [`add-tool`](/.agents/skills/add-tool/SKILL.md) skill. `web-ui.spec.ts` `TOOL_IDS` is the test source of truth.
 
 ## Related
 

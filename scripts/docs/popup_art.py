@@ -556,7 +556,6 @@ DOC_TREE = ('Val Ark', 'README.md', [
         ('Security policy', 'SECURITY.md', []),
     ]),
     ('For AI agents', None, [
-        ('Development guide', 'CLAUDE.md', []),
         ('Agent manual', 'AGENTS.md', []),
         ('Skills and pipeline', '.agents/README.md', []),
     ]),

@@ -20,7 +20,7 @@ Where things go:
 
 | Kind of knowledge | Home | Loaded every session? |
 |-------------------|------|-----------------------|
-| **Rules, architecture, "how to add X"** | [`CLAUDE.md`](../../CLAUDE.md) | ✅ (auto‑loaded) |
+| **Rules, architecture, "how to add X"** | [`AGENTS.md`](../../AGENTS.md) | ✅ (auto‑loaded) |
 | **Product/system architecture** | [`docs/design/`](../design/README.md) | on demand |
 | **Git / branch / PR / parallelization strategy** | [`workflow.md`](workflow.md) | on demand |
 | **Self‑guided agent governance, CI & trust model** | [`governance.md`](governance.md) | on demand |
@@ -30,12 +30,12 @@ Where things go:
 | **Host‑specific values (IPs, names, creds, paths)** | git‑ignored `.env` (shape in `.env.example`) | never in git/memory |
 | **Personal / ephemeral working notes** | your assistant's session memory | per‑user only |
 
-`CLAUDE.md` is the front page — it points here, so every session discovers the base.
+`AGENTS.md` is the front page — it points here, so every session discovers the base.
 
 ## How agents keep it current (the "continually bake in" mechanism)
 
 1. **At the end of substantial work**, before you're done: update the relevant file here.
-   - New durable rule / pattern → add it to `CLAUDE.md`.
+   - New durable rule / pattern → add it to `AGENTS.md`.
    - A gotcha that cost you time → add it to `gotchas.md` (symptom → cause → fix).
    - An architecturally significant choice → append to `decisions.md` (context → decision → why).
    - Design scope changes → edit `docs/design/`.

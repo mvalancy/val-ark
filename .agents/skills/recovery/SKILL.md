@@ -1,3 +1,8 @@
+---
+name: recovery
+description: Resume Val Ark work after a session restart, usage limit, killed job or dead worker without losing or repeating work. Use at the start of a resumed session with work in flight.
+---
+
 # Skill: recovery — survive restarts, usage limits, and worker death
 
 ## When to use

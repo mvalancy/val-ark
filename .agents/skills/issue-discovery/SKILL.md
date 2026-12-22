@@ -1,3 +1,8 @@
+---
+name: issue-discovery
+description: Find and file real, confirmed Val Ark issues with file:line evidence. Use when asked to audit an area, hunt for bugs or gaps, or fill the backlog.
+---
+
 # Skill: issue-discovery — find real, confirmed issues worth filing
 
 ## When to use

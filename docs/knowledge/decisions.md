@@ -16,6 +16,7 @@ later). See [README](README.md).
 
 | Date | Decision | Issue / Phase |
 |------|----------|---------------|
+| 2026‑12 | [One instruction file: `AGENTS.md` replaces `CLAUDE.md`, skills in the standard format](#one-agents-md) | #533 |
 | 2026‑12 | [The offline library gets its own origin (ports 3090/8493); the API answers only its own](#202612--the-offline-library-gets-its-own-origin-ports-30908493-the-api-answers-only-its-own-327) | #327 |
 | 2026‑12 | [Source bundles into Gitea: a bot-owned `mirror` organisation, archived repos, pushed from a bare temp repo](#202612--source-bundles-into-gitea-a-bot-owned-mirror-organisation-archived-repos-pushed-from-a-bare-temp-repo-387) | #387 |
 | 2026‑11 | [The rescue-boot pack: Rufus as a dev-stack row, the rescue ISOs as pinned `installers.tsv` rows](#202611--the-rescue-boot-pack-rufus-as-a-dev-stack-row-the-rescue-isos-as-pinned-installerstsv-rows-356) | #356 |
@@ -56,6 +57,19 @@ later). See [README](README.md).
 | — | [Earlier project facts (fleet, curation)](#earlier-project-facts-fleet-curation) | — |
 
 ---
+
+<a id="one-agents-md"></a>
+
+## 2026‑12 — One instruction file: `AGENTS.md` replaces `CLAUDE.md` (#533)
+
+**Context.** Rules were split over `CLAUDE.md` (loaded, 23 KB, mostly reference detail that owner docs also carry) and
+`AGENTS.md` plus 12 folder guides (not loaded while a `CLAUDE.md` exists). Current models follow instructions closely, so
+conflicting or stale lines do real harm: "run-all must be green locally" against "never run it locally", or "every merge
+makes other PRs stale" when `dev` does not require that.
+**Decision.** Merge into one `AGENTS.md` under 200 lines: prime directives with their reasons, a code map that points at
+owner docs, the workflow, and where lessons go. The tool checklist became the `add-tool` skill; all procedures use the
+standard `SKILL.md` format with a trigger description. **Why not `@AGENTS.md` inside a `CLAUDE.md`:** the root would load,
+but the 12 folder guides would each need a stub too. **Cost:** needs Claude Code 2.1.277 or later.
 
 ## 2026‑12 — The offline library gets its own origin (ports 3090/8493); the API answers only its own (#327)
 

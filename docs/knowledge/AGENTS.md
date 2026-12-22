@@ -21,7 +21,7 @@ This is the **product** knowledge base (the "why" half of the shared brain): wha
 |-----------|-------------|
 | A symptom → cause → fix (a footgun that cost you time) | [gotchas.md](gotchas.md) |
 | A context → decision → why (an architecturally significant call) | [decisions.md](decisions.md) |
-| A new durable **rule / pattern** every session must know | [../../CLAUDE.md](../../CLAUDE.md) |
+| A new durable **rule / pattern** every session must know | [../../AGENTS.md](../../AGENTS.md) |
 | A change to **git flow** (branching, PRs, releases) | [workflow.md](workflow.md) |
 | A change to **trust / CI / the agent loop** | [governance.md](governance.md) |
 

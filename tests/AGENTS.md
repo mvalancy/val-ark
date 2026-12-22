@@ -84,11 +84,11 @@ them into one hostable HTML report.
   headless Chrome `--timeout=` (not `--virtual-time-budget`, which hangs on SSE), and never touch the owner's
   browser; a leaked server or Chrome has wasted days.
 - **Stubs are not the real thing**: for a PR wrapping a real binary or API, add failure-path tests and run it once
-  for real (see [review skill](../.agents/skills/review.md)).
+  for real (see [review skill](../.agents/skills/review/SKILL.md)).
 
 ## Related
 
 - [`screenshots/AGENTS.md`](screenshots/AGENTS.md) — the Playwright browser suite
 - [`README.md`](README.md) — run recipes + the common result schema
 - [`../docs/knowledge/gotchas.md`](../docs/knowledge/gotchas.md#test--vm-harness) — test/VM harness gotchas
-- [`../scripts/AGENTS.md`](../scripts/AGENTS.md) — the scripts under test · [`../CLAUDE.md`](../CLAUDE.md) — the Tests row
+- [`../scripts/AGENTS.md`](../scripts/AGENTS.md) — the scripts under test

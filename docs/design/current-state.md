@@ -5,6 +5,10 @@
 
 # Val Ark — Current State (as of `VERSION` 0.1.17)
 
+> **Frozen snapshot.** This page records the appliance at 0.1.17 and is not updated. For what exists now, see
+> [ARCHITECTURE.md](../ARCHITECTURE.md) and the [release notes](https://github.com/mvalancy/val-ark/releases); for what is
+> next, the [roadmap](roadmap.md).
+
 > Snapshot of the **shipped** consumer appliance. It answers, directly, the questions this
 > redesign set out to solve: *Can a non-technical person commission it from a web UI? Is there
 > an admin area? What happens if they forget their password? Can they choose open vs.

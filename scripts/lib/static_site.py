@@ -102,7 +102,7 @@ START_BOOKS = [
 ]
 # the reader program in the archive: platform -> (what people call it, program file)
 READERS = [('windows-x64', 'Windows', 'kiwix-serve.exe'), ('macos-arm64', 'Mac (Apple chip)', 'kiwix-serve'),
-           ('linux-x86_64', 'Linux PC', 'kiwix-serve'), ('linux-arm64', 'Raspberry Pi and other ARM Linux', 'kiwix-serve')]
+           ('linux-x86_64', 'Linux PC', 'kiwix-serve'), ('linux-arm64', 'Raspberry Pi and other ARM Linux (64-bit)', 'kiwix-serve')]
 SKIP = re.compile(r'(^\.)|(\.part$)|(\.tmp(-\d+)?$)|(\.oversize-\d+$)|(\.source\.json$)')
 README = ('README.md', 'readme.md', 'README.txt', 'README')
 LICENSE = re.compile(r'(?i)^(license|licence|copying|notice)(\.[a-z]+)?$')
@@ -1663,10 +1663,15 @@ class Builder:
         return lib, found
 
     def start_readers(self):
-        """[(platform name, folder, program)] of the Kiwix readers that are on the disk."""
+        """[(platform name, folder, program)] of the Kiwix readers in the archive. From the entries, not
+        the disk: with --listing the root may be a slow share, or not hold the files at all."""
         tools = next((s for s in self.sections if s.name == 'tools'), None)
+        e = tools.entries.get(tool_key('kiwix')) if tools else None
+        if not e:
+            return []
+        files, full = {p for _, p in e.top}, len(e.top) >= self.a.max_files    # e.top keeps the largest files only
         return [(label, os.path.join(tools.path, plat, 'kiwix'), prog) for plat, label, prog in READERS
-                if os.path.isfile(os.path.join(tools.path, plat, 'kiwix', prog))] if tools else []
+                if f'{plat}/kiwix/{prog}' in files or (full and (plat, 'kiwix') in e.real)]
 
     def start_here(self):
         """-> (html panel, plain text): how to use the archive with no internet and nobody to ask."""
@@ -1677,14 +1682,17 @@ class Builder:
         run = [(label, folder, f'{prog} --port 8080 {example}' if prog.endswith('.exe')
                 else f'chmod +x {prog} && ./{prog} --port 8080 {example}') for label, folder, prog in readers]
         intro = ('This is an offline library: books, whole websites, programs and AI models, saved so they can be used '
-                 'without the internet. Nothing here needs an account or a payment.')
+                 'without the internet. Reading it needs no account and no payment.')
+        port = os.environ.get('VALARK_WEB_PORT', '')
+        port = port if port.isdigit() else '3000'
         box = ('If this came from a small server that is switched on, it can show the library by itself. Connect to the '
-               'same network and open ADDRESS:3000 in a web browser, where ADDRESS is the name or number you used '
+               f'same network and open ADDRESS:{port} in a web browser, where ADDRESS is the name or number you used '
                'to reach these files. If that does not open, or you only have the disk, use the steps below.')
         steps = ['Copy the reader folder for your computer (listed below) onto your computer.',
                  'Copy the book you want, a file ending in .zim, into that same folder.',
                  'Open a command window in that folder (Windows: click the address bar of the folder, type cmd, press '
-                 'Enter; Mac and Linux: open Terminal there) and type the line shown for your computer.',
+                 'Enter; Mac and Linux: open Terminal there) and type the line shown for your computer. It opens the book '
+                 f'{example}; for any other book, type the name of the file you copied in its place.',
                  'Open localhost:8080 in a web browser. Phones on the same network can read it too, at the '
                  "computer's own address followed by :8080."]
         h = [f'<section id="start"><h2>Start here</h2><div class="panel"><p>{esc(intro)}</p><p>{esc(box)}</p>']
@@ -2005,8 +2013,11 @@ class Builder:
                 'one-click downloads (see docs/SERVING.md in the Val Ark source).</li></ul></div>'
                 f'<footer>Static snapshot generated {esc(stamp)} · <a href="browse/summary.json">summary.json</a></footer>')
         write_atomic(os.path.join(self.browse, 'summary.json'), json.dumps(summary, indent=1) + '\n')
+        guide = os.path.join(self.out, 'START-HERE.txt')
         if start_text:
-            write_atomic(os.path.join(self.out, 'START-HERE.txt'), start_text)
+            write_atomic(guide, start_text)
+        elif os.path.isfile(guide):
+            os.remove(guide)    # an emptied archive: the old guide names books that are gone
         write_atomic(os.path.join(self.out, 'index.html'), page(f'{a.title} archive', body, self.nav('', None, shown)))
 
         # caches + stale cleanup (only files this tool owns)

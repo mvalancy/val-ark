@@ -623,6 +623,13 @@ check "start here: only finished books, and no name that is unsafe to type" '! g
 check "start here: a command per reader on the disk, none for the others" 'grep -q "kiwix-serve.exe --port 8080 zimgit-water_en_2025-01.zim" "$G" && grep -q "Linux PC" "$G" && ! grep -qE "Mac \(Apple|Raspberry" "$G"'
 check "start here: every path in the text guide exists" 'tr -d "\r" < "$G" | sed -nE "s/^      (folder: )?(content|tools)(.*)/\2\3/p" | { n=0; while read -r p; do [ -e "$S/$p" ] || exit 1; n=$((n+1)); done; [ "$n" -ge 4 ]; }'
 check "library is the first collection, before the AI models" '[ "$(grep -o "browse/[a-z-]*\.html" "$S/index.html" | awk "/content|models/" | head -1)" = browse/content.html ]'
+check "start here: says how to open a book other than the example" 'tr -d "\r\n" < "$G" | tr -s " " | grep -q "for any other book, type the name of the file you copied"'
+# --listing: the root need not hold the files (a NAS index), so the listing decides
+mkdir -p "$T/startl"; printf 'content/zim/zimgit-water_en_2025-01.zim\t9\ntools/windows-x64/kiwix/kiwix-serve.exe\t9\n' > "$T/start.tsv"
+VALARK_WEB_PORT=8123 gen --root "$T/startl" --listing "$T/start.tsv" >/dev/null 2>&1
+check "start here: --listing names the reader without looking at the disk; the web port is the box's own" 'grep -q "kiwix-serve.exe --port 8080" "$T/startl/START-HERE.txt" && grep -q "ADDRESS:8123" "$T/startl/START-HERE.txt"'
+: > "$T/start.tsv"; gen --root "$T/startl" --listing "$T/start.tsv" >/dev/null 2>&1
+check "start here: an emptied archive drops the old guide" '[ ! -e "$T/startl/START-HERE.txt" ]'
 rm "$S"/tools/*/kiwix/*; gen --root "$S" >/dev/null 2>&1
 check "start here: says so when no reader is on the disk" 'grep -q "not in this archive" "$G" && ! grep -q "HOW TO OPEN" "$G"'
 

@@ -624,6 +624,11 @@ check "start here: a command per reader on the disk, none for the others" 'grep 
 check "start here: every path in the text guide exists" 'tr -d "\r" < "$G" | sed -nE "s/^      (folder: )?(content|tools)(.*)/\2\3/p" | { n=0; while read -r p; do [ -e "$S/$p" ] || exit 1; n=$((n+1)); done; [ "$n" -ge 4 ]; }'
 check "library is the first collection, before the AI models" '[ "$(grep -o "browse/[a-z-]*\.html" "$S/index.html" | awk "/content|models/" | head -1)" = browse/content.html ]'
 check "start here: says how to open a book other than the example" 'tr -d "\r\n" < "$G" | tr -s " " | grep -q "for any other book, type the name of the file you copied"'
+mkdir -p "$S"/dev-stack/readers/kiwix/kiwix-android/{4.0.1,4.0.10}
+for v in 4.0.1 4.0.10; do echo x > "$S/dev-stack/readers/kiwix/kiwix-android/$v/app-universal-standalone.apk"; done
+gen --root "$S" >/dev/null 2>&1
+check "start here: the newest phone app, and no Windows app that is not there" 'grep -q "file: dev-stack/readers/kiwix/kiwix-android/4.0.10/app-universal" "$G" && ! grep -q "kiwix-desktop" "$G" && ! grep -q "4.0.1/app" "$G"'
+rm -r "${S:?}/dev-stack"
 # --listing: the root need not hold the files (a NAS index), so the listing decides
 mkdir -p "$T/startl"; printf 'content/zim/zimgit-water_en_2025-01.zim\t9\ntools/windows-x64/kiwix/kiwix-serve.exe\t9\n' > "$T/start.tsv"
 VALARK_WEB_PORT=8123 gen --root "$T/startl" --listing "$T/start.tsv" >/dev/null 2>&1

@@ -103,6 +103,14 @@ START_BOOKS = [
 # the reader program in the archive: platform -> (what people call it, program file)
 READERS = [('windows-x64', 'Windows', 'kiwix-serve.exe'), ('macos-arm64', 'Mac (Apple chip)', 'kiwix-serve'),
            ('linux-x86_64', 'Linux PC', 'kiwix-serve'), ('linux-arm64', 'Raspberry Pi and other ARM Linux (64-bit)', 'kiwix-serve')]
+# apps that open a book without a command line (dev-stack/readers/): device, file, what to do with it
+START_APPS = [
+    ('Windows PC, without typing', 'readers/*/kiwix-desktop_windows_x64_*.zip',
+     'copy it to the PC, right-click it and choose Extract All, start kiwix-desktop.exe (if it will not start, run vc_redist.x64.exe from the same folder once), then open the book in it'),
+    ('Android phone or tablet', 'readers/kiwix/kiwix-android/*/*-universal-standalone.apk',
+     'copy it to the phone and tap it to install (allow this source when asked), copy a book to the phone, '
+     'then open the book in the Kiwix app'),
+]
 SKIP = re.compile(r'(^\.)|(\.part$)|(\.tmp(-\d+)?$)|(\.oversize-\d+$)|(\.source\.json$)')
 README = ('README.md', 'readme.md', 'README.txt', 'README')
 LICENSE = re.compile(r'(?i)^(license|licence|copying|notice)(\.[a-z]+)?$')
@@ -977,7 +985,9 @@ class Section:
             if inner.lower().endswith(IMG_EXT) and len(e.names) < 400:
                 e.names.add(inner)
             item = (size, rel)
-            if len(e.top) < max_files:
+            if not max_files:
+                pass
+            elif len(e.top) < max_files:
                 heapq.heappush(e.top, item)
             elif item > e.top[0]:
                 heapq.heapreplace(e.top, item)
@@ -1673,10 +1683,22 @@ class Builder:
         return [(label, os.path.join(tools.path, plat, 'kiwix'), prog) for plat, label, prog in READERS
                 if f'{plat}/kiwix/{prog}' in files or (full and (plat, 'kiwix') in e.real)]
 
+    def start_apps(self):
+        """[(device, file in the archive, what to do)] of the Kiwix apps (data/dev-stack.tsv, group readers)."""
+        stack = next((s for s in self.sections if s.name == 'dev-stack'), None)
+        files = [p for k, e in stack.entries.items() if k.startswith('readers/') for _, p in e.top] if stack else []
+        out = []
+        for device, pat, what in START_APPS:
+            hits = [p for p in files if fnmatch.fnmatchcase(p, pat)]
+            if hits:
+                newest = max(hits, key=lambda p: [int(n) for n in re.findall(r'\d+', p)])
+                out.append((device, os.path.join(stack.path, newest), what))
+        return out
+
     def start_here(self):
         """-> (html panel, plain text): how to use the archive with no internet and nobody to ask."""
         lib, books = self.start_books()
-        readers = self.start_readers()
+        readers, apps = self.start_readers(), self.start_apps() if books else []
         rel = lambda p: self.rel(p, self.out)
         example = os.path.basename(books[0][1].key) if books else 'book.zim'
         run = [(label, folder, f'{prog} --port 8080 {example}' if prog.endswith('.exe')
@@ -1718,7 +1740,15 @@ class Builder:
                 t += [f'  {label}', f'      folder: {rel(folder)}', f'      type:   {cmd}']
             h.append('</ul>')
             t.append('')
-        elif books:
+        if apps:
+            h.append('<h3>Apps that open a book</h3><ul>')
+            t += ['APPS THAT OPEN A BOOK', '']
+            for device, path, what in apps:
+                h.append(f'<li><b>{esc(device)}</b>: <a href="{href(rel(path))}">{esc(os.path.basename(path))}</a>: {esc(what)}.</li>')
+                t += [f'  {device}', f'      file: {rel(path)}', wrap(what + '.', '      ')]
+            h.append('</ul>')
+            t.append('')
+        if books and not run and not apps:
             note = 'The books need the free Kiwix reader, which is not in this archive.'
             h.append(f'<p>{esc(note)}</p>')
             t += [wrap(note), '']

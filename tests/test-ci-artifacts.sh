@@ -32,8 +32,35 @@ if grep -Pq '\t' "$WF" 2>/dev/null; then fail "release.yml must not use tab inde
 if python3 -c 'import yaml' 2>/dev/null; then
     python3 -c 'import yaml,sys; yaml.safe_load(open(sys.argv[1]))' "$WF" 2>/dev/null \
         && pass || fail "release.yml must be valid YAML"
+    # CodeQL's analyze step reads the config written by init. Even patch versions
+    # must match (#544). Read actual steps so a comment cannot satisfy the check.
+    python3 - "$ROOT/.github" <<'PY' && pass || fail "CodeQL workflow and Dependabot must update together"
+from pathlib import Path
+import re
+import sys
+import yaml
+
+root = Path(sys.argv[1])
+workflow = yaml.safe_load((root / "workflows/codeql.yml").read_text())
+steps = workflow["jobs"]["analyze"]["steps"]
+uses = [step.get("uses", "") for step in steps]
+codeql = [ref.partition("@") for ref in uses if ref.startswith("github/codeql-action/")]
+names = {name for name, _, _ in codeql}
+pins = {pin for _, _, pin in codeql}
+if not {"github/codeql-action/init", "github/codeql-action/analyze"} <= names:
+    sys.exit("CodeQL requires both init and analyze")
+if len(pins) != 1 or not re.fullmatch("[0-9a-f]{40}", next(iter(pins))):
+    sys.exit("All CodeQL steps must use the same full commit SHA")
+
+updates = yaml.safe_load((root / "dependabot.yml").read_text())["updates"]
+actions = next(u for u in updates if u["package-ecosystem"] == "github-actions")
+if not any(group.get("applies-to", "version-updates") == "version-updates"
+           and "github/codeql-action*" in group.get("patterns", [])
+           for group in actions.get("groups", {}).values()):
+    sys.exit("Group CodeQL version updates in the GitHub Actions entry")
+PY
 elif ci_is_set; then fail "release.yml YAML parse needs PyYAML under CI (ci.yml installs it)"
-else echo "  SKIP: release.yml full YAML parse (no PyYAML here)" >&2; fi
+else echo "  SKIP: workflow and Dependabot YAML checks (no PyYAML here)" >&2; fi
 
 # --- 2. the artifact build + attach wiring must be present (keeps CI in lockstep)
 # Require the FULL-HISTORY form: `git bundle create … --all`. A future edit dropping

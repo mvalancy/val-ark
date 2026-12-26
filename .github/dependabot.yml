@@ -33,3 +33,7 @@ updates:
     labels: [dependencies, ci, needs-triage]
     cooldown:
       default-days: 2
+    groups:
+      codeql:
+        applies-to: version-updates
+        patterns: ["github/codeql-action*"]

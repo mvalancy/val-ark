@@ -53,6 +53,7 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
 - [Agent files that never loaded](#agent-files-that-never-loaded)
 - [Test / VM harness](#test--vm-harness)
 - [Git / releases](#git--releases)
+- [Update CodeQL steps together](#codeql-pair-544)
 - [Benign, don't "fix"](#benign-dont-fix)
 - [Running Playwright from a git worktree (#69)](#running-playwright-from-a-git-worktree-69)
 - [Structural test asserts must skip the comment line (#96)](#structural-test-asserts-must-skip-the-comment-line-96)
@@ -1027,7 +1028,12 @@ you hit (and solve) something the diff alone wouldn't explain. See [README](READ
   lint (`^…uses:…[^#]*@v[0-9]`, `[^#]*` so the `# vN` comment never trips it) fails if any workflow
   regresses to a floating ref, and the bundle grep is tightened to `git bundle create .*--all` so a
   future edit dropping `--all` (→ a shallow, unclonable bundle) fails CI instead of shipping. See
-  `tests/test-ci-artifacts.sh` (24/0).
+  `tests/test-ci-artifacts.sh`.
+- <a id="codeql-pair-544"></a>**Update CodeQL steps together (#544).** The separate updates in
+  #515 and #516 each failed every analysis. The `analyze` step rejected the configuration written
+  by a different patch version of `init`. Pin both steps in `.github/workflows/codeql.yml` to the same commit. Keep
+  `github/codeql-action*` grouped for version updates in `.github/dependabot.yml`. Dependabot reads
+  that file from `main`. Run `bash tests/test-ci-artifacts.sh` with PyYAML to check both files offline.
 
 ## Benign, don't "fix"
 
